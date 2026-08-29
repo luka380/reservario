@@ -209,7 +209,7 @@ Every internal call carries:
 | `authorization` | `Bearer <access token>` — forwarded verbatim; **each service verifies it independently** |
 | `x-correlation-id` | One id per user action, from browser to logs |
 | `x-idempotency-key` | Present on every mutating call originating from a `POST` |
-| `x-actor-display` | Actor name, for timeline snapshots without an extra lookup |
+| `x-actor-display-bin` | Actor name as UTF-8 bytes, for timeline snapshots without an extra lookup. Binary, not ASCII: gRPC's ASCII marshaller replaces anything outside 0x20–0x7E with `?`, which would render "Marko Petrović" as "Marko Petrovi?" |
 
 The gateway does not mint identity headers. It forwards the token. A service that trusts a header instead of the token is a service that can be bypassed — the exact hole in the previous project.
 
