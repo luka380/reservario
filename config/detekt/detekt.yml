@@ -17,6 +17,11 @@ style:
   MagicNumber:
     ignorePropertyDeclaration: true
     ignoreCompanionObjectPropertyDeclaration: true
+  ThrowsCount:
+    # Validation gates legitimately reject for several distinct reasons, and collapsing
+    # them into one throw would lose the reason the caller needs.
+    max: 6
+    excludeGuardClauses: true
 
 exceptions:
   TooGenericExceptionCaught:
