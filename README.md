@@ -1,0 +1,59 @@
+# Reservario
+
+A restaurant reservation and service platform: guests book, hosts seat, servers order and settle, managers plan the week. Everything that happens is written to an append-only timeline that outlives the tables and menu items it describes.
+
+Built as a study in three things that are genuinely hard in this domain — **flexible scheduling**, **tables that merge and divide**, and **history that never lies**.
+
+## What makes it interesting
+
+**Double booking is impossible, not unlikely.** Occupancy is stored as time ranges with a PostgreSQL GiST exclusion constraint:
+
+```sql
+EXCLUDE USING gist (table_unit_id WITH =, period WITH &&) WHERE (state = 'ACTIVE')
+```
+
+Two concurrent bookings for the same table cannot both commit. No application locking, no retry loops. It also means a restaurant can offer fixed 30-minute seatings *or* let guests pick any time on a five-minute grid — the storage does not care.
+
+**Merge and divide are the same operation.** The atomic bookable thing is a `table_unit`, not a table. A party of nine occupies units from two tables; two couples occupy two units of one long table. One code path, one constraint, no special cases.
+
+**Schedules that describe reality.** Rules repeat daily or weekly, or replace a single date. New Year's Eve with one 20:00 seating is a `DATE` rule at higher priority — not a different mechanism. Managers edit templates and future days; staff may adjust today, and only today.
+
+**Reads without joins.** Answering *"what can four people book on 12 September?"* from the normalised schema means eight joins per candidate time. Instead, projectors consume the event stream into MongoDB day-documents cached in Redis — while PostgreSQL stays the sole source of truth. A stale read can only ever offer a table that was just taken; it can never cause a double booking.
+
+**History that survives deletion.** Every event carries snapshots — table label, guest name, server, price. Retire table T12 next year and the record of who sat there still reads correctly. The timeline table is append-only by database privilege *and* by trigger.
+
+## Architecture
+
+```
+React SPA → api-gateway (REST + SSE) → gRPC → identity · restaurant · reservation · ordering · timeline · notification
+                                                      ↓ transactional outbox ↓
+                                              Kafka (protobuf) → projectors → MongoDB / Redis
+```
+
+PostgreSQL (one database per service) is the truth. MongoDB holds read-model documents. Redis caches, holds seats for 90 seconds, and fans out live floor updates.
+
+## Stack
+
+Kotlin 2 · Spring Boot 3.5 · JDK 21 · Gradle (Kotlin DSL) · Spring Data JDBC + Flyway · gRPC + protobuf · Kafka · PostgreSQL 17 · MongoDB · Redis · React 18 + TypeScript + Vite · Docker Compose · Testcontainers
+
+## Running it
+
+```bash
+cp deploy/.env.example deploy/.env      # set JWT keys and SEED_DEMO_DATA=true
+docker compose -f deploy/docker-compose.yml up -d --build
+cd web && npm install && npm run dev
+```
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [System design](docs/specs/2026-08-29-reservario-design.md) | Architecture, services, cross-cutting decisions, phases |
+| [Database design](docs/specs/2026-08-29-database-design.md) | Every table, constraint and index, plus the read model |
+| [API and events](docs/specs/2026-08-29-api-and-events.md) | gRPC contracts, event catalogue, REST surface, error model |
+| [Web client](docs/specs/2026-08-29-web-client.md) | Routes, screens, auth handling, realtime |
+| [Decision records](docs/adr/) | Why ranges, why polyglot persistence, why a replica, why one vertical |
+
+## Status
+
+Design complete and approved. Implementation proceeds in phases.
