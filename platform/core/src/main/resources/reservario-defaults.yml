@@ -1,0 +1,29 @@
+# Defaults every service imports with:
+#   spring.config.import: "classpath:reservario-defaults.yml"
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  metrics:
+    tags:
+      service: ${spring.application.name}
+
+spring:
+  jackson:
+    default-property-inclusion: non_null
+  threads:
+    virtual:
+      enabled: true
+  flyway:
+    # Shared infrastructure tables (outbox, idempotency, processed events) ship as V0.x
+    # migrations inside platform:messaging, so they always sort before a service's own.
+    locations: classpath:db/shared,classpath:db/migration
+    validate-on-migrate: true
+  jpa:
+    open-in-view: false

@@ -1,0 +1,39 @@
+<!--
+  Shared logging configuration. Reaches every service by being on the classpath of
+  platform:core, which they all depend on.
+
+  Logs are JSON so a correlation id can be searched across seven services without
+  parsing free text. The id is put into the MDC by CorrelationInterceptor.
+-->
+<configuration>
+    <springProperty scope="context" name="serviceName" source="spring.application.name" defaultValue="reservario"/>
+
+    <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <includeMdcKeyName>correlationId</includeMdcKeyName>
+            <customFields>{"service":"${serviceName}"}</customFields>
+            <fieldNames>
+                <timestamp>ts</timestamp>
+                <message>msg</message>
+                <levelValue>[ignore]</levelValue>
+            </fieldNames>
+        </encoder>
+    </appender>
+
+    <appender name="HUMAN" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%X{correlationId:-}] %logger{28} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Readable locally, machine-parseable everywhere else. -->
+    <springProfile name="local | test">
+        <root level="INFO"><appender-ref ref="HUMAN"/></root>
+    </springProfile>
+    <springProfile name="!local &amp; !test">
+        <root level="INFO"><appender-ref ref="JSON"/></root>
+    </springProfile>
+
+    <logger name="com.reservario" level="DEBUG"/>
+    <logger name="org.springframework.jdbc.core" level="INFO"/>
+</configuration>
