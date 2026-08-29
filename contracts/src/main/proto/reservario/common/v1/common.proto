@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package reservario.common.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.common.v1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+
+// Canonical textual UUID. Kept as a message rather than a bare string so a
+// field can never be confused with a free-text name.
+message Uuid {
+  string value = 1;
+}
+
+// Money always travels as minor units in an integer. 4860,00 RSD = 486000.
+message Money {
+  int64 amount_minor = 1;
+  string currency = 2;   // ISO 4217
+}
+
+message TimeRange {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+}
+
+// A restaurant-local calendar date. Deliberately not a Timestamp: a business
+// date has no timezone of its own, it belongs to the restaurant.
+message BusinessDate {
+  int32 year = 1;
+  int32 month = 2;
+  int32 day = 3;
+}
+
+message PageRequest {
+  int32 size = 1;
+  string cursor = 2;
+}
+
+message PageInfo {
+  string next_cursor = 1;
+  bool has_more = 2;
+  int32 total = 3;
+}
+
+message ActorRef {
+  Uuid user_id = 1;
+  string display_name = 2;
+  string role = 3;
+}
+
+message ErrorDetail {
+  string code = 1;
+  string message = 2;
+  map<string, string> metadata = 3;
+}
+
+// Every domain event on Kafka is wrapped in this envelope.
+message EventEnvelope {
+  Uuid event_id = 1;
+  string event_type = 2;
+  Uuid restaurant_id = 3;
+  Uuid stream_id = 4;
+  int32 stream_seq = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+  ActorRef actor = 7;
+  Uuid correlation_id = 8;
+  Uuid causation_id = 9;
+  google.protobuf.Any payload = 10;
+}

@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package reservario.internal.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.internal.v1";
+
+// Exists only so transport-level concerns (interceptors, metadata propagation,
+// error mapping) can be tested without dragging a domain service into the test.
+// No production code may depend on it.
+service EchoService {
+  rpc Echo (EchoRequest) returns (EchoResponse);
+}
+
+message EchoRequest {
+  string message = 1;
+}
+
+message EchoResponse {
+  string message = 1;
+  string observed_correlation_id = 2;
+  string observed_actor = 3;
+}
