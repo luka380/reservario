@@ -30,3 +30,8 @@ dist/
 # Generated
 contracts/build/
 **/generated/
+
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
