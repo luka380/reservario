@@ -2,10 +2,10 @@ plugins {
     id("reservario.kotlin-base")
     id("org.jetbrains.kotlin.plugin.spring")
     id("org.springframework.boot")
-    id("io.spring.dependency-management")
 }
 
 dependencies {
+    add("implementation", platform("org.springframework.boot:spring-boot-dependencies:3.5.3"))
     add("implementation", "org.springframework.boot:spring-boot-starter")
     add("implementation", "org.springframework.boot:spring-boot-starter-actuator")
     add("implementation", "io.micrometer:micrometer-registry-prometheus")
