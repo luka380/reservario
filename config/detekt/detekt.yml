@@ -24,6 +24,12 @@ style:
     max: 6
     excludeGuardClauses: true
 
+performance:
+  SpreadOperator:
+    # Unavoidable: runApplication<App>(*args) is the idiomatic Spring Boot Kotlin entry
+    # point, and it runs exactly once per process.
+    active: false
+
 exceptions:
   TooGenericExceptionCaught:
     active: false

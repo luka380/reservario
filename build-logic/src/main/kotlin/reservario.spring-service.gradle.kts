@@ -7,6 +7,9 @@ plugins {
 dependencies {
     add("implementation", platform("org.springframework.boot:spring-boot-dependencies:3.5.3"))
     add("implementation", "org.springframework.boot:spring-boot-starter")
+    // Even gRPC-only services need an HTTP port: it is where health, readiness and metrics
+    // live, and without it there is no non-daemon thread to keep the process alive.
+    add("implementation", "org.springframework.boot:spring-boot-starter-web")
     add("implementation", "org.springframework.boot:spring-boot-starter-actuator")
     add("implementation", "io.micrometer:micrometer-registry-prometheus")
     add("implementation", "io.github.oshai:kotlin-logging-jvm:7.0.7")

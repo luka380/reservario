@@ -50,7 +50,9 @@ object Containers {
         ds.setUrl(postgres.jdbcUrl)
         ds.user = postgres.username
         ds.password = postgres.password
-        ds.currentSchema = schema
+        // public is on the path so schema-isolated tests can see database-wide extensions,
+        // which is also how a service sees them when it owns its own database.
+        ds.currentSchema = "$schema,public"
         createSchema(schema)
         return ds
     }
@@ -76,6 +78,7 @@ object Containers {
             .dataSource(ds)
             .schemas(schema)
             .defaultSchema(schema)
+            .initSql("SET search_path TO \"$schema\", public")
             .locations(*locations)
             .load()
             .migrate()
