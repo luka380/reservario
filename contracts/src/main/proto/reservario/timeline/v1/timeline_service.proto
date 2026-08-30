@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package reservario.timeline.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.timeline.v1";
+
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service TimelineService {
+  // Everything that ever happened to one reservation, table, order or shift.
+  rpc GetStream (GetStreamRequest) returns (TimelinePage);
+  // Everything that happened at a restaurant, newest first.
+  rpc GetRestaurantTimeline (GetRestaurantTimelineRequest) returns (TimelinePage);
+  rpc Search (SearchTimelineRequest) returns (TimelinePage);
+}
+
+message TimelineEntry {
+  int64 seq = 1;
+  reservario.common.v1.Uuid id = 2;
+  reservario.common.v1.Uuid restaurant_id = 3;
+  string stream_type = 4;              // RESERVATION | TABLE | SCHEDULE | ORDER | SESSION | SHIFT | RESTAURANT | USER
+  reservario.common.v1.Uuid stream_id = 5;
+  int32 stream_seq = 6;
+  string event_type = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+  reservario.common.v1.ActorRef actor = 9;
+  // A rendered, human-readable line: "Marko je spojio stolove T5 i T6".
+  string summary = 10;
+  // The snapshot the entry was written with, as JSON. Labels, names and prices as they were.
+  string payload_json = 11;
+  reservario.common.v1.Uuid correlation_id = 12;
+}
+
+message TimelinePage {
+  repeated TimelineEntry entries = 1;
+  reservario.common.v1.PageInfo page = 2;
+}
+
+message GetStreamRequest {
+  string stream_type = 1;
+  reservario.common.v1.Uuid stream_id = 2;
+  reservario.common.v1.PageRequest page = 3;
+}
+
+message GetRestaurantTimelineRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+  reservario.common.v1.PageRequest page = 4;
+}
+
+message SearchTimelineRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid actor_user_id = 2;
+  string event_type = 3;
+  string text = 4;                     // matched against the rendered summary
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+  reservario.common.v1.PageRequest page = 7;
+}

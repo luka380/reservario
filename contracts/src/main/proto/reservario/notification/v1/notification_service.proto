@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package reservario.notification.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.notification.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service NotificationService {
+  rpc List (ListNotificationsRequest) returns (ListNotificationsResponse);
+  rpc MarkRead (MarkReadRequest) returns (google.protobuf.Empty);
+  rpc MarkAllRead (MarkAllReadRequest) returns (google.protobuf.Empty);
+  rpc GetUnreadCount (google.protobuf.Empty) returns (UnreadCount);
+}
+
+message Notification {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid user_id = 2;
+  reservario.common.v1.Uuid restaurant_id = 3;
+  string kind = 4;
+  string title = 5;
+  string body = 6;
+  google.protobuf.Timestamp created_at = 7;
+  bool read = 8;
+}
+
+message ListNotificationsRequest {
+  bool unread_only = 1;
+  reservario.common.v1.PageRequest page = 2;
+}
+
+message ListNotificationsResponse {
+  repeated Notification notifications = 1;
+  reservario.common.v1.PageInfo page = 2;
+}
+
+message MarkReadRequest { reservario.common.v1.Uuid id = 1; }
+message MarkAllReadRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+message UnreadCount { int32 count = 1; }

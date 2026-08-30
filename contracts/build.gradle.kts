@@ -7,6 +7,8 @@ dependencies {
     api(platform(libs.grpc.bom))
     api(libs.protobuf.java)
     api(libs.protobuf.kotlin)
+    // JsonFormat: the timeline stores each event as readable JSON, not as opaque bytes.
+    api("com.google.protobuf:protobuf-java-util:4.34.2")
     api(libs.grpc.protobuf)
     api(libs.grpc.stub)
     api(libs.grpc.kotlin.stub)

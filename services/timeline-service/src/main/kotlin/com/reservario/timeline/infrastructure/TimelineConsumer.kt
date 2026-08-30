@@ -1,0 +1,153 @@
+package com.reservario.timeline.infrastructure
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.google.protobuf.InvalidProtocolBufferException
+import com.google.protobuf.util.JsonFormat
+import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.platform.messaging.IdempotentConsumer
+import com.reservario.timeline.domain.Actor
+import com.reservario.timeline.domain.EventNarrator
+import com.reservario.timeline.domain.StreamType
+import com.reservario.timeline.domain.TimelineEntry
+import org.slf4j.LoggerFactory
+import org.springframework.kafka.annotation.KafkaListener
+import org.springframework.stereotype.Component
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Records everything, from every service.
+ *
+ * This is the only consumer that subscribes to all four topics, because the timeline is the
+ * one place where the whole evening is in order. An event whose type this build has no
+ * wording for is still written down with a plain summary and its full payload — losing
+ * history because the renderer has not caught up would defeat the purpose.
+ */
+@Component
+class TimelineConsumer(
+    private val repository: TimelineRepository,
+    private val idempotency: IdempotentConsumer,
+    private val transactions: TransactionTemplate,
+    private val json: ObjectMapper,
+    private val printer: JsonFormat.Printer,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @KafkaListener(
+        topics = [IDENTITY_TOPIC, RESTAURANT_TOPIC, RESERVATION_TOPIC, ORDERING_TOPIC],
+        groupId = "timeline-service",
+        containerFactory = "protobufListenerContainerFactory",
+    )
+    fun onMessage(payload: ByteArray) {
+        val envelope =
+            try {
+                EventEnvelope.parseFrom(payload)
+            } catch (e: InvalidProtocolBufferException) {
+                // A message that is not an envelope cannot become history; recording that it
+                // arrived is more useful than dying on it.
+                log.error("discarding unreadable event of {} bytes", payload.size, e)
+                return
+            }
+        record(envelope)
+    }
+
+    /** Exposed so tests can drive the same path without a broker in the way. */
+    fun record(envelope: EventEnvelope) {
+        val eventId = UUID.fromString(envelope.eventId.value)
+        transactions.execute {
+            idempotency.once(eventId, TIMELINE_GROUP) { append(envelope) }
+        }
+    }
+
+    private fun append(envelope: EventEnvelope) {
+        val payloadJson = renderPayload(envelope)
+        val payloadNode = runCatching { json.readTree(payloadJson) }.getOrElse { json.createObjectNode() }
+        val actor =
+            Actor(
+                userId =
+                    envelope.actor.userId.value
+                        .takeIf(String::isNotBlank)
+                        ?.let(UUID::fromString),
+                displayName = envelope.actor.displayName,
+                role = envelope.actor.role,
+            )
+
+        repository.append(
+            TimelineEntry(
+                id = UUID.fromString(envelope.eventId.value),
+                restaurantId = restaurantOf(envelope),
+                streamType = streamTypeOf(envelope.eventType),
+                streamId = UUID.fromString(envelope.streamId.value),
+                eventType = envelope.eventType,
+                occurredAt =
+                    Instant.ofEpochSecond(envelope.occurredAt.seconds, envelope.occurredAt.nanos.toLong()),
+                actor = actor,
+                summary = EventNarrator.summarise(envelope.eventType, actor, payloadNode),
+                payloadJson = payloadJson,
+                correlationId =
+                    envelope.correlationId.value
+                        .takeIf(String::isNotBlank)
+                        ?.let(UUID::fromString),
+                causationId =
+                    envelope.causationId.value
+                        .takeIf(String::isNotBlank)
+                        ?.let(UUID::fromString),
+            ),
+        )
+    }
+
+    /**
+     * The event's own payload, as JSON.
+     *
+     * Stored rather than referenced: the labels, names and prices inside it are the reason a
+     * two-year-old entry still reads correctly after the table has been retired.
+     */
+    private fun renderPayload(envelope: EventEnvelope): String =
+        runCatching { printer.print(envelope.payload) }
+            .getOrElse {
+                log.debug("no descriptor for {}; storing the type only", envelope.payload.typeUrl)
+                json.writeValueAsString(mapOf("@type" to envelope.payload.typeUrl))
+            }
+
+    private fun restaurantOf(envelope: EventEnvelope): UUID =
+        envelope.restaurantId.value
+            .takeIf(String::isNotBlank)
+            ?.let(UUID::fromString)
+            // Identity events are not about a restaurant; they still belong on the platform's
+            // record, filed under a fixed id rather than dropped.
+            ?: PLATFORM_STREAM
+
+    private fun streamTypeOf(eventType: String): StreamType =
+        when {
+            eventType.startsWith("reservation.") ||
+                eventType.startsWith("tables.") ||
+                eventType.startsWith("table.divided") ||
+                eventType == "guest.upserted" -> StreamType.RESERVATION
+            eventType.startsWith("table.") ||
+                eventType.startsWith("combination.") ||
+                eventType.startsWith("area.") -> StreamType.TABLE
+            eventType.startsWith("businessday.") ||
+                eventType.startsWith("schedule.") ||
+                eventType == "turntimes.changed" -> StreamType.SCHEDULE
+            eventType.startsWith("session.") -> StreamType.SESSION
+            eventType.startsWith("order.") ||
+                eventType.startsWith("bill.") ||
+                eventType.startsWith("payment.") ||
+                eventType.startsWith("receipt.") -> StreamType.ORDER
+            eventType.startsWith("shift.") || eventType.startsWith("assignment.") -> StreamType.SHIFT
+            eventType.startsWith("user.") || eventType.startsWith("role.") -> StreamType.USER
+            else -> StreamType.RESTAURANT
+        }
+
+    companion object {
+        const val IDENTITY_TOPIC = "reservario.identity.events.v1"
+        const val RESTAURANT_TOPIC = "reservario.restaurant.events.v1"
+        const val RESERVATION_TOPIC = "reservario.reservation.events.v1"
+        const val ORDERING_TOPIC = "reservario.ordering.events.v1"
+        const val TIMELINE_GROUP = "timeline"
+
+        /** Events with no restaurant of their own are filed here. */
+        val PLATFORM_STREAM: UUID = UUID.fromString("00000000-0000-0000-0000-000000000000")
+    }
+}
