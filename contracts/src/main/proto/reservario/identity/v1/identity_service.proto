@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package reservario.identity.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.identity.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service IdentityService {
+  rpc RegisterCustomer (RegisterCustomerRequest) returns (AuthTokens);
+  rpc Authenticate (AuthenticateRequest) returns (AuthTokens);
+  rpc Refresh (RefreshRequest) returns (AuthTokens);
+  rpc Revoke (RevokeRequest) returns (google.protobuf.Empty);
+
+  rpc GetJwks (google.protobuf.Empty) returns (Jwks);
+  rpc GetPermissionCatalog (CatalogRequest) returns (PermissionCatalog);
+
+  rpc GetMe (google.protobuf.Empty) returns (UserProfile);
+  rpc ListUsers (ListUsersRequest) returns (ListUsersResponse);
+  rpc AssignRole (AssignRoleRequest) returns (google.protobuf.Empty);
+  rpc RevokeRole (RevokeRoleRequest) returns (google.protobuf.Empty);
+}
+
+// ---- Authentication -------------------------------------------------------
+
+message RegisterCustomerRequest {
+  string email = 1;
+  string password = 2;
+  string display_name = 3;
+  string phone = 4;
+}
+
+message AuthenticateRequest {
+  string email = 1;
+  string password = 2;
+  string user_agent = 3;
+  string ip = 4;
+}
+
+message RefreshRequest {
+  string refresh_token = 1;
+  string user_agent = 2;
+  string ip = 3;
+}
+
+message RevokeRequest {
+  // Revoking one refresh token ends that device's session; all_sessions ends every one.
+  string refresh_token = 1;
+  bool all_sessions = 2;
+}
+
+message AuthTokens {
+  string access_token = 1;                 // RS256 JWT, short lived
+  string refresh_token = 2;                // opaque; the gateway moves it into an httpOnly cookie
+  int32 expires_in_seconds = 3;
+  UserProfile profile = 4;                 // so a client never has to decode the JWT to know who it is
+}
+
+// ---- Identity -------------------------------------------------------------
+
+message RestaurantScope {
+  reservario.common.v1.Uuid restaurant_id = 1;   // absent means a global role
+  repeated string roles = 2;
+}
+
+message UserProfile {
+  reservario.common.v1.Uuid id = 1;
+  string email = 2;
+  string display_name = 3;
+  string phone = 4;
+  repeated RestaurantScope scopes = 5;
+  int32 perm_version = 6;
+  bool email_verified = 7;
+}
+
+message ListUsersRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;   // users holding a role at this restaurant
+  string query = 2;
+  reservario.common.v1.PageRequest page = 3;
+}
+
+message ListUsersResponse {
+  repeated UserProfile users = 1;
+  reservario.common.v1.PageInfo page = 2;
+}
+
+message AssignRoleRequest {
+  reservario.common.v1.Uuid user_id = 1;
+  string role_key = 2;
+  string scope_type = 3;                          // GLOBAL | RESTAURANT
+  reservario.common.v1.Uuid scope_id = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message RevokeRoleRequest {
+  reservario.common.v1.Uuid user_id = 1;
+  string role_key = 2;
+  string scope_type = 3;
+  reservario.common.v1.Uuid scope_id = 4;
+}
+
+// ---- Keys and permissions -------------------------------------------------
+
+message Jwks {
+  repeated JwkKey keys = 1;
+}
+
+// An RSA public key in JWK form, as every other service expects to consume it.
+message JwkKey {
+  string kid = 1;
+  string kty = 2;   // "RSA"
+  string alg = 3;   // "RS256"
+  string use = 4;   // "sig"
+  string n = 5;     // base64url modulus
+  string e = 6;     // base64url exponent
+}
+
+message CatalogRequest {
+  int32 known_perm_version = 1;   // a caller that is already current gets an empty catalogue back
+}
+
+message RoleDefinition {
+  string key = 1;
+  string name = 2;
+  repeated string permissions = 3;
+}
+
+message PermissionCatalog {
+  int32 perm_version = 1;
+  repeated RoleDefinition roles = 2;
+  bool unchanged = 3;
+}
