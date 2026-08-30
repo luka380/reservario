@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package reservario.identity.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.identity.v1";
+
+import "reservario/common/v1/common.proto";
+
+// Wrapped in a common.v1.EventEnvelope and published to reservario.identity.events.v1.
+
+message UserRegistered {
+  reservario.common.v1.Uuid user_id = 1;
+  string email = 2;
+  string display_name = 3;
+}
+
+message RoleAssigned {
+  reservario.common.v1.Uuid user_id = 1;
+  string user_display_name = 2;    // snapshot, so history reads correctly later
+  string role_key = 3;
+  string scope_type = 4;
+  reservario.common.v1.Uuid scope_id = 5;
+}
+
+message RoleRevoked {
+  reservario.common.v1.Uuid user_id = 1;
+  string user_display_name = 2;
+  string role_key = 3;
+  string scope_type = 4;
+  reservario.common.v1.Uuid scope_id = 5;
+}
+
+message PermissionCatalogChanged {
+  int32 perm_version = 1;
+}
