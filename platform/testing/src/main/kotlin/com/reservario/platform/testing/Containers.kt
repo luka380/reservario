@@ -34,7 +34,7 @@ object Containers {
     }
 
     val kafka: KafkaContainer by lazy {
-        KafkaContainer(DockerImageName.parse("apache/kafka:3.9.0")).also { it.start() }
+        KafkaContainer(DockerImageName.parse("apache/kafka:3.8.1")).also { it.start() }
     }
 
     fun redisHost(): String = redis.host
