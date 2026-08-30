@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package reservario.restaurant.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.restaurant.v1";
+
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+import "reservario/restaurant/v1/restaurant_service.proto";
+import "reservario/restaurant/v1/schedule_service.proto";
+
+// Published to reservario.restaurant.events.v1, keyed by restaurant id.
+// reservation-service maintains its read-only replica from these.
+
+message RestaurantChanged {
+  Restaurant restaurant = 1;
+}
+
+message AreaChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  Area area = 2;
+}
+
+message TableChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  Table table = 2;      // carries its units, so a split arrives as one event
+}
+
+message TableRetired {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid table_id = 2;
+  string table_label = 3;   // snapshot: history must still read correctly
+}
+
+message CombinationChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  Combination combination = 2;
+}
+
+message TurnTimesChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated TurnTimeBand bands = 2;
+}
+
+message BusinessDayMaterialized {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  BusinessDay day = 2;
+}
+
+message BusinessDayOverridden {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  BusinessDay day = 2;
+  string edited_by_role = 3;   // MANAGER override or staff today-edit
+}
+
+message ShiftPublished {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate business_date = 2;
+}
+
+message AssignmentChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid shift_id = 2;
+  string staff_display_name = 3;
+  string scope_type = 4;
+  reservario.common.v1.Uuid scope_id = 5;
+  google.protobuf.Timestamp from = 6;
+  google.protobuf.Timestamp to = 7;
+}

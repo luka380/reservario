@@ -1,0 +1,205 @@
+syntax = "proto3";
+
+package reservario.restaurant.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.restaurant.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service ScheduleService {
+  rpc ListPlans (ListPlansRequest) returns (ListPlansResponse);
+  rpc UpsertPlan (UpsertPlanRequest) returns (SchedulePlan);
+  rpc UpsertRule (UpsertRuleRequest) returns (ScheduleRule);
+  rpc DeleteRule (DeleteRuleRequest) returns (google.protobuf.Empty);
+  rpc SetTurnTimes (SetTurnTimesRequest) returns (google.protobuf.Empty);
+
+  // Resolve the horizon without persisting, so a manager sees which days a rule change
+  // touches — and which are protected by a human edit — before committing to it.
+  rpc PreviewDays (PreviewDaysRequest) returns (PreviewDaysResponse);
+
+  rpc GetBusinessDay (GetBusinessDayRequest) returns (BusinessDay);
+  rpc ListBusinessDays (ListBusinessDaysRequest) returns (ListBusinessDaysResponse);
+  rpc OverrideBusinessDay (OverrideBusinessDayRequest) returns (BusinessDay);   // manager, any future date
+  rpc EditToday (EditTodayRequest) returns (BusinessDay);                       // staff, today only
+  rpc Materialize (MaterializeRequest) returns (MaterializeResponse);
+}
+
+// ---- rules ----------------------------------------------------------------
+
+message ServiceWindow {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;                 // 'Ručak', 'Večera'
+  string opens_at = 3;             // local wall clock, HH:mm
+  string closes_at = 4;
+  bool crosses_midnight = 5;
+  string slot_mode = 6;            // FIXED | FLEXIBLE
+  int32 slot_interval_minutes = 7;
+  int32 last_seating_minutes_before_close = 8;
+  int32 max_covers_per_interval = 9;   // kitchen pacing; 0 means unlimited
+  int32 display_order = 10;
+  repeated reservario.common.v1.Uuid area_ids = 11;
+}
+
+message ScheduleRule {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid plan_id = 2;
+  string recurrence = 3;           // DAILY | WEEKLY | DATE | DATE_RANGE
+  int32 weekday_mask = 4;          // bit 0 = Monday
+  reservario.common.v1.BusinessDate specific_date = 5;
+  reservario.common.v1.BusinessDate range_from = 6;
+  reservario.common.v1.BusinessDate range_to = 7;
+  int32 priority = 8;
+  bool is_closed = 9;
+  string note = 10;
+  repeated ServiceWindow windows = 11;
+}
+
+message SchedulePlan {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid restaurant_id = 2;
+  string name = 3;
+  int32 priority = 4;
+  reservario.common.v1.BusinessDate active_from = 5;
+  reservario.common.v1.BusinessDate active_to = 6;
+  string status = 7;
+  repeated ScheduleRule rules = 8;
+}
+
+message ListPlansRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+message ListPlansResponse { repeated SchedulePlan plans = 1; }
+
+message UpsertPlanRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  string name = 3;
+  int32 priority = 4;
+  reservario.common.v1.BusinessDate active_from = 5;
+  reservario.common.v1.BusinessDate active_to = 6;
+  string status = 7;
+}
+
+message UpsertRuleRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid plan_id = 2;
+  reservario.common.v1.Uuid id = 3;
+  string recurrence = 4;
+  int32 weekday_mask = 5;
+  reservario.common.v1.BusinessDate specific_date = 6;
+  reservario.common.v1.BusinessDate range_from = 7;
+  reservario.common.v1.BusinessDate range_to = 8;
+  int32 priority = 9;
+  bool is_closed = 10;
+  string note = 11;
+  repeated ServiceWindow windows = 12;   // replaces the rule's windows wholesale
+}
+
+message DeleteRuleRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message TurnTimeBand {
+  int32 min_party = 1;
+  int32 max_party = 2;
+  int32 minutes = 3;
+}
+
+message SetTurnTimesRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated TurnTimeBand bands = 2;   // replaces every band; they may not overlap
+}
+
+// ---- materialised days ----------------------------------------------------
+
+message BusinessDayWindow {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  google.protobuf.Timestamp opens_at = 3;
+  google.protobuf.Timestamp closes_at = 4;
+  google.protobuf.Timestamp last_seating_at = 5;
+  string slot_mode = 6;
+  int32 slot_interval_minutes = 7;
+  int32 max_covers_per_interval = 8;
+  repeated reservario.common.v1.Uuid area_ids = 9;
+}
+
+message TableException {
+  reservario.common.v1.Uuid table_id = 1;
+  string kind = 2;                 // CLOSED | ADDED
+  google.protobuf.Timestamp effective_from = 3;
+  string reason = 4;
+}
+
+message BusinessDay {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid restaurant_id = 2;
+  reservario.common.v1.BusinessDate date = 3;
+  string source = 4;               // MATERIALIZED | OVERRIDE | TODAY_EDIT
+  string status = 5;               // OPEN | CLOSED
+  string note = 6;
+  repeated BusinessDayWindow windows = 7;
+  repeated TableException exceptions = 8;
+  int32 version = 9;
+}
+
+message GetBusinessDayRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+}
+
+message ListBusinessDaysRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate from = 2;
+  reservario.common.v1.BusinessDate to = 3;
+}
+
+message ListBusinessDaysResponse { repeated BusinessDay days = 1; }
+
+message OverrideBusinessDayRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+  string status = 3;
+  string note = 4;
+  repeated ServiceWindow windows = 5;   // local wall clock, resolved server-side
+}
+
+message EditTodayRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  string status = 2;                    // may close the rest of the day
+  string note = 3;
+  repeated TableException exceptions = 4;
+  repeated ServiceWindow windows = 5;   // optional: shorten the evening
+}
+
+message PreviewDaysRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  int32 days = 2;
+}
+
+message DayPreview {
+  reservario.common.v1.BusinessDate date = 1;
+  string status = 2;
+  string resolved_from = 3;    // which plan and rule won
+  bool changes = 4;            // differs from what is stored today
+  bool protected_by_human_edit = 5;
+}
+
+message PreviewDaysResponse {
+  repeated DayPreview days = 1;
+  int32 changed_count = 2;
+  int32 protected_count = 3;
+}
+
+message MaterializeRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  int32 days = 2;
+}
+
+message MaterializeResponse {
+  int32 created = 1;
+  int32 updated = 2;
+  int32 skipped_human_edits = 3;
+}

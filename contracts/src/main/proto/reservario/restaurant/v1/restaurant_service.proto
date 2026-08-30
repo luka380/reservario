@@ -1,0 +1,229 @@
+syntax = "proto3";
+
+package reservario.restaurant.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.restaurant.v1";
+
+import "google/protobuf/empty.proto";
+import "reservario/common/v1/common.proto";
+
+service RestaurantService {
+  rpc GetRestaurant (GetRestaurantRequest) returns (Restaurant);
+  rpc ListRestaurants (ListRestaurantsRequest) returns (ListRestaurantsResponse);
+  rpc CreateRestaurant (CreateRestaurantRequest) returns (Restaurant);
+  rpc UpdateRestaurant (UpdateRestaurantRequest) returns (Restaurant);
+
+  rpc GetFloorPlan (FloorPlanRequest) returns (FloorPlan);
+  rpc UpsertArea (UpsertAreaRequest) returns (Area);
+  rpc RetireArea (RetireAreaRequest) returns (google.protobuf.Empty);
+  rpc UpsertTable (UpsertTableRequest) returns (Table);
+  rpc SetTableStatus (SetTableStatusRequest) returns (Table);
+  rpc RetireTable (RetireTableRequest) returns (google.protobuf.Empty);
+
+  // Divide a table into independently bookable units, or put it back together.
+  rpc SplitTable (SplitTableRequest) returns (Table);
+  rpc UnsplitTable (UnsplitTableRequest) returns (Table);
+
+  // Pre-approve a merge: two four-tops pushed together seat more than 4+4.
+  rpc DefineCombination (DefineCombinationRequest) returns (Combination);
+  rpc RetireCombination (RetireCombinationRequest) returns (google.protobuf.Empty);
+}
+
+message Restaurant {
+  reservario.common.v1.Uuid id = 1;
+  string slug = 2;
+  string name = 3;
+  string description = 4;
+  string timezone = 5;
+  string currency = 6;
+  string locale = 7;
+  string phone = 8;
+  string email = 9;
+  string address_line = 10;
+  string city = 11;
+  int32 booking_horizon_days = 12;
+  int32 min_party_size = 13;
+  int32 max_party_size = 14;
+  string status = 15;
+  reservario.common.v1.Uuid owner_user_id = 16;
+  int32 version = 17;
+}
+
+message GetRestaurantRequest {
+  reservario.common.v1.Uuid id = 1;
+  string slug = 2;   // either identifier works; slug is what the public site uses
+}
+
+message ListRestaurantsRequest {
+  string query = 1;
+  string city = 2;
+  reservario.common.v1.PageRequest page = 3;
+}
+
+message ListRestaurantsResponse {
+  repeated Restaurant restaurants = 1;
+  reservario.common.v1.PageInfo page = 2;
+}
+
+message CreateRestaurantRequest {
+  string slug = 1;
+  string name = 2;
+  string description = 3;
+  string timezone = 4;
+  string currency = 5;
+  string phone = 6;
+  string email = 7;
+  string address_line = 8;
+  string city = 9;
+  int32 booking_horizon_days = 10;
+  int32 min_party_size = 11;
+  int32 max_party_size = 12;
+}
+
+message UpdateRestaurantRequest {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  string description = 3;
+  string phone = 4;
+  string email = 5;
+  string address_line = 6;
+  string city = 7;
+  int32 booking_horizon_days = 8;
+  int32 min_party_size = 9;
+  int32 max_party_size = 10;
+  string status = 11;
+  int32 expected_version = 12;
+}
+
+// ---- floor plan -----------------------------------------------------------
+
+message Area {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  int32 display_order = 3;
+  bool indoor = 4;
+  bool smoking = 5;
+  string status = 6;
+}
+
+// The atom: occupancy, assignment and reservations all point at a unit, never at a table.
+message TableUnit {
+  reservario.common.v1.Uuid id = 1;
+  string label = 2;      // 'whole', 'A', 'B'
+  int32 seats = 3;
+  string status = 4;
+}
+
+message Table {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid area_id = 2;
+  string label = 3;
+  int32 seats_min = 4;
+  int32 seats_max = 5;
+  string shape = 6;
+  double pos_x = 7;
+  double pos_y = 8;
+  double width = 9;
+  double height = 10;
+  double rotation = 11;
+  bool combinable = 12;
+  bool divisible = 13;
+  string status = 14;
+  repeated TableUnit units = 15;
+}
+
+message Combination {
+  reservario.common.v1.Uuid id = 1;
+  string label = 2;
+  int32 seats_min = 3;
+  int32 seats_max = 4;
+  bool auto_assignable = 5;
+  string status = 6;
+  repeated reservario.common.v1.Uuid table_unit_ids = 7;
+}
+
+message FloorPlan {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated Area areas = 2;
+  repeated Table tables = 3;
+  repeated Combination combinations = 4;
+}
+
+message FloorPlanRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  bool include_retired = 2;
+}
+
+message UpsertAreaRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;   // absent creates
+  string name = 3;
+  int32 display_order = 4;
+  bool indoor = 5;
+  bool smoking = 6;
+}
+
+message RetireAreaRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message UpsertTableRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  reservario.common.v1.Uuid area_id = 3;
+  string label = 4;
+  int32 seats_min = 5;
+  int32 seats_max = 6;
+  string shape = 7;
+  double pos_x = 8;
+  double pos_y = 9;
+  double width = 10;
+  double height = 11;
+  double rotation = 12;
+  bool combinable = 13;
+  bool divisible = 14;
+}
+
+message SetTableStatusRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid table_id = 2;
+  string status = 3;   // ACTIVE | OUT_OF_SERVICE
+  string reason = 4;
+}
+
+message RetireTableRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid table_id = 2;
+}
+
+message UnitSpec {
+  string label = 1;
+  int32 seats = 2;
+}
+
+message SplitTableRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid table_id = 2;
+  repeated UnitSpec units = 3;   // seats must sum to the table's capacity
+}
+
+message UnsplitTableRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid table_id = 2;
+}
+
+message DefineCombinationRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  string label = 2;
+  repeated reservario.common.v1.Uuid table_unit_ids = 3;
+  int32 seats_min = 4;
+  int32 seats_max = 5;
+  bool auto_assignable = 6;
+}
+
+message RetireCombinationRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}

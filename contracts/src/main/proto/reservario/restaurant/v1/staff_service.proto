@@ -1,0 +1,127 @@
+syntax = "proto3";
+
+package reservario.restaurant.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.restaurant.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service StaffService {
+  rpc ListStaff (ListStaffRequest) returns (ListStaffResponse);
+  rpc UpsertStaff (UpsertStaffRequest) returns (StaffMember);
+  rpc DeactivateStaff (DeactivateStaffRequest) returns (google.protobuf.Empty);
+
+  rpc UpsertSection (UpsertSectionRequest) returns (ServiceSection);
+  rpc PlanShift (PlanShiftRequest) returns (Shift);
+  rpc PublishShifts (PublishShiftsRequest) returns (google.protobuf.Empty);
+  rpc CancelShift (CancelShiftRequest) returns (google.protobuf.Empty);
+
+  // Scope is TABLE, AREA or SECTION — "servers can be assigned tables or areas".
+  rpc AssignServer (AssignServerRequest) returns (Assignment);
+  rpc GetDayRoster (GetDayRosterRequest) returns (DayRoster);
+}
+
+message StaffMember {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid user_id = 2;
+  string display_name = 3;
+  string position = 4;      // SERVER | HOST | BARTENDER | MANAGER | CHEF
+  string status = 5;
+}
+
+message ServiceSection {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  string color = 3;
+  repeated reservario.common.v1.Uuid table_ids = 4;
+}
+
+message Shift {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid staff_id = 2;
+  string staff_display_name = 3;
+  reservario.common.v1.BusinessDate business_date = 4;
+  google.protobuf.Timestamp starts_at = 5;
+  google.protobuf.Timestamp ends_at = 6;
+  string position = 7;
+  string status = 8;
+}
+
+message Assignment {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid shift_id = 2;
+  string scope_type = 3;
+  reservario.common.v1.Uuid scope_id = 4;
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+}
+
+message ListStaffRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  bool include_inactive = 2;
+}
+message ListStaffResponse { repeated StaffMember staff = 1; }
+
+message UpsertStaffRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  reservario.common.v1.Uuid user_id = 3;
+  string display_name = 4;
+  string position = 5;
+}
+
+message DeactivateStaffRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message UpsertSectionRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  string name = 3;
+  string color = 4;
+  repeated reservario.common.v1.Uuid table_ids = 5;
+}
+
+message PlanShiftRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid staff_id = 2;
+  reservario.common.v1.BusinessDate business_date = 3;
+  google.protobuf.Timestamp starts_at = 4;
+  google.protobuf.Timestamp ends_at = 5;
+  string position = 6;
+}
+
+message PublishShiftsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate business_date = 2;
+}
+
+message CancelShiftRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid shift_id = 2;
+}
+
+message AssignServerRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid shift_id = 2;
+  string scope_type = 3;      // TABLE | AREA | SECTION
+  reservario.common.v1.Uuid scope_id = 4;
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+}
+
+message GetDayRosterRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate business_date = 2;
+}
+
+message DayRoster {
+  reservario.common.v1.BusinessDate business_date = 1;
+  repeated Shift shifts = 2;
+  repeated Assignment assignments = 3;
+  repeated ServiceSection sections = 4;
+}
