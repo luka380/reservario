@@ -1,0 +1,252 @@
+package com.reservario.identity.application
+
+import com.reservario.contracts.identity.v1.UserRegistered
+import com.reservario.identity.domain.LockoutPolicy
+import com.reservario.identity.domain.PasswordPolicy
+import com.reservario.identity.domain.RoleAssignment
+import com.reservario.identity.domain.ScopeType
+import com.reservario.identity.domain.UserAccount
+import com.reservario.identity.domain.UserStatus
+import com.reservario.identity.infrastructure.IdentityEvents
+import com.reservario.identity.infrastructure.PasswordHasher
+import com.reservario.identity.infrastructure.RefreshTokenRepository
+import com.reservario.identity.infrastructure.RefreshTokens
+import com.reservario.identity.infrastructure.RoleRepository
+import com.reservario.identity.infrastructure.TokenIssuer
+import com.reservario.identity.infrastructure.UserRepository
+import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.id.Uuid7
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+data class AuthenticatedSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresInSeconds: Int,
+    val user: UserAccount,
+    val assignments: List<RoleAssignment>,
+    val permVersion: Int,
+)
+
+data class ClientContext(
+    val userAgent: String? = null,
+    val ip: String? = null,
+)
+
+@Service
+class AuthenticationService(
+    private val users: UserRepository,
+    private val roles: RoleRepository,
+    private val refreshTokens: RefreshTokenRepository,
+    private val hasher: PasswordHasher,
+    private val issuer: TokenIssuer,
+    private val events: IdentityEvents,
+    private val ledger: SecurityLedger,
+    @Value("\${reservario.security.refresh-token-ttl}") private val refreshTokenTtl: Duration,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Transactional
+    fun registerCustomer(
+        email: String,
+        password: String,
+        displayName: String,
+        phone: String?,
+        client: ClientContext = ClientContext(),
+    ): AuthenticatedSession {
+        val normalised = normalise(email)
+        requireValidEmail(normalised)
+        PasswordPolicy.validate(password)
+        if (users.existsByEmail(normalised)) {
+            throw DomainError.Conflict("Nalog sa tom email adresom već postoji")
+        }
+        require(displayName.isNotBlank()) { "display name must not be blank" }
+
+        val user =
+            UserAccount(
+                id = Uuid7.generate(),
+                email = normalised,
+                displayName = displayName.trim(),
+                phone = phone?.takeIf(String::isNotBlank),
+            )
+        users.insert(user, hasher.hash(password))
+        roles.assign(user.id, CUSTOMER_ROLE, ScopeType.GLOBAL, null, grantedBy = null, expiresAt = null)
+
+        events.publish(
+            eventType = "user.registered",
+            streamId = user.id,
+            payload =
+                UserRegistered
+                    .newBuilder()
+                    .setUserId(protoUuid(user.id))
+                    .setEmail(user.email)
+                    .setDisplayName(user.displayName)
+                    .build(),
+            actorName = user.displayName,
+        )
+
+        return startSession(user, client)
+    }
+
+    @Transactional
+    fun authenticate(
+        email: String,
+        password: String,
+        client: ClientContext = ClientContext(),
+    ): AuthenticatedSession {
+        val normalised = normalise(email)
+        val now = Instant.now(clock)
+        val user = users.findByEmail(normalised)
+
+        // A missing account and a wrong password must be indistinguishable, or the login form
+        // becomes a way to discover who has an account here.
+        if (user == null) {
+            ledger.recordAttempt(normalised, succeeded = false, ip = client.ip, userAgent = client.userAgent)
+            throw invalidCredentials()
+        }
+        if (user.status == UserStatus.DISABLED) {
+            ledger.recordAttempt(normalised, succeeded = false, ip = client.ip, userAgent = client.userAgent)
+            throw DomainError.PermissionDenied("nalog je onemogućen")
+        }
+        if (LockoutPolicy.isLocked(user.lockedUntil, now)) {
+            ledger.recordAttempt(normalised, succeeded = false, ip = client.ip, userAgent = client.userAgent)
+            val minutes = LockoutPolicy.remaining(user.lockedUntil, now).toMinutes() + 1
+            throw DomainError.RateLimited(minutes.toInt() * SECONDS_PER_MINUTE)
+        }
+
+        val storedHash = users.passwordHashOf(user.id)
+        if (storedHash == null || !hasher.matches(password, storedHash)) {
+            val lockUntil = LockoutPolicy.lockAfterFailure(user.failedAttempts, now)
+            ledger.recordFailedLogin(user.id, lockUntil, normalised, client.ip, client.userAgent)
+            if (lockUntil != null) {
+                log.warn("account {} locked after {} failed attempts", user.id, LockoutPolicy.MAX_ATTEMPTS)
+            }
+            throw invalidCredentials()
+        }
+
+        users.recordSuccessfulLogin(user.id, now)
+        ledger.recordAttempt(normalised, succeeded = true, ip = client.ip, userAgent = client.userAgent)
+        return startSession(user.copy(lastLoginAt = now), client)
+    }
+
+    /**
+     * Rotates a refresh token.
+     *
+     * Presenting a token that has already been used means either it was stolen or a client is
+     * replaying; in both cases the whole family is revoked, because there is no way to tell
+     * the attacker's copy from the victim's.
+     */
+    @Transactional
+    fun refresh(
+        rawToken: String,
+        client: ClientContext = ClientContext(),
+    ): AuthenticatedSession {
+        val now = Instant.now(clock)
+        val record = refreshTokens.findByRawToken(rawToken) ?: throw invalidCredentials()
+
+        if (record.revokedAt != null) throw DomainError.PermissionDenied("sesija je opozvana")
+        if (!now.isBefore(record.expiresAt)) throw DomainError.PermissionDenied("sesija je istekla")
+        if (record.usedAt != null) {
+            val revoked = ledger.revokeFamily(record.familyId, "refresh token reuse detected", now)
+            log.warn("refresh token reuse detected for user {}, revoked {} tokens", record.userId, revoked)
+            throw DomainError.PermissionDenied("sesija je opozvana")
+        }
+
+        val user = users.findById(record.userId) ?: throw invalidCredentials()
+        val successorId = Uuid7.generate()
+        val successorToken = RefreshTokens.generate()
+        refreshTokens.insert(
+            id = successorId,
+            userId = user.id,
+            familyId = record.familyId,
+            rawToken = successorToken,
+            expiresAt = now.plus(refreshTokenTtl),
+            userAgent = client.userAgent,
+            ip = client.ip,
+        )
+        refreshTokens.markUsed(record.id, successorId, now)
+
+        return issueFor(user, record.familyId, successorToken)
+    }
+
+    @Transactional
+    fun revoke(
+        rawToken: String?,
+        userId: UUID?,
+        allSessions: Boolean,
+    ) {
+        val now = Instant.now(clock)
+        when {
+            allSessions && userId != null -> refreshTokens.revokeAllForUser(userId, "logout all sessions", now)
+            rawToken != null -> {
+                val record = refreshTokens.findByRawToken(rawToken) ?: return
+                refreshTokens.revokeFamily(record.familyId, "logout", now)
+            }
+            else -> throw DomainError.Invalid("refreshToken", "Nedostaje token za odjavu")
+        }
+    }
+
+    private fun startSession(
+        user: UserAccount,
+        client: ClientContext,
+    ): AuthenticatedSession {
+        val now = Instant.now(clock)
+        // One login is one token family; the family id doubles as the session id in the token.
+        val familyId = Uuid7.generate()
+        val rawToken = RefreshTokens.generate()
+        refreshTokens.insert(
+            id = Uuid7.generate(),
+            userId = user.id,
+            familyId = familyId,
+            rawToken = rawToken,
+            expiresAt = now.plus(refreshTokenTtl),
+            userAgent = client.userAgent,
+            ip = client.ip,
+        )
+        return issueFor(user, familyId, rawToken)
+    }
+
+    private fun issueFor(
+        user: UserAccount,
+        sessionId: UUID,
+        rawRefreshToken: String,
+    ): AuthenticatedSession {
+        val assignments = roles.assignmentsOf(user.id)
+        val permVersion = roles.permissionVersion()
+        return AuthenticatedSession(
+            accessToken = issuer.issue(user, sessionId, assignments, permVersion),
+            refreshToken = rawRefreshToken,
+            expiresInSeconds = issuer.ttlSeconds(),
+            user = user,
+            assignments = assignments,
+            permVersion = permVersion,
+        )
+    }
+
+    private fun normalise(email: String) = email.trim().lowercase()
+
+    private fun requireValidEmail(email: String) {
+        if (!EMAIL.matches(email)) throw DomainError.Invalid("email", "Neispravna email adresa")
+    }
+
+    private fun invalidCredentials() = DomainError.PermissionDenied("pogrešan email ili lozinka")
+
+    private fun protoUuid(value: UUID) =
+        com.reservario.contracts.common.v1.Uuid
+            .newBuilder()
+            .setValue(value.toString())
+            .build()
+
+    private companion object {
+        const val CUSTOMER_ROLE = "CUSTOMER"
+        const val SECONDS_PER_MINUTE = 60
+        val EMAIL = Regex("^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$")
+    }
+}

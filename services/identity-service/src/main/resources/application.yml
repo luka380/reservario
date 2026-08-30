@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: identity-service
+  config:
+    import: "classpath:reservario-defaults.yml"
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_identity
+    username: ${POSTGRES_APP_USER:reservario_app}
+    password: ${POSTGRES_APP_PASSWORD:REMOVED_POSTGRES_APP_PASSWORD}
+  # The service owns its schema and refuses to start against one it does not recognise.
+  flyway:
+    enabled: true
+
+server:
+  # No HTTP surface beyond actuator: everything functional is gRPC.
+  port: ${HTTP_PORT:8101}
+
+reservario:
+  grpc:
+    port: ${GRPC_PORT:9101}
+  security:
+    key-encryption-secret: ${KEY_ENCRYPTION_SECRET:REMOVED_KEY_ENCRYPTION_SECRET}
+    access-token-ttl-seconds: ${ACCESS_TOKEN_TTL_SECONDS:600}
+    refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
