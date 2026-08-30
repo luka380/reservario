@@ -2,6 +2,8 @@ package com.reservario.timeline.domain
 
 import com.fasterxml.jackson.databind.JsonNode
 
+private typealias Render = (String, Actor, JsonNode) -> String
+
 /**
  * Turns an event into a line a person can read.
  *
@@ -11,63 +13,78 @@ import com.fasterxml.jackson.databind.JsonNode
  * names may since have been retired, and the server may have left.
  */
 object EventNarrator {
+    /**
+     * One entry per event type this build knows how to phrase.
+     *
+     * A table rather than a chain of branches: the wording for an event should be findable by
+     * searching for its type, and adding one should not make the others harder to read.
+     */
+    private val RENDERERS: Map<String, Render> by lazy { buildRenderers() }
+
+    private val DEFAULT: Render = { type, actor, _ -> "${actor.label()} — $type" }
+
+    @Suppress("LongMethod")
+    private fun buildRenderers(): Map<String, Render> =
+        mapOf(
+            // ---- reservations ----
+            "reservation.confirmed" to { _, a, p ->
+                "${a.label()} je potvrdio rezervaciju ${code(p)} — ${guest(p)}, ${party(p)}, ${tables(p)}"
+            },
+            "reservation.modified" to { _, a, p ->
+                "${a.label()} je izmenio rezervaciju ${code(p)} — ${party(p)}, ${tables(p)}"
+            },
+            "reservation.cancelled" to { _, a, p -> "${a.label()} je otkazao rezervaciju ${code(p)} — ${guest(p)}" },
+            "reservation.seated" to { _, a, p ->
+                "${a.label()} je smestio goste za ${tables(p)} — rezervacija ${code(p)}"
+            },
+            "reservation.completed" to { _, a, p -> "${a.label()} je zatvorio rezervaciju ${code(p)} — ${tables(p)}" },
+            "reservation.no_show" to { _, _, p -> "Gost se nije pojavio — rezervacija ${code(p)}, ${guest(p)}" },
+            "tables.merged" to { _, a, p ->
+                "${a.label()} je spojio stolove ${labels(p, "newLabels")} (ranije ${labels(p, "previousLabels")})"
+            },
+            "table.divided" to { _, a, p -> "${a.label()} je podelio sto — sada ${labels(p, "newLabels")}" },
+            "reservation.tables.assigned" to { _, a, p ->
+                "${a.label()} je promenio stolove sa ${labels(p, "previousLabels")} na ${labels(p, "newLabels")}"
+            },
+            "table.blocked" to { _, a, p ->
+                "${a.label()} je zatvorio ${labels(p, "tableLabels")} — ${text(p, "reason", "bez razloga")}"
+            },
+            // ---- floor plan and schedule ----
+            "restaurant.changed" to { _, a, _ -> "${a.label()} je izmenio podatke restorana" },
+            "area.upserted" to { _, a, p -> "${a.label()} je izmenio prostor ${text(p.path("area"), "name", "")}" },
+            "table.changed" to { _, a, p -> "${a.label()} je izmenio sto ${text(p.path("table"), "label", "")}" },
+            "table.retired" to { _, a, p -> "${a.label()} je povukao sto ${text(p, "tableLabel", "")} iz upotrebe" },
+            "combination.defined" to { _, a, p ->
+                "${a.label()} je definisao spajanje ${text(p.path("combination"), "label", "")}"
+            },
+            "turntimes.changed" to { _, a, _ -> "${a.label()} je izmenio trajanje obroka" },
+            "businessday.materialized" to { _, _, p -> "Raspored je generisan za ${date(p)}" },
+            "businessday.overridden" to { _, a, p -> "${a.label()} je promenio raspored za ${date(p)}" },
+            "businessday.today.edited" to { _, a, _ -> "${a.label()} je izmenio današnji raspored" },
+            "shift.published" to { _, a, _ -> "${a.label()} je objavio smene" },
+            "assignment.changed" to { _, a, p ->
+                "${a.label()} je zadužio ${text(p, "staffDisplayName", "konobara")} za ${text(p, "scopeType", "")}"
+            },
+            // ---- identity ----
+            "user.registered" to { _, _, p -> "Novi nalog: ${text(p, "displayName", "")}" },
+            "role.assigned" to { _, a, p ->
+                "${a.label()} je dodelio ulogu ${text(p, "roleKey", "")} korisniku ${text(p, "userDisplayName", "")}"
+            },
+            "role.revoked" to { _, a, p ->
+                "${a.label()} je oduzeo ulogu ${text(p, "roleKey", "")} korisniku ${text(p, "userDisplayName", "")}"
+            },
+            "guest.upserted" to { _, a, p ->
+                "${a.label()} je izmenio podatke gosta ${text(p.path("guest"), "fullName", "")}"
+            },
+        )
+
     fun summarise(
         eventType: String,
         actor: Actor,
         payload: JsonNode,
     ): String {
-        val who = actor.label()
-        return when (eventType) {
-            // ---- reservations ----
-            "reservation.confirmed" ->
-                "$who je potvrdio rezervaciju ${code(payload)} — ${guest(payload)}, ${party(payload)}, ${tables(payload)}"
-            "reservation.modified" ->
-                "$who je izmenio rezervaciju ${code(payload)} — ${party(payload)}, ${tables(payload)}"
-            "reservation.cancelled" ->
-                "$who je otkazao rezervaciju ${code(payload)} — ${guest(payload)}"
-            "reservation.seated" ->
-                "$who je smestio goste za ${tables(payload)} — rezervacija ${code(payload)}"
-            "reservation.completed" ->
-                "$who je zatvorio rezervaciju ${code(payload)} — ${tables(payload)}"
-            "reservation.no_show" ->
-                "Gost se nije pojavio — rezervacija ${code(payload)}, ${guest(payload)}"
-            "tables.merged" ->
-                "$who je spojio stolove ${labels(payload, "newLabels")} (ranije ${labels(payload, "previousLabels")})"
-            "table.divided" ->
-                "$who je podelio sto — sada ${labels(payload, "newLabels")}"
-            "reservation.tables.assigned" ->
-                "$who je promenio stolove sa ${labels(payload, "previousLabels")} na ${labels(payload, "newLabels")}"
-            "table.blocked" ->
-                "$who je zatvorio ${labels(payload, "tableLabels")} — ${text(payload, "reason", "bez razloga")}"
-
-            // ---- floor plan and schedule ----
-            "restaurant.changed" -> "$who je izmenio podatke restorana"
-            "area.upserted" -> "$who je izmenio prostor ${text(payload.path("area"), "name", "")}"
-            "table.changed" -> "$who je izmenio sto ${text(payload.path("table"), "label", "")}"
-            "table.retired" -> "$who je povukao sto ${text(payload, "tableLabel", "")} iz upotrebe"
-            "combination.defined" ->
-                "$who je definisao spajanje ${text(payload.path("combination"), "label", "")}"
-            "turntimes.changed" -> "$who je izmenio trajanje obroka"
-            "businessday.materialized" -> "Raspored je generisan za ${date(payload)}"
-            "businessday.overridden" -> "$who je promenio raspored za ${date(payload)}"
-            "businessday.today.edited" -> "$who je izmenio današnji raspored"
-            "shift.published" -> "$who je objavio smene"
-            "assignment.changed" ->
-                "$who je zadužio ${text(payload, "staffDisplayName", "konobara")} za ${text(payload, "scopeType", "")}"
-
-            // ---- identity ----
-            "user.registered" -> "Novi nalog: ${text(payload, "displayName", "")}"
-            "role.assigned" ->
-                "$who je dodelio ulogu ${text(payload, "roleKey", "")} korisniku ${text(payload, "userDisplayName", "")}"
-            "role.revoked" ->
-                "$who je oduzeo ulogu ${text(payload, "roleKey", "")} korisniku ${text(payload, "userDisplayName", "")}"
-
-            "guest.upserted" -> "$who je izmenio podatke gosta ${text(payload.path("guest"), "fullName", "")}"
-
-            // An event this build has no wording for is still worth recording; the payload is
-            // there, and a reader can see what happened even if the sentence is plain.
-            else -> "$who — $eventType"
-        }
+        val render = RENDERERS[eventType] ?: DEFAULT
+        return render(eventType, actor, payload)
     }
 
     private fun reservation(payload: JsonNode): JsonNode = if (payload.has("reservation")) payload.path("reservation") else payload
@@ -82,12 +99,9 @@ object EventNarrator {
     }
 
     /** Serbian counts: 1 osoba, 2-4 osobe, 5+ osoba. */
-    private fun peopleWord(size: Int): String =
-        when {
-            size == 1 -> "osoba"
-            size in 2..4 -> "osobe"
-            else -> "osoba"
-        }
+    private val FEW = 2..4
+
+    private fun peopleWord(size: Int): String = if (size in FEW) "osobe" else "osoba"
 
     private fun tables(payload: JsonNode): String {
         val labels = reservation(payload).path("tableLabels").mapNotNull { it.asText().takeIf(String::isNotBlank) }

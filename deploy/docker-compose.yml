@@ -159,6 +159,58 @@ services:
       retries: 12
       start_period: 40s
 
+  timeline-service:
+    profiles: ["services"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        SERVICE: timeline-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      identity-service: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-REMOVED_POSTGRES_APP_PASSWORD}
+      KAFKA_BOOTSTRAP: kafka:29092
+      IDENTITY_GRPC_HOST: identity-service
+      IDENTITY_GRPC_PORT: 9101
+    ports: ["9105:9105", "8105:8105"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8105/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  notification-service:
+    profiles: ["services"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        SERVICE: notification-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      identity-service: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-REMOVED_POSTGRES_APP_PASSWORD}
+      KAFKA_BOOTSTRAP: kafka:29092
+      IDENTITY_GRPC_HOST: identity-service
+      IDENTITY_GRPC_PORT: 9101
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+    ports: ["9106:9106", "8106:8106"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8106/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
 volumes:
   pgdata: {}
   mongodata: {}

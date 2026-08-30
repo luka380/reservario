@@ -118,27 +118,9 @@ class TimelineConsumer(
             // record, filed under a fixed id rather than dropped.
             ?: PLATFORM_STREAM
 
+    /** Which stream an event belongs to, by the prefix of its type. */
     private fun streamTypeOf(eventType: String): StreamType =
-        when {
-            eventType.startsWith("reservation.") ||
-                eventType.startsWith("tables.") ||
-                eventType.startsWith("table.divided") ||
-                eventType == "guest.upserted" -> StreamType.RESERVATION
-            eventType.startsWith("table.") ||
-                eventType.startsWith("combination.") ||
-                eventType.startsWith("area.") -> StreamType.TABLE
-            eventType.startsWith("businessday.") ||
-                eventType.startsWith("schedule.") ||
-                eventType == "turntimes.changed" -> StreamType.SCHEDULE
-            eventType.startsWith("session.") -> StreamType.SESSION
-            eventType.startsWith("order.") ||
-                eventType.startsWith("bill.") ||
-                eventType.startsWith("payment.") ||
-                eventType.startsWith("receipt.") -> StreamType.ORDER
-            eventType.startsWith("shift.") || eventType.startsWith("assignment.") -> StreamType.SHIFT
-            eventType.startsWith("user.") || eventType.startsWith("role.") -> StreamType.USER
-            else -> StreamType.RESTAURANT
-        }
+        STREAM_PREFIXES.firstOrNull { (prefix, _) -> eventType.startsWith(prefix) }?.second ?: StreamType.RESTAURANT
 
     companion object {
         const val IDENTITY_TOPIC = "reservario.identity.events.v1"
@@ -149,5 +131,30 @@ class TimelineConsumer(
 
         /** Events with no restaurant of their own are filed here. */
         val PLATFORM_STREAM: UUID = UUID.fromString("00000000-0000-0000-0000-000000000000")
+
+        /** Longest prefixes first, so 'table.divided' is a reservation and 'table.retired' is not. */
+        private val STREAM_PREFIXES: List<Pair<String, StreamType>> =
+            listOf(
+                "table.divided" to StreamType.RESERVATION,
+                "table.blocked" to StreamType.RESERVATION,
+                "reservation." to StreamType.RESERVATION,
+                "tables." to StreamType.RESERVATION,
+                "guest." to StreamType.RESERVATION,
+                "table." to StreamType.TABLE,
+                "combination." to StreamType.TABLE,
+                "area." to StreamType.TABLE,
+                "businessday." to StreamType.SCHEDULE,
+                "schedule." to StreamType.SCHEDULE,
+                "turntimes." to StreamType.SCHEDULE,
+                "session." to StreamType.SESSION,
+                "order." to StreamType.ORDER,
+                "bill." to StreamType.ORDER,
+                "payment." to StreamType.ORDER,
+                "receipt." to StreamType.ORDER,
+                "shift." to StreamType.SHIFT,
+                "assignment." to StreamType.SHIFT,
+                "user." to StreamType.USER,
+                "role." to StreamType.USER,
+            )
     }
 }
