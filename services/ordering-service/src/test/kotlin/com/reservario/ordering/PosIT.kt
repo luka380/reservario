@@ -1,0 +1,554 @@
+package com.reservario.ordering
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.reservario.ordering.application.BillingAppService
+import com.reservario.ordering.application.ItemAssignment
+import com.reservario.ordering.application.NewLine
+import com.reservario.ordering.application.OrderAppService
+import com.reservario.ordering.domain.DiscountKind
+import com.reservario.ordering.domain.LineStatus
+import com.reservario.ordering.domain.Money
+import com.reservario.ordering.infrastructure.BillingRepository
+import com.reservario.ordering.infrastructure.MenuRepository
+import com.reservario.ordering.infrastructure.OrderingEventPublisher
+import com.reservario.ordering.infrastructure.OrderingEvents
+import com.reservario.ordering.infrastructure.SessionRepository
+import com.reservario.ordering.infrastructure.SessionTable
+import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.messaging.OutboxRepository
+import com.reservario.platform.security.AccessToken
+import com.reservario.platform.security.PermissionCatalog
+import com.reservario.platform.security.PermissionEvaluator
+import com.reservario.platform.security.RestaurantScope
+import com.reservario.platform.testing.Containers
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import java.math.BigDecimal
+import java.time.Clock
+import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+@Tag("integration")
+class PosIT {
+    private val dataSource = Containers.migrated("pos_it", "classpath:db/shared", "classpath:db/migration")
+    private val jdbc = JdbcClient.create(dataSource)
+    private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
+    private val clock = Clock.systemUTC()
+    private val json = ObjectMapper().registerKotlinModule()
+
+    private val catalog =
+        PermissionCatalog { role ->
+            when (role) {
+                "MANAGER" -> setOf("*")
+                "SERVER" ->
+                    setOf("order:create", "order:modify", "payment:take", "receipt:issue", "bill:split")
+                else -> emptySet()
+            }
+        }
+    private val permissions = PermissionEvaluator(catalog)
+
+    private val sessions = SessionRepository(jdbc)
+    private val menuRepository = MenuRepository(jdbc)
+    private val billing = BillingRepository(jdbc)
+    private val events = OrderingEventPublisher(OrderingEvents(OutboxRepository(jdbc), clock))
+
+    private val orders = OrderAppService(sessions, menuRepository, permissions, events, transactions, clock)
+    private val bills =
+        BillingAppService(billing, sessions, permissions, events, transactions, json, clock, "Europe/Belgrade")
+
+    private lateinit var menu: TestMenu
+    private lateinit var sessionId: UUID
+
+    private fun token(role: String) =
+        AccessToken(
+            subject = UUID.randomUUID(),
+            sessionId = UUID.randomUUID(),
+            displayName = if (role == "MANAGER") "Jelena Ilić" else "Marko Petrović",
+            scopes = listOf(RestaurantScope(menu.restaurantId, setOf(role))),
+            permVersion = 1,
+        )
+
+    private val server get() = token("SERVER")
+    private val manager get() = token("MANAGER")
+
+    @BeforeEach
+    fun seed() {
+        TestMenu.truncate(jdbc)
+        menu = TestMenu(jdbc).also { it.seed() }
+        sessionId =
+            orders
+                .open(
+                    restaurantId = menu.restaurantId,
+                    reservationId = null,
+                    tables = listOf(SessionTable(UUID.randomUUID(), "T12")),
+                    guestCount = 3,
+                    openedBy = UUID.randomUUID(),
+                ).id
+    }
+
+    private fun order(
+        item: String,
+        quantity: String = "1",
+        modifiers: List<UUID> = emptyList(),
+        caller: AccessToken = server,
+    ) = orders.addLines(
+        caller,
+        sessionId,
+        listOf(NewLine(menu.item(item), BigDecimal(quantity), modifierOptionIds = modifiers)),
+    )
+
+    // ---- ordering ----------------------------------------------------------
+
+    @Test
+    fun `an order line records the price at the moment of ordering`() {
+        val session = order("Pljeskavica")
+
+        val line = session.allLines().single()
+        assertEquals(Money.of("600.00"), line.unitPrice)
+        assertEquals(BigDecimal("20.00"), line.taxPercent)
+    }
+
+    @Test
+    fun `raising the price afterwards does not change what was ordered`() {
+        order("Pljeskavica")
+
+        menu.changePrice("Pljeskavica", "750.00")
+
+        assertEquals(
+            Money.of("600.00"),
+            orders
+                .get(sessionId)
+                .allLines()
+                .single()
+                .unitPrice,
+        )
+        assertEquals(
+            Money.of("600.00"),
+            bills
+                .billsFor(sessionId)
+                .single()
+                .totals.total,
+        )
+    }
+
+    @Test
+    fun `a new order after the price change pays the new price`() {
+        order("Pljeskavica")
+        menu.changePrice("Pljeskavica", "750.00")
+
+        order("Pljeskavica")
+
+        val prices =
+            orders
+                .get(sessionId)
+                .allLines()
+                .map { it.unitPrice }
+                .sorted()
+        assertEquals(listOf(Money.of("600.00"), Money.of("750.00")), prices)
+    }
+
+    @Test
+    fun `an item taken off the menu cannot be ordered`() {
+        menu.setAvailability("Pljeskavica", false)
+
+        val failure = assertFailsWith<DomainError.Conflict> { order("Pljeskavica") }
+
+        assertTrue(failure.message.contains("nije dostupno"))
+    }
+
+    @Test
+    fun `modifiers are charged and recorded on the line`() {
+        val session = order("Pljeskavica", modifiers = listOf(menu.option("Kajmak")))
+
+        val line = session.allLines().single()
+        assertEquals(listOf("Kajmak"), line.modifiers.map { it.name })
+        assertEquals(Money.of("680.00"), line.gross())
+    }
+
+    @Test
+    fun `a required choice must be made`() {
+        menu.addRequiredGroup("Pljeskavica")
+
+        val failure = assertFailsWith<DomainError.Invalid> { order("Pljeskavica") }
+
+        assertTrue(failure.message.contains("Izaberite"))
+    }
+
+    @Test
+    fun `more modifiers than the group allows are refused`() {
+        // "Prilog" allows exactly one side; asking for both is a mistake the kitchen should
+        // never have to resolve.
+        menu.addRequiredGroup("Pljeskavica")
+
+        val failure =
+            assertFailsWith<DomainError.Invalid> {
+                orders.addLines(
+                    server,
+                    sessionId,
+                    listOf(
+                        NewLine(
+                            menu.item("Pljeskavica"),
+                            BigDecimal.ONE,
+                            modifierOptionIds = listOf(menu.option("Pomfrit"), menu.option("Salata")),
+                        ),
+                    ),
+                )
+            }
+
+        assertTrue(failure.message.contains("najviše"), failure.message)
+    }
+
+    @Test
+    fun `asking for the same extra twice counts once`() {
+        // A modifier is a flag, not a quantity: "extra kajmak, extra kajmak" is still kajmak.
+        val session =
+            orders.addLines(
+                server,
+                sessionId,
+                listOf(
+                    NewLine(
+                        menu.item("Pljeskavica"),
+                        BigDecimal.ONE,
+                        modifierOptionIds = listOf(menu.option("Kajmak"), menu.option("Kajmak")),
+                    ),
+                ),
+            )
+
+        assertEquals(
+            1,
+            session
+                .allLines()
+                .single()
+                .modifiers.size,
+        )
+    }
+
+    @Test
+    fun `a course can be fired to the kitchen`() {
+        order("Pljeskavica")
+
+        val session = orders.fireCourse(server, sessionId, 1)
+
+        assertEquals(LineStatus.FIRED, session.allLines().single().status)
+    }
+
+    // ---- voids -------------------------------------------------------------
+
+    @Test
+    fun `a server cannot void a line`() {
+        val session = order("Pljeskavica")
+        val lineId = session.allLines().single().id
+
+        val failure =
+            assertFailsWith<DomainError.PermissionDenied> { orders.voidLine(server, sessionId, lineId, "Greška") }
+
+        assertTrue(failure.message.contains("order:void"))
+    }
+
+    @Test
+    fun `a manager can void a line, and it stays on the record`() {
+        val session = order("Pljeskavica")
+        val lineId = session.allLines().single().id
+
+        val voided = orders.voidLine(manager, sessionId, lineId, "Vraćeno u kuhinju")
+
+        val line = voided.allLines().single()
+        assertEquals(LineStatus.VOID, line.status)
+        assertEquals("Vraćeno u kuhinju", line.voidReason)
+        assertEquals(
+            Money.ZERO,
+            bills
+                .billsFor(sessionId)
+                .single()
+                .totals.total,
+        )
+    }
+
+    @Test
+    fun `voiding without a reason is refused`() {
+        val lineId = order("Pljeskavica").allLines().single().id
+
+        assertFailsWith<DomainError.Invalid> { orders.voidLine(manager, sessionId, lineId, "  ") }
+    }
+
+    // ---- bills and splits --------------------------------------------------
+
+    @Test
+    fun `an unsplit table has one bill for everything`() {
+        order("Pljeskavica")
+        order("Šopska salata")
+
+        val bill = bills.billsFor(sessionId).single()
+
+        assertEquals(Money.of("930.00"), bill.totals.total)
+        assertEquals(2, bill.lines.size)
+    }
+
+    @Test
+    fun `an even three-way split adds back up to the whole bill`() {
+        order("Pljeskavica")
+        order("Šopska salata")
+        val whole =
+            bills
+                .billsFor(sessionId)
+                .single()
+                .totals.total
+
+        val split = bills.split(server, sessionId, "EVENLY", 3, emptyList())
+
+        assertEquals(3, split.size)
+        assertEquals(whole, split.fold(Money.ZERO) { running, bill -> running.add(bill.totals.total) })
+    }
+
+    @Test
+    fun `a split by item puts each line where the table asked`() {
+        val first = order("Pljeskavica").allLines().last().id
+        val second = order("Šopska salata").allLines().last().id
+
+        val split =
+            bills.split(
+                server,
+                sessionId,
+                "BY_ITEM",
+                0,
+                listOf(
+                    ItemAssignment(1, first, BigDecimal.ONE),
+                    ItemAssignment(2, second, BigDecimal.ONE),
+                ),
+            )
+
+        assertEquals(2, split.size)
+        assertEquals(Money.of("600.00"), split.first { it.billNo == 1 }.totals.total)
+        assertEquals(Money.of("330.00"), split.first { it.billNo == 2 }.totals.total)
+    }
+
+    @Test
+    fun `a split that leaves an item unpaid for is refused`() {
+        val first = order("Pljeskavica").allLines().last().id
+        order("Šopska salata")
+
+        val failure =
+            assertFailsWith<DomainError.Invalid> {
+                bills.split(server, sessionId, "BY_ITEM", 0, listOf(ItemAssignment(1, first, BigDecimal.ONE)))
+            }
+
+        assertTrue(failure.message.contains("raspoređeno"))
+    }
+
+    @Test
+    fun `a shared bottle can go half on each bill`() {
+        val bottle = order("Vino 0.75").allLines().single().id
+
+        val split =
+            bills.split(
+                server,
+                sessionId,
+                "BY_ITEM",
+                0,
+                listOf(
+                    ItemAssignment(1, bottle, BigDecimal("0.5")),
+                    ItemAssignment(2, bottle, BigDecimal("0.5")),
+                ),
+            )
+
+        assertEquals(Money.of("1200.00"), split.first { it.billNo == 1 }.totals.total)
+        assertEquals(Money.of("1200.00"), split.first { it.billNo == 2 }.totals.total)
+    }
+
+    @Test
+    fun `a table cannot be re-split once somebody has paid`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+
+        assertFailsWith<DomainError.Conflict> { bills.split(server, sessionId, "EVENLY", 2, emptyList()) }
+    }
+
+    // ---- discounts and payment ---------------------------------------------
+
+    @Test
+    fun `a server cannot give a discount`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+
+        assertFailsWith<DomainError.PermissionDenied> {
+            bills.applyDiscount(server, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("10"), "Stalni gost")
+        }
+    }
+
+    @Test
+    fun `a manager's discount reduces the bill and its tax`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+
+        val discounted =
+            bills.applyDiscount(manager, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("50"), "Pola cene")
+
+        assertEquals(Money.of("300.00"), discounted.totals.total)
+        assertEquals(Money.of("50.00"), discounted.totals.taxTotal)
+        assertEquals(discounted.totals.total, discounted.totals.subtotal.add(discounted.totals.taxTotal))
+    }
+
+    @Test
+    fun `cash overpayment records the change`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+
+        val paid = bills.takePayment(server, bill.id, "CASH", Money.of("600.00"), Money.of("1000.00"), null)
+
+        assertEquals(Money.of("400.00"), paid.payments.single().changeGiven)
+        assertEquals("SETTLED", paid.status)
+    }
+
+    @Test
+    fun `a partly paid bill stays open`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+
+        val paid = bills.takePayment(server, bill.id, "CARD", Money.of("200.00"), null, "auth-123")
+
+        assertEquals("OPEN", paid.status)
+        assertEquals(Money.of("400.00"), paid.outstanding())
+    }
+
+    @Test
+    fun `paying an already settled bill is refused`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+
+        assertFailsWith<DomainError.Conflict> {
+            bills.takePayment(server, bill.id, "CASH", Money.of("100.00"), null, null)
+        }
+    }
+
+    // ---- receipts ----------------------------------------------------------
+
+    @Test
+    fun `a receipt cannot be issued before the bill is paid`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+
+        assertFailsWith<DomainError.Conflict> { bills.issueReceipt(server, bill.id) }
+    }
+
+    @Test
+    fun `a settled bill produces a numbered receipt`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+
+        val receipt = bills.issueReceipt(server, bill.id)
+
+        assertTrue(receipt.number.endsWith("-000001"), "first receipt of the year: ${receipt.number}")
+        val document = json.readTree(receipt.document)
+        assertEquals("600.00", document.path("total").asText())
+        assertEquals(
+            "Pljeskavica",
+            document
+                .path("lines")
+                .first()
+                .path("name")
+                .asText(),
+        )
+    }
+
+    @Test
+    fun `a reprint reproduces the receipt exactly`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+        val original = bills.issueReceipt(server, bill.id)
+
+        // Prices change, code changes; the receipt the guest was handed does not.
+        menu.changePrice("Pljeskavica", "5000.00")
+        val reprint = bills.reprint(manager, bill.id)
+
+        assertEquals(original.document, reprint.document)
+        assertEquals(original.number, reprint.number)
+        assertEquals(1, reprint.reprintCount)
+    }
+
+    @Test
+    fun `issuing twice returns the same receipt rather than a second number`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+
+        val first = bills.issueReceipt(server, bill.id)
+        val second = bills.issueReceipt(server, bill.id)
+
+        assertEquals(first.number, second.number)
+    }
+
+    @Test
+    fun `receipt numbers have no gaps when several tills settle at once`() {
+        val tills = 12
+        val billIds =
+            (1..tills).map {
+                val id =
+                    orders
+                        .open(
+                            restaurantId = menu.restaurantId,
+                            reservationId = null,
+                            tables = listOf(SessionTable(UUID.randomUUID(), "T$it")),
+                            guestCount = 2,
+                            openedBy = UUID.randomUUID(),
+                        ).id
+                orders.addLines(server, id, listOf(NewLine(menu.item("Pljeskavica"), BigDecimal.ONE)))
+                val bill = bills.billsFor(id).single()
+                bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+                bill.id
+            }
+
+        val numbers = ConcurrentLinkedQueue<String>()
+        val failures = ConcurrentLinkedQueue<Throwable>()
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(tills)
+        billIds.forEach { billId ->
+            Thread {
+                try {
+                    start.await()
+                    numbers += bills.issueReceipt(server, billId).number
+                } catch (e: Throwable) {
+                    failures += e
+                } finally {
+                    done.countDown()
+                }
+            }.start()
+        }
+        start.countDown()
+        assertTrue(done.await(60, TimeUnit.SECONDS), "tills did not finish")
+
+        assertTrue(failures.isEmpty(), "unexpected failures: ${failures.map { it.toString() }.take(2)}")
+        val sequence = numbers.map { it.substringAfterLast('-').toInt() }.sorted()
+        assertEquals((1..tills).toList(), sequence, "numbers must run 1..$tills with no gaps or repeats")
+    }
+
+    @Test
+    fun `a table cannot be closed while a bill is unpaid`() {
+        order("Pljeskavica")
+        bills.billsFor(sessionId)
+
+        assertFailsWith<DomainError.Conflict> { bills.closeSession(server, sessionId) }
+    }
+
+    @Test
+    fun `a table closes once everything is paid`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+
+        assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
+    }
+}

@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package reservario.ordering.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.ordering.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service MenuService {
+  // The menu as it stands at a moment, with prices already resolved.
+  rpc GetMenu (GetMenuRequest) returns (Menu);
+  rpc UpsertMenu (UpsertMenuRequest) returns (Menu);
+  rpc UpsertSection (UpsertSectionRequest) returns (MenuSection);
+  rpc UpsertItem (UpsertItemRequest) returns (MenuItem);
+  rpc SetItemAvailability (SetItemAvailabilityRequest) returns (MenuItem);
+  rpc RetireItem (RetireItemRequest) returns (google.protobuf.Empty);
+
+  rpc UpsertPriceList (UpsertPriceListRequest) returns (PriceList);
+  rpc SetPrice (SetPriceRequest) returns (google.protobuf.Empty);
+  rpc UpsertModifierGroup (UpsertModifierGroupRequest) returns (ModifierGroup);
+  rpc UpsertTaxRate (UpsertTaxRateRequest) returns (TaxRate);
+}
+
+message TaxRate {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;          // 'PDV 20%'
+  string percent = 3;       // decimal as text, so nothing is lost in a float
+  bool is_default = 4;
+}
+
+message ModifierOption {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  reservario.common.v1.Money price_delta = 3;
+  int32 display_order = 4;
+}
+
+message ModifierGroup {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  int32 min_select = 3;
+  int32 max_select = 4;
+  repeated ModifierOption options = 5;
+}
+
+message MenuItem {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid section_id = 2;
+  string sku = 3;
+  string name = 4;
+  string description = 5;
+  reservario.common.v1.Money price = 6;      // resolved for the requested moment
+  string tax_percent = 7;
+  repeated string allergens = 8;
+  repeated string tags = 9;
+  string prep_station = 10;
+  bool available = 11;
+  int32 display_order = 12;
+  string status = 13;
+  repeated ModifierGroup modifier_groups = 14;
+}
+
+message MenuSection {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  int32 display_order = 3;
+  repeated MenuItem items = 4;
+}
+
+message Menu {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid restaurant_id = 2;
+  string name = 3;
+  string status = 4;
+  string price_list_name = 5;       // which list won for the requested moment
+  repeated MenuSection sections = 6;
+}
+
+message PriceList {
+  reservario.common.v1.Uuid id = 1;
+  string name = 2;
+  int32 priority = 3;
+  reservario.common.v1.BusinessDate active_from = 4;
+  reservario.common.v1.BusinessDate active_to = 5;
+  string status = 6;
+}
+
+message GetMenuRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid menu_id = 2;
+  google.protobuf.Timestamp at = 3;          // defaults to now
+  bool include_unavailable = 4;
+}
+
+message UpsertMenuRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  string name = 3;
+  string status = 4;
+}
+
+message UpsertSectionRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid menu_id = 2;
+  reservario.common.v1.Uuid id = 3;
+  string name = 4;
+  int32 display_order = 5;
+}
+
+message UpsertItemRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid section_id = 2;
+  reservario.common.v1.Uuid id = 3;
+  string sku = 4;
+  string name = 5;
+  string description = 6;
+  reservario.common.v1.Uuid tax_rate_id = 7;
+  repeated string allergens = 8;
+  repeated string tags = 9;
+  string prep_station = 10;
+  int32 display_order = 11;
+  repeated reservario.common.v1.Uuid modifier_group_ids = 12;
+}
+
+message SetItemAvailabilityRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid item_id = 2;
+  bool available = 3;
+}
+
+message RetireItemRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid item_id = 2;
+}
+
+message UpsertPriceListRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  string name = 3;
+  int32 priority = 4;
+  reservario.common.v1.BusinessDate active_from = 5;
+  reservario.common.v1.BusinessDate active_to = 6;
+}
+
+message SetPriceRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid menu_item_id = 2;
+  reservario.common.v1.Uuid price_list_id = 3;
+  reservario.common.v1.Money amount = 4;
+  google.protobuf.Timestamp valid_from = 5;
+}
+
+message UpsertModifierGroupRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  string name = 3;
+  int32 min_select = 4;
+  int32 max_select = 5;
+  repeated ModifierOption options = 6;
+}
+
+message UpsertTaxRateRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  string name = 3;
+  string percent = 4;
+  bool is_default = 5;
+}

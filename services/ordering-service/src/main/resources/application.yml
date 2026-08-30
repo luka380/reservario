@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: ordering-service
+  config:
+    import: "classpath:reservario-defaults.yml"
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_ordering
+    username: ${POSTGRES_APP_USER:reservario_app}
+    password: ${POSTGRES_APP_PASSWORD:REMOVED_POSTGRES_APP_PASSWORD}
+  flyway:
+    enabled: true
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      acks: all
+
+server:
+  port: ${HTTP_PORT:8104}
+
+reservario:
+  grpc:
+    port: ${GRPC_PORT:9104}
+  identity:
+    grpc-host: ${IDENTITY_GRPC_HOST:localhost}
+    grpc-port: ${IDENTITY_GRPC_PORT:9101}
+  billing:
+    # Receipt numbering restarts each calendar year, in the restaurant's own year.
+    timezone: ${BILLING_TIMEZONE:Europe/Belgrade}
+  outbox:
+    drain-interval-ms: 500

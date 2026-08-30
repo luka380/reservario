@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package reservario.ordering.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.ordering.v1";
+
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service BillingService {
+  rpc GetBills (GetBillsRequest) returns (GetBillsResponse);
+  rpc SplitBill (SplitBillRequest) returns (GetBillsResponse);
+  rpc ApplyDiscount (ApplyDiscountRequest) returns (Bill);
+  rpc TakePayment (TakePaymentRequest) returns (Bill);
+  rpc IssueReceipt (IssueReceiptRequest) returns (Receipt);
+  rpc GetReceipt (GetReceiptRequest) returns (Receipt);
+  rpc ReprintReceipt (ReprintReceiptRequest) returns (Receipt);
+}
+
+message BillLine {
+  reservario.common.v1.Uuid order_line_id = 1;
+  string item_name = 2;
+  string quantity_share = 3;
+  reservario.common.v1.Money line_total = 4;
+}
+
+message Payment {
+  reservario.common.v1.Uuid id = 1;
+  string method = 2;                        // CASH | CARD | VOUCHER
+  reservario.common.v1.Money amount = 3;
+  reservario.common.v1.Money tendered = 4;
+  reservario.common.v1.Money change_given = 5;
+  string reference = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message Bill {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  int32 bill_no = 3;
+  string status = 4;                        // OPEN | SETTLED | VOID
+  reservario.common.v1.Money subtotal = 5;
+  reservario.common.v1.Money discount_total = 6;
+  reservario.common.v1.Money tax_total = 7;
+  reservario.common.v1.Money service_charge = 8;
+  reservario.common.v1.Money total = 9;
+  reservario.common.v1.Money paid = 10;
+  repeated BillLine lines = 11;
+  repeated Payment payments = 12;
+}
+
+message GetBillsRequest { reservario.common.v1.Uuid session_id = 1; }
+message GetBillsResponse { repeated Bill bills = 1; }
+
+// One of the three ways a table asks to split: by item, by share, or evenly.
+message SplitBillRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  string mode = 2;                          // BY_ITEM | EVENLY
+  int32 ways = 3;                           // for EVENLY
+  repeated ItemAssignment assignments = 4;  // for BY_ITEM
+}
+
+message ItemAssignment {
+  int32 bill_no = 1;
+  reservario.common.v1.Uuid order_line_id = 2;
+  string quantity_share = 3;
+}
+
+message ApplyDiscountRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  reservario.common.v1.Uuid bill_id = 2;
+  reservario.common.v1.Uuid order_line_id = 3;   // absent applies to the whole bill
+  string kind = 4;                                // PERCENT | AMOUNT
+  string value = 5;
+  string reason = 6;
+}
+
+message TakePaymentRequest {
+  reservario.common.v1.Uuid bill_id = 1;
+  string method = 2;
+  reservario.common.v1.Money amount = 3;
+  reservario.common.v1.Money tendered = 4;
+  string reference = 5;
+}
+
+message Receipt {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid bill_id = 2;
+  string receipt_number = 3;
+  google.protobuf.Timestamp issued_at = 4;
+  int32 reprint_count = 5;
+  // The rendered receipt, frozen at issue. A reprint returns this, byte for byte.
+  string document_json = 6;
+}
+
+message IssueReceiptRequest { reservario.common.v1.Uuid bill_id = 1; }
+message GetReceiptRequest { reservario.common.v1.Uuid bill_id = 1; }
+message ReprintReceiptRequest { reservario.common.v1.Uuid bill_id = 1; }

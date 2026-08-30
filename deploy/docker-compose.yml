@@ -211,6 +211,32 @@ services:
       retries: 12
       start_period: 40s
 
+  ordering-service:
+    profiles: ["services"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        SERVICE: ordering-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      identity-service: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-REMOVED_POSTGRES_APP_PASSWORD}
+      MONGO_URI: mongodb://mongo:27017/reservario_read
+      KAFKA_BOOTSTRAP: kafka:29092
+      IDENTITY_GRPC_HOST: identity-service
+      IDENTITY_GRPC_PORT: 9101
+    ports: ["9104:9104", "8104:8104"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8104/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
 volumes:
   pgdata: {}
   mongodata: {}

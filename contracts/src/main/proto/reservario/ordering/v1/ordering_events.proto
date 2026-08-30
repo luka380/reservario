@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package reservario.ordering.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.ordering.v1";
+
+import "reservario/common/v1/common.proto";
+import "reservario/ordering/v1/billing_service.proto";
+import "reservario/ordering/v1/order_service.proto";
+
+// Published to reservario.ordering.events.v1, keyed by restaurant id.
+
+message SessionChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  TableSession session = 2;
+  string change = 3;                 // opened | moved | closed
+}
+
+message OrderLinesAdded {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  repeated string item_names = 3;    // snapshots, for the timeline
+  reservario.common.v1.Money total = 4;
+}
+
+message OrderLineVoided {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  string item_name = 3;
+  string reason = 4;
+  string authorised_by = 5;
+}
+
+message CourseFired {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  int32 course_no = 3;
+}
+
+message DiscountApplied {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid bill_id = 2;
+  string kind = 3;
+  string value = 4;
+  string reason = 5;
+}
+
+message BillSplit {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  int32 ways = 3;
+  string mode = 4;
+}
+
+message PaymentTaken {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid bill_id = 2;
+  string method = 3;
+  reservario.common.v1.Money amount = 4;
+}
+
+message ReceiptIssued {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid bill_id = 2;
+  string receipt_number = 3;
+  reservario.common.v1.Money total = 4;
+}

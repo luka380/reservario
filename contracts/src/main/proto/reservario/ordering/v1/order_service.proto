@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+package reservario.ordering.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.ordering.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service OrderService {
+  rpc OpenSession (OpenSessionRequest) returns (TableSession);
+  rpc GetSession (GetSessionRequest) returns (TableSession);
+  rpc ListOpenSessions (ListOpenSessionsRequest) returns (ListOpenSessionsResponse);
+  rpc MoveSession (MoveSessionRequest) returns (TableSession);
+  rpc CloseSession (CloseSessionRequest) returns (TableSession);
+
+  rpc AddLines (AddLinesRequest) returns (TableSession);
+  rpc UpdateLine (UpdateLineRequest) returns (TableSession);
+  rpc VoidLine (VoidLineRequest) returns (TableSession);
+  rpc FireCourse (FireCourseRequest) returns (TableSession);
+  rpc ServeLine (ServeLineRequest) returns (TableSession);
+}
+
+message OrderLineModifier {
+  reservario.common.v1.Uuid option_id = 1;
+  string name = 2;                          // snapshot
+  reservario.common.v1.Money price_delta = 3;
+}
+
+message OrderLine {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid menu_item_id = 2;
+  string item_name = 3;                     // snapshot: the item may be renamed or retired
+  reservario.common.v1.Money unit_price = 4;
+  string tax_percent = 5;
+  string quantity = 6;                      // decimal as text
+  int32 course_no = 7;
+  string status = 8;                        // ORDERED | FIRED | SERVED | VOID
+  string note = 9;
+  string void_reason = 10;
+  repeated OrderLineModifier modifiers = 11;
+  reservario.common.v1.Money line_total = 12;
+}
+
+message Order {
+  reservario.common.v1.Uuid id = 1;
+  int32 order_no = 2;
+  string server_name = 3;
+  string status = 4;
+  repeated OrderLine lines = 5;
+}
+
+message TableSession {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid restaurant_id = 2;
+  reservario.common.v1.Uuid reservation_id = 3;
+  repeated reservario.common.v1.Uuid table_unit_ids = 4;
+  repeated string table_labels = 5;
+  int32 guest_count = 6;
+  string status = 7;
+  google.protobuf.Timestamp opened_at = 8;
+  google.protobuf.Timestamp closed_at = 9;
+  repeated Order orders = 10;
+  reservario.common.v1.Money running_total = 11;
+  int32 version = 12;
+}
+
+message OpenSessionRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid reservation_id = 2;     // absent for a walk-in
+  repeated reservario.common.v1.Uuid table_unit_ids = 3;
+  repeated string table_labels = 4;
+  int32 guest_count = 5;
+}
+
+message GetSessionRequest { reservario.common.v1.Uuid id = 1; }
+
+message ListOpenSessionsRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+
+message ListOpenSessionsResponse { repeated TableSession sessions = 1; }
+
+message MoveSessionRequest {
+  reservario.common.v1.Uuid id = 1;
+  repeated reservario.common.v1.Uuid table_unit_ids = 2;
+  repeated string table_labels = 3;
+}
+
+message CloseSessionRequest { reservario.common.v1.Uuid id = 1; }
+
+message NewLine {
+  reservario.common.v1.Uuid menu_item_id = 1;
+  string quantity = 2;
+  int32 course_no = 3;
+  string note = 4;
+  repeated reservario.common.v1.Uuid modifier_option_ids = 5;
+}
+
+message AddLinesRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  repeated NewLine lines = 2;
+}
+
+message UpdateLineRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  reservario.common.v1.Uuid line_id = 2;
+  string quantity = 3;
+  string note = 4;
+}
+
+message VoidLineRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  reservario.common.v1.Uuid line_id = 2;
+  string reason = 3;
+}
+
+message FireCourseRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  int32 course_no = 2;
+}
+
+message ServeLineRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  reservario.common.v1.Uuid line_id = 2;
+}
