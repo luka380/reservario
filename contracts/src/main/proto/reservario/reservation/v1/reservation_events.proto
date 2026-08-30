@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package reservario.reservation.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.reservation.v1";
+
+import "reservario/common/v1/common.proto";
+import "reservario/reservation/v1/reservation_service.proto";
+
+// Published to reservario.reservation.events.v1, keyed by restaurant id.
+
+message ReservationChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  Reservation reservation = 2;
+  string change = 3;    // confirmed | modified | cancelled | seated | completed | no_show
+}
+
+message TablesReassigned {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid reservation_id = 2;
+  repeated string previous_labels = 3;    // snapshots, so the timeline reads correctly forever
+  repeated string new_labels = 4;
+  bool merged = 5;
+  bool divided = 6;
+}
+
+message TableBlocked {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated string table_labels = 2;
+  string reason = 3;
+}
+
+message GuestUpserted {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  Guest guest = 2;
+}

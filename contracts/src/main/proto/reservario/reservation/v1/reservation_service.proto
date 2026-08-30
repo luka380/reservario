@@ -1,0 +1,238 @@
+syntax = "proto3";
+
+package reservario.reservation.v1;
+
+option java_multiple_files = true;
+option java_package = "com.reservario.contracts.reservation.v1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "reservario/common/v1/common.proto";
+
+service AvailabilityService {
+  rpc SearchAvailability (SearchAvailabilityRequest) returns (AvailabilityResponse);
+  rpc GetDayGrid (GetDayGridRequest) returns (DayGrid);
+  rpc HoldSlot (HoldSlotRequest) returns (SlotHold);
+  rpc ReleaseHold (ReleaseHoldRequest) returns (google.protobuf.Empty);
+}
+
+service ReservationService {
+  rpc CreateReservation (CreateReservationRequest) returns (Reservation);
+  rpc GetReservation (GetReservationRequest) returns (Reservation);
+  rpc ListReservations (ListReservationsRequest) returns (ListReservationsResponse);
+  rpc ModifyReservation (ModifyReservationRequest) returns (Reservation);
+  rpc CancelReservation (CancelReservationRequest) returns (Reservation);
+  rpc SeatReservation (SeatReservationRequest) returns (Reservation);
+  rpc CompleteReservation (CompleteReservationRequest) returns (Reservation);
+  rpc MarkNoShow (MarkNoShowRequest) returns (Reservation);
+
+  // Merge, divide and move are all this one call: it replaces the units a reservation holds.
+  rpc AssignTables (AssignTablesRequest) returns (Reservation);
+  rpc BlockTable (BlockTableRequest) returns (google.protobuf.Empty);
+  rpc ReleaseBlock (ReleaseBlockRequest) returns (google.protobuf.Empty);
+
+  rpc UpsertGuest (UpsertGuestRequest) returns (Guest);
+  rpc ListGuests (ListGuestsRequest) returns (ListGuestsResponse);
+}
+
+// ---- availability ---------------------------------------------------------
+
+message SearchAvailabilityRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+  int32 party_size = 3;
+  google.protobuf.Timestamp preferred_at = 4;
+  int32 window_minutes = 5;                    // "within N minutes of the preferred time"
+  reservario.common.v1.Uuid area_id = 6;       // optional preference
+}
+
+message AvailabilityOffer {
+  repeated reservario.common.v1.Uuid table_unit_ids = 1;
+  string label = 2;                            // 'T12' or 'T5+T6'
+  int32 seats = 3;
+  string area_name = 4;
+  google.protobuf.Timestamp seating_at = 5;
+  int32 turn_minutes = 6;
+  bool requires_merge = 7;
+}
+
+message AvailabilityResponse {
+  reservario.common.v1.BusinessDate date = 1;
+  bool open = 2;
+  string closed_reason = 3;
+  repeated AvailabilityOffer offers = 4;
+  string source = 5;                           // CACHE | PROJECTION | DATABASE — visible for the demo
+}
+
+message GetDayGridRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+}
+
+message UnitOccupancy {
+  reservario.common.v1.Uuid table_unit_id = 1;
+  string table_label = 2;
+  string unit_label = 3;
+  string area_name = 4;
+  int32 seats = 5;
+  repeated OccupiedRange busy = 6;
+}
+
+message OccupiedRange {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  string kind = 3;                             // RESERVATION | WALK_IN | BLOCK | MAINTENANCE
+  reservario.common.v1.Uuid reservation_id = 4;
+}
+
+message DayGrid {
+  reservario.common.v1.BusinessDate date = 1;
+  bool open = 2;
+  repeated UnitOccupancy units = 3;
+}
+
+message HoldSlotRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated reservario.common.v1.Uuid table_unit_ids = 2;
+  google.protobuf.Timestamp seating_at = 3;
+}
+
+message SlotHold {
+  string hold_token = 1;
+  int32 expires_in_seconds = 2;
+}
+
+message ReleaseHoldRequest {
+  string hold_token = 1;
+  reservario.common.v1.Uuid restaurant_id = 2;
+  repeated reservario.common.v1.Uuid table_unit_ids = 3;
+  google.protobuf.Timestamp seating_at = 4;
+}
+
+// ---- reservations ---------------------------------------------------------
+
+message Guest {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid user_id = 2;
+  string full_name = 3;
+  string phone = 4;
+  string email = 5;
+  repeated string tags = 6;
+  string note = 7;
+  int32 visits_count = 8;
+  int32 no_show_count = 9;
+}
+
+message Reservation {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid restaurant_id = 2;
+  string code = 3;
+  reservario.common.v1.BusinessDate business_date = 4;
+  google.protobuf.Timestamp seating_at = 5;
+  google.protobuf.Timestamp ends_at = 6;
+  int32 party_size = 7;
+  int32 turn_minutes = 8;
+  string status = 9;
+  string source = 10;
+  Guest guest = 11;
+  string contact_name = 12;
+  string contact_phone = 13;
+  string contact_email = 14;
+  string occasion = 15;
+  string guest_note = 16;
+  string staff_note = 17;
+  repeated reservario.common.v1.Uuid table_unit_ids = 18;
+  repeated string table_labels = 19;      // snapshot for display; history stays readable
+  int32 version = 20;
+}
+
+message CreateReservationRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+  google.protobuf.Timestamp seating_at = 3;
+  int32 party_size = 4;
+  repeated reservario.common.v1.Uuid table_unit_ids = 5;   // empty lets the service choose
+  string contact_name = 6;
+  string contact_phone = 7;
+  string contact_email = 8;
+  string occasion = 9;
+  string guest_note = 10;
+  string source = 11;                                       // WEB | PHONE | WALK_IN | STAFF
+  string hold_token = 12;
+}
+
+message GetReservationRequest {
+  reservario.common.v1.Uuid id = 1;
+  string code = 2;
+}
+
+message ListReservationsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+  string status = 3;
+  reservario.common.v1.Uuid guest_user_id = 4;   // a customer listing their own
+  reservario.common.v1.PageRequest page = 5;
+}
+
+message ListReservationsResponse {
+  repeated Reservation reservations = 1;
+  reservario.common.v1.PageInfo page = 2;
+}
+
+message ModifyReservationRequest {
+  reservario.common.v1.Uuid id = 1;
+  google.protobuf.Timestamp seating_at = 2;
+  int32 party_size = 3;
+  string guest_note = 4;
+  string staff_note = 5;
+  int32 expected_version = 6;
+}
+
+message CancelReservationRequest {
+  reservario.common.v1.Uuid id = 1;
+  string reason = 2;
+}
+
+message SeatReservationRequest { reservario.common.v1.Uuid id = 1; }
+message CompleteReservationRequest { reservario.common.v1.Uuid id = 1; }
+message MarkNoShowRequest { reservario.common.v1.Uuid id = 1; }
+
+message AssignTablesRequest {
+  reservario.common.v1.Uuid id = 1;
+  repeated reservario.common.v1.Uuid table_unit_ids = 2;
+}
+
+message BlockTableRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated reservario.common.v1.Uuid table_unit_ids = 2;
+  google.protobuf.Timestamp from = 3;
+  google.protobuf.Timestamp to = 4;
+  string reason = 5;
+}
+
+message ReleaseBlockRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid occupancy_id = 2;
+}
+
+message UpsertGuestRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+  reservario.common.v1.Uuid user_id = 3;
+  string full_name = 4;
+  string phone = 5;
+  string email = 6;
+  repeated string tags = 7;
+  string note = 8;
+}
+
+message ListGuestsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  string query = 2;
+  reservario.common.v1.PageRequest page = 3;
+}
+
+message ListGuestsResponse {
+  repeated Guest guests = 1;
+  reservario.common.v1.PageInfo page = 2;
+}
