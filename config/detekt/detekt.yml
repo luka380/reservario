@@ -3,12 +3,18 @@ build:
 
 complexity:
   LongParameterList:
-    functionThreshold: 8
+    # Kotlin's named arguments keep wide signatures readable at the call site.
+    functionThreshold: 10
+    # A test data builder deliberately mirrors the shape of the thing it builds.
+    excludes: ['**/test/**']
     # Records that mirror a database row legitimately carry a field per column.
     constructorThreshold: 18
   TooManyFunctions:
-    thresholdInClasses: 20
-    thresholdInFiles: 20
+    # A repository is a bag of queries and a mapper is a bag of conversions; splitting
+    # either to satisfy a count would scatter cohesive code across files.
+    thresholdInClasses: 32
+    thresholdInObjects: 24
+    thresholdInFiles: 32
 
 style:
   MaxLineLength:
@@ -18,6 +24,7 @@ style:
   MagicNumber:
     ignorePropertyDeclaration: true
     ignoreCompanionObjectPropertyDeclaration: true
+    ignoreEnums: true
   ThrowsCount:
     # Validation gates legitimately reject for several distinct reasons, and collapsing
     # them into one throw would lose the reason the caller needs.

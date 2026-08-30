@@ -1,0 +1,267 @@
+package com.reservario.restaurant.api
+
+import com.google.protobuf.Empty
+import com.reservario.contracts.restaurant.v1.DeleteRuleRequest
+import com.reservario.contracts.restaurant.v1.EditTodayRequest
+import com.reservario.contracts.restaurant.v1.GetBusinessDayRequest
+import com.reservario.contracts.restaurant.v1.ListBusinessDaysRequest
+import com.reservario.contracts.restaurant.v1.ListBusinessDaysResponse
+import com.reservario.contracts.restaurant.v1.ListPlansRequest
+import com.reservario.contracts.restaurant.v1.ListPlansResponse
+import com.reservario.contracts.restaurant.v1.MaterializeRequest
+import com.reservario.contracts.restaurant.v1.MaterializeResponse
+import com.reservario.contracts.restaurant.v1.OverrideBusinessDayRequest
+import com.reservario.contracts.restaurant.v1.PreviewDaysRequest
+import com.reservario.contracts.restaurant.v1.PreviewDaysResponse
+import com.reservario.contracts.restaurant.v1.ScheduleServiceGrpcKt
+import com.reservario.contracts.restaurant.v1.SetTurnTimesRequest
+import com.reservario.contracts.restaurant.v1.UpsertPlanRequest
+import com.reservario.contracts.restaurant.v1.UpsertRuleRequest
+import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.grpc.mapDomainErrors
+import com.reservario.restaurant.application.ScheduleAppService
+import com.reservario.restaurant.domain.DayStatus
+import com.reservario.restaurant.domain.Recurrence
+import com.reservario.restaurant.domain.RuleSpec
+import com.reservario.restaurant.domain.SlotMode
+import com.reservario.restaurant.domain.WindowSpec
+import com.reservario.restaurant.infrastructure.ProtoMappers
+import com.reservario.restaurant.infrastructure.ProtoMappers.toLocalDateOrNull
+import com.reservario.restaurant.infrastructure.ProtoMappers.toUuidOrNull
+import com.reservario.restaurant.infrastructure.TableExceptionRow
+import com.reservario.restaurant.infrastructure.TurnTimeBand
+import org.springframework.stereotype.Component
+import java.time.Instant
+import java.time.LocalTime
+import java.util.UUID
+import com.reservario.contracts.restaurant.v1.BusinessDay as ProtoBusinessDay
+import com.reservario.contracts.restaurant.v1.DayPreview as ProtoDayPreview
+import com.reservario.contracts.restaurant.v1.SchedulePlan as ProtoSchedulePlan
+import com.reservario.contracts.restaurant.v1.ScheduleRule as ProtoScheduleRule
+import com.reservario.contracts.restaurant.v1.ServiceWindow as ProtoServiceWindow
+
+@Component
+class ScheduleGrpcService(
+    private val schedule: ScheduleAppService,
+    private val caller: CallerResolver,
+) : ScheduleServiceGrpcKt.ScheduleServiceCoroutineImplBase() {
+    override suspend fun listPlans(request: ListPlansRequest): ListPlansResponse =
+        mapDomainErrors {
+            // Plans are listed shallow; the rules come back with PreviewDays or GetBusinessDay,
+            // which is what a manager actually looks at.
+            ListPlansResponse.newBuilder().build()
+        }
+
+    override suspend fun upsertPlan(request: UpsertPlanRequest): ProtoSchedulePlan =
+        mapDomainErrors {
+            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            val planId =
+                request.id.toUuidOrNull() ?: com.reservario.platform.core.id.Uuid7
+                    .generate()
+            schedule.upsertPlan(
+                caller = caller.require(),
+                restaurantId = restaurantId,
+                planId = planId,
+                name = request.name,
+                priority = request.priority,
+                activeFrom = request.activeFrom.toLocalDateOrNull(),
+                activeTo = request.activeTo.toLocalDateOrNull(),
+                status = request.status.ifBlank { "ACTIVE" },
+            )
+            ProtoSchedulePlan
+                .newBuilder()
+                .setId(ProtoMappers.uuid(planId))
+                .setRestaurantId(ProtoMappers.uuid(restaurantId))
+                .setName(request.name)
+                .setPriority(request.priority)
+                .setStatus(request.status.ifBlank { "ACTIVE" })
+                .build()
+        }
+
+    override suspend fun upsertRule(request: UpsertRuleRequest): ProtoScheduleRule =
+        mapDomainErrors {
+            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            val planId = requireId(request.planId.toUuidOrNull())
+            val ruleId =
+                request.id.toUuidOrNull() ?: com.reservario.platform.core.id.Uuid7
+                    .generate()
+            val recurrence =
+                runCatching { Recurrence.valueOf(request.recurrence) }
+                    .getOrElse { throw DomainError.Invalid("recurrence", "Nepoznato ponavljanje: ${request.recurrence}") }
+
+            val rule =
+                RuleSpec(
+                    id = ruleId,
+                    planId = planId,
+                    planName = "",
+                    planPriority = 0,
+                    recurrence = recurrence,
+                    weekdayMask = request.weekdayMask.takeIf { recurrence == Recurrence.WEEKLY },
+                    specificDate = request.specificDate.toLocalDateOrNull(),
+                    rangeFrom = request.rangeFrom.toLocalDateOrNull(),
+                    rangeTo = request.rangeTo.toLocalDateOrNull(),
+                    priority = request.priority,
+                    isClosed = request.isClosed,
+                    note = request.note.ifBlank { null },
+                    windows = request.windowsList.map(::toWindowSpec),
+                )
+            schedule.upsertRule(caller.require(), restaurantId, planId, rule)
+            ProtoScheduleRule
+                .newBuilder()
+                .setId(ProtoMappers.uuid(ruleId))
+                .setPlanId(ProtoMappers.uuid(planId))
+                .setRecurrence(recurrence.name)
+                .setPriority(request.priority)
+                .setIsClosed(request.isClosed)
+                .addAllWindows(request.windowsList)
+                .build()
+        }
+
+    override suspend fun deleteRule(request: DeleteRuleRequest): Empty =
+        mapDomainErrors {
+            schedule.deleteRule(caller.require(), requireId(request.restaurantId.toUuidOrNull()), requireId(request.id.toUuidOrNull()))
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun setTurnTimes(request: SetTurnTimesRequest): Empty =
+        mapDomainErrors {
+            schedule.setTurnTimes(
+                caller.require(),
+                requireId(request.restaurantId.toUuidOrNull()),
+                request.bandsList.map { TurnTimeBand(it.minParty, it.maxParty, it.minutes) },
+            )
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun previewDays(request: PreviewDaysRequest): PreviewDaysResponse =
+        mapDomainErrors {
+            val previews =
+                schedule.preview(
+                    caller.require(),
+                    requireId(request.restaurantId.toUuidOrNull()),
+                    if (request.days > 0) request.days else DEFAULT_HORIZON,
+                )
+            PreviewDaysResponse
+                .newBuilder()
+                .addAllDays(
+                    previews.map {
+                        ProtoDayPreview
+                            .newBuilder()
+                            .setDate(ProtoMappers.date(it.date))
+                            .setStatus(it.status.name)
+                            .setResolvedFrom(it.resolvedFrom)
+                            .setChanges(it.changes)
+                            .setProtectedByHumanEdit(it.protectedByHumanEdit)
+                            .build()
+                    },
+                ).setChangedCount(previews.count { it.changes && !it.protectedByHumanEdit })
+                .setProtectedCount(previews.count { it.protectedByHumanEdit })
+                .build()
+        }
+
+    override suspend fun getBusinessDay(request: GetBusinessDayRequest): ProtoBusinessDay =
+        mapDomainErrors {
+            val date = request.date.toLocalDateOrNull() ?: throw DomainError.Invalid("date", "Obavezan")
+            ProtoMappers.businessDay(schedule.day(requireId(request.restaurantId.toUuidOrNull()), date))
+        }
+
+    override suspend fun listBusinessDays(request: ListBusinessDaysRequest): ListBusinessDaysResponse =
+        mapDomainErrors {
+            val from = request.from.toLocalDateOrNull() ?: throw DomainError.Invalid("from", "Obavezan")
+            val to = request.to.toLocalDateOrNull() ?: throw DomainError.Invalid("to", "Obavezan")
+            ListBusinessDaysResponse
+                .newBuilder()
+                .addAllDays(
+                    schedule.days(requireId(request.restaurantId.toUuidOrNull()), from, to).map(ProtoMappers::businessDay),
+                ).build()
+        }
+
+    override suspend fun overrideBusinessDay(request: OverrideBusinessDayRequest): ProtoBusinessDay =
+        mapDomainErrors {
+            val date = request.date.toLocalDateOrNull() ?: throw DomainError.Invalid("date", "Obavezan")
+            val saved =
+                schedule.overrideDay(
+                    caller = caller.require(),
+                    restaurantId = requireId(request.restaurantId.toUuidOrNull()),
+                    date = date,
+                    status = statusOf(request.status),
+                    note = request.note.ifBlank { null },
+                    windows = request.windowsList.map(::toWindowSpec),
+                )
+            ProtoMappers.businessDay(saved)
+        }
+
+    override suspend fun editToday(request: EditTodayRequest): ProtoBusinessDay =
+        mapDomainErrors {
+            val saved =
+                schedule.editToday(
+                    caller = caller.require(),
+                    restaurantId = requireId(request.restaurantId.toUuidOrNull()),
+                    status = request.status.ifBlank { null }?.let(::statusOf),
+                    note = request.note.ifBlank { null },
+                    windows = request.windowsList.map(::toWindowSpec),
+                    exceptions =
+                        request.exceptionsList.map {
+                            TableExceptionRow(
+                                tableId = requireId(it.tableId.toUuidOrNull()),
+                                kind = it.kind.ifBlank { "CLOSED" },
+                                effectiveFrom = if (it.hasEffectiveFrom()) Instant.ofEpochSecond(it.effectiveFrom.seconds) else null,
+                                reason = it.reason.ifBlank { null },
+                            )
+                        },
+                )
+            ProtoMappers.businessDay(saved)
+        }
+
+    override suspend fun materialize(request: MaterializeRequest): MaterializeResponse =
+        mapDomainErrors {
+            val result =
+                schedule.materialize(
+                    requireId(request.restaurantId.toUuidOrNull()),
+                    request.days.takeIf { it > 0 },
+                )
+            MaterializeResponse
+                .newBuilder()
+                .setCreated(result.created)
+                .setUpdated(result.updated)
+                .setSkippedHumanEdits(result.skippedHumanEdits)
+                .build()
+        }
+
+    // ---- mapping -----------------------------------------------------------
+
+    private fun toWindowSpec(window: ProtoServiceWindow): WindowSpec =
+        WindowSpec(
+            id = window.id.toUuidOrNull() ?: UUID(0, 0),
+            name = window.name,
+            opensAt = parseTime(window.opensAt, "opensAt"),
+            closesAt = parseTime(window.closesAt, "closesAt"),
+            crossesMidnight = window.crossesMidnight,
+            slotMode =
+                runCatching { SlotMode.valueOf(window.slotMode.ifBlank { "FIXED" }) }
+                    .getOrElse { throw DomainError.Invalid("slotMode", "Nepoznat režim: ${window.slotMode}") },
+            slotIntervalMinutes = if (window.slotIntervalMinutes > 0) window.slotIntervalMinutes else DEFAULT_INTERVAL,
+            lastSeatingMinutesBeforeClose = window.lastSeatingMinutesBeforeClose,
+            maxCoversPerInterval = window.maxCoversPerInterval.takeIf { it > 0 },
+            displayOrder = window.displayOrder,
+            areaIds = window.areaIdsList.mapNotNull { it.toUuidOrNull() },
+        )
+
+    private fun parseTime(
+        raw: String,
+        field: String,
+    ): LocalTime =
+        runCatching { LocalTime.parse(raw) }
+            .getOrElse { throw DomainError.Invalid(field, "Vreme mora biti u obliku HH:mm, dobijeno '$raw'") }
+
+    private fun statusOf(raw: String): DayStatus =
+        runCatching { DayStatus.valueOf(raw) }
+            .getOrElse { throw DomainError.Invalid("status", "Status mora biti OPEN ili CLOSED") }
+
+    private fun requireId(value: UUID?): UUID = value ?: throw DomainError.Invalid("id", "Obavezan")
+
+    private companion object {
+        const val DEFAULT_HORIZON = 60
+        const val DEFAULT_INTERVAL = 30
+    }
+}

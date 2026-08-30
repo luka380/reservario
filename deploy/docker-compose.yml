@@ -95,6 +95,34 @@ services:
       retries: 12
       start_period: 30s
 
+  restaurant-service:
+    profiles: ["services"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        SERVICE: restaurant-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-REMOVED_POSTGRES_APP_PASSWORD}
+      IDENTITY_GRPC_HOST: identity-service
+      IDENTITY_GRPC_PORT: 9101
+      KAFKA_BOOTSTRAP: kafka:29092
+    ports:
+      - "9102:9102"
+      - "8102:8102"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8102/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
 volumes:
   pgdata: {}
   mongodata: {}
