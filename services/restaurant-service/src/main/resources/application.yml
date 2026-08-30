@@ -9,6 +9,12 @@ spring:
     password: ${POSTGRES_APP_PASSWORD:REMOVED_POSTGRES_APP_PASSWORD}
   flyway:
     enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      acks: all
 
 server:
   port: ${HTTP_PORT:8102}

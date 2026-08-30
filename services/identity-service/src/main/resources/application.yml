@@ -10,6 +10,12 @@ spring:
   # The service owns its schema and refuses to start against one it does not recognise.
   flyway:
     enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      acks: all
 
 server:
   # No HTTP surface beyond actuator: everything functional is gRPC.
