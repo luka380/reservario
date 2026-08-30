@@ -2,6 +2,9 @@ build:
   maxIssues: 0
 
 complexity:
+  LongMethod:
+    # Test fixtures set up a whole restaurant; splitting that would hide the arrangement.
+    excludes: ['**/test/**']
   LongParameterList:
     # Kotlin's named arguments keep wide signatures readable at the call site.
     functionThreshold: 10

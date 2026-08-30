@@ -1,0 +1,95 @@
+package com.reservario.reservation.domain
+
+import com.reservario.platform.core.error.DomainError
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+enum class ReservationStatus {
+    REQUESTED,
+    CONFIRMED,
+    SEATED,
+    COMPLETED,
+    CANCELLED,
+    NO_SHOW,
+    ;
+
+    val isOpen: Boolean get() = this == REQUESTED || this == CONFIRMED || this == SEATED
+
+    /**
+     * The lifecycle, stated once.
+     *
+     * Keeping it here rather than scattering `if (status == ...)` through the service means a
+     * new state cannot be added without deciding what may follow it.
+     */
+    fun canTransitionTo(next: ReservationStatus): Boolean =
+        when (this) {
+            REQUESTED -> next in setOf(CONFIRMED, CANCELLED, SEATED, NO_SHOW)
+            CONFIRMED -> next in setOf(SEATED, CANCELLED, NO_SHOW)
+            SEATED -> next in setOf(COMPLETED, CANCELLED)
+            COMPLETED, CANCELLED, NO_SHOW -> false
+        }
+
+    fun require(next: ReservationStatus) {
+        if (!canTransitionTo(next)) {
+            throw DomainError.Conflict("Rezervacija je ${this.name}; ne može preći u ${next.name}")
+        }
+    }
+}
+
+data class Guest(
+    val id: UUID,
+    val userId: UUID? = null,
+    val fullName: String,
+    val phone: String? = null,
+    val email: String? = null,
+    val tags: List<String> = emptyList(),
+    val note: String? = null,
+    val visitsCount: Int = 0,
+    val noShowCount: Int = 0,
+)
+
+data class ReservationTable(
+    val unitId: UUID,
+    val tableLabel: String,
+    val unitLabel: String,
+) {
+    fun label(): String = if (unitLabel == "whole") tableLabel else "$tableLabel/$unitLabel"
+}
+
+data class Reservation(
+    val id: UUID,
+    val restaurantId: UUID,
+    val code: String,
+    val businessDate: LocalDate,
+    val seatingAt: Instant,
+    val endsAt: Instant,
+    val partySize: Int,
+    val turnMinutes: Int,
+    val status: ReservationStatus,
+    val source: String,
+    val guestId: UUID? = null,
+    val contactName: String,
+    val contactPhone: String? = null,
+    val contactEmail: String? = null,
+    val occasion: String? = null,
+    val guestNote: String? = null,
+    val staffNote: String? = null,
+    val tables: List<ReservationTable> = emptyList(),
+    val version: Int = 0,
+)
+
+/**
+ * Human-readable booking references.
+ *
+ * Guests read these out over the phone, so the alphabet leaves out characters that are heard
+ * or written wrongly: no O against 0, no I or 1, no S against 5.
+ */
+object ReservationCode {
+    private const val ALPHABET = "ABCDEFGHJKLMNPQRTUVWXY2346789"
+    private const val LENGTH = 5
+    private val random = SecureRandom()
+
+    fun generate(): String = "RSV-" + (1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
+}

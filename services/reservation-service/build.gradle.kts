@@ -23,3 +23,12 @@ dependencies {
     testImplementation(libs.postgresql)
     testImplementation(libs.grpc.inprocess)
 }
+
+// No application class yet: the service's gRPC surface and wiring land in the next slice of
+// Phase 4. The domain, schema and booking transaction below it are complete and tested.
+tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    enabled = false
+}
+tasks.named<Jar>("jar") {
+    enabled = true
+}
