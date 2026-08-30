@@ -2,8 +2,6 @@ package com.reservario.platform.messaging
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.transaction.annotation.Propagation
-import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.sql.ResultSet
 import java.util.UUID
@@ -13,16 +11,15 @@ class OutboxRepository(
     private val json: ObjectMapper = ObjectMapper(),
 ) {
     /**
-     * Records an event for publication.
+     * Records an event for publication. Must run inside the caller's transaction.
      *
-     * MANDATORY on purpose: this must ride along with the caller's transaction. Calling it
-     * without one is a dual write, and failing loudly at the call site is far better than
-     * discovering months later that some events were silently lost on rollback.
+     * Enforced by an explicit check rather than `@Transactional(MANDATORY)`: the annotation
+     * would only work through a Spring proxy, which needs this class to be open and the
+     * caller to go through the container. The check works everywhere — in a unit test, in a
+     * plain constructor call, in a service that forgot to annotate something — and calling
+     * this outside a transaction is a dual write, where the event is lost on rollback.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
     fun stash(record: OutboxRecord) {
-        // Checked explicitly as well as declared: the guarantee must not depend on Spring's
-        // proxying being wired correctly in every service that ever calls this.
         check(TransactionSynchronizationManager.isActualTransactionActive()) {
             "OutboxRepository.stash must run inside the caller's transaction — " +
                 "publishing outside one is a dual write and the event can be lost on rollback"
