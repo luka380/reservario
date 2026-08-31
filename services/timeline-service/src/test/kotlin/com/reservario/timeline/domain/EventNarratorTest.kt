@@ -51,6 +51,83 @@ class EventNarratorTest {
         assertEquals("Marko Petrović je spojio stolove T5 + T6 (ranije T5)", summary)
     }
 
+    /**
+     * An evening at a table, in order.
+     *
+     * These read as raw event types for a while — "Ana Jovanović — order.lines.added" — which
+     * is a log line, not history. A timeline only a developer can read defeats the point of
+     * keeping one.
+     */
+    @Test
+    fun `opening a table names the table and the party`() {
+        val payload = node("""{"change":"opened","session":{"tableLabels":["S3"],"guestCount":4}}""")
+
+        assertEquals("Marko Petrović je otvorio račun za S3 — 4 osobe", EventNarrator.summarise("session.changed", marko, payload))
+    }
+
+    @Test
+    fun `an order names what was ordered and what it came to`() {
+        val payload =
+            node(
+                """
+                {"itemNames":["Ćevapi","Srpska salata"],
+                 "total":{"amountMinor":"136000","currency":"RSD"}}
+                """.trimIndent(),
+            )
+
+        assertEquals(
+            "Marko Petrović je poručio Ćevapi, Srpska salata — 1.360,00 RSD",
+            EventNarrator.summarise("order.lines.added", marko, payload),
+        )
+    }
+
+    @Test
+    fun `a void records its reason and who allowed it`() {
+        val payload = node("""{"itemName":"Karađorđeva šnicla","reason":"gost se predomislio","authorisedBy":"Jelena Marković"}""")
+
+        assertEquals(
+            "Marko Petrović je stornirao Karađorđeva šnicla — gost se predomislio (odobrio Jelena Marković)",
+            EventNarrator.summarise("order.line.voided", marko, payload),
+        )
+    }
+
+    @Test
+    fun `a payment says how it was paid`() {
+        val cash = node("""{"method":"CASH","amount":{"amountMinor":"486000","currency":"RSD"}}""")
+        val card = node("""{"method":"CARD","amount":{"amountMinor":"486000","currency":"RSD"}}""")
+
+        assertEquals("Marko Petrović je naplatio 4.860,00 RSD — gotovina", EventNarrator.summarise("payment.taken", marko, cash))
+        assertEquals("Marko Petrović je naplatio 4.860,00 RSD — kartica", EventNarrator.summarise("payment.taken", marko, card))
+    }
+
+    @Test
+    fun `a receipt keeps its number and its total`() {
+        val payload = node("""{"receiptNumber":"2026-000001","total":{"amountMinor":"112000","currency":"RSD"}}""")
+
+        assertEquals(
+            "Marko Petrović je izdao račun 2026-000001 na 1.120,00 RSD",
+            EventNarrator.summarise("receipt.issued", marko, payload),
+        )
+    }
+
+    @Test
+    fun `a fired course says which one`() {
+        assertEquals(
+            "Marko Petrović je poslao 2. sled u kuhinju",
+            EventNarrator.summarise("order.course.fired", marko, node("""{"courseNo":2}""")),
+        )
+    }
+
+    @Test
+    fun `an amount under a thousand is not grouped`() {
+        val payload = node("""{"receiptNumber":"2026-000009","total":{"amountMinor":"48000","currency":"RSD"}}""")
+
+        assertEquals(
+            "Marko Petrović je izdao račun 2026-000009 na 480,00 RSD",
+            EventNarrator.summarise("receipt.issued", marko, payload),
+        )
+    }
+
     @Test
     fun `an event with nobody behind it is attributed to the system`() {
         val payload = node("""{"day":{"date":{"year":2026,"month":9,"day":12}}}""")

@@ -76,7 +76,91 @@ object EventNarrator {
             "guest.upserted" to { _, a, p ->
                 "${a.label()} je izmenio podatke gosta ${text(p.path("guest"), "fullName", "")}"
             },
+            // ---- service at the table ----
+            //
+            // Half a timeline is not a timeline. Without these the evening read as
+            // "Ana Jovanović — order.lines.added", which is a log line, not a history —
+            // and history that only a developer can read defeats the point of keeping it.
+            "session.changed" to { _, a, p ->
+                val labels = labels(p.path("session"), "tableLabels")
+                when (text(p, "change", "")) {
+                    "opened" -> "${a.label()} je otvorio račun za $labels — ${guests(p.path("session"))}"
+                    "moved" -> "${a.label()} je premestio goste na $labels"
+                    "closed" -> "${a.label()} je zatvorio sto $labels"
+                    else -> "${a.label()} je izmenio račun za $labels"
+                }
+            },
+            "order.lines.added" to { _, a, p ->
+                "${a.label()} je poručio ${items(p)} — ${money(p.path("total"))}"
+            },
+            "order.line.voided" to { _, a, p ->
+                "${a.label()} je stornirao ${text(p, "itemName", "stavku")} — ${text(p, "reason", "bez razloga")}" +
+                    authorisedBy(p)
+            },
+            "order.course.fired" to { _, a, p -> "${a.label()} je poslao ${course(p)} u kuhinju" },
+            "discount.applied" to { _, a, p ->
+                "${a.label()} je odobrio popust ${discount(p)} — ${text(p, "reason", "bez razloga")}"
+            },
+            "payment.taken" to { _, a, p ->
+                "${a.label()} je naplatio ${money(p.path("amount"))} — ${paymentMethod(p)}"
+            },
+            "receipt.issued" to { _, a, p ->
+                "${a.label()} je izdao račun ${text(p, "receiptNumber", "")} na ${money(p.path("total"))}"
+            },
         )
+
+    /** The items ordered, as a person would list them. */
+    private fun items(payload: JsonNode): String {
+        val names = payload.path("itemNames").mapNotNull { it.asText().takeIf(String::isNotBlank) }
+        return if (names.isEmpty()) "stavke" else names.joinToString(", ")
+    }
+
+    private fun guests(session: JsonNode): String {
+        val count = session.path("guestCount").asInt(0)
+        return if (count > 0) "$count ${peopleWord(count)}" else "gosti"
+    }
+
+    private fun course(payload: JsonNode): String {
+        val number = payload.path("courseNo").asInt(0)
+        return if (number > 0) "$number. sled" else "sled"
+    }
+
+    private fun discount(payload: JsonNode): String {
+        val value = text(payload, "value", "")
+        return if (text(payload, "kind", "") == "PERCENT") "$value%" else value
+    }
+
+    private fun authorisedBy(payload: JsonNode): String =
+        text(payload, "authorisedBy", "").takeIf(String::isNotBlank)?.let { " (odobrio $it)" } ?: ""
+
+    private fun paymentMethod(payload: JsonNode): String =
+        when (text(payload, "method", "")) {
+            "CASH" -> "gotovina"
+            "CARD" -> "kartica"
+            "VOUCHER" -> "vaučer"
+            else -> "plaćanje"
+        }
+
+    /**
+     * Money as it was recorded, in the currency it was recorded in.
+     *
+     * Formatted here rather than in the client because the sentence is written once and
+     * stored: a receipt from two years ago must still say what it said then.
+     */
+    private fun money(node: JsonNode): String {
+        val minor = node.path("amountMinor").asText("0").toLongOrNull() ?: 0L
+        val currency = text(node, "currency", "RSD")
+        val whole = minor / 100
+        val cents = (if (minor < 0) -minor else minor) % 100
+        val grouped =
+            whole
+                .toString()
+                .reversed()
+                .chunked(3)
+                .joinToString(".")
+                .reversed()
+        return "$grouped,${cents.toString().padStart(2, '0')} $currency"
+    }
 
     fun summarise(
         eventType: String,

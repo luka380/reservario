@@ -346,6 +346,9 @@ async function main() {
     [20, 30, 2, 'Ivana Stojanović', '+381641234570', ''],
     [21, 0, 8, 'Nemanja Kostić', '+381641234571', 'Poslovna večera'],
   ]) {
+    // The key names one booking on one day. Without the date, yesterday's key meets today's
+    // different body and the gateway refuses it as a reuse — which is the header doing
+    // exactly its job, and the seed being careless.
     try {
       const reservation = await guest(
         'POST',
@@ -360,7 +363,7 @@ async function main() {
           guestNote: note,
           source: 'WEB',
         },
-        { 'Idempotency-Key': `seed-${hour}-${minute}` },
+        { 'Idempotency-Key': `seed-${iso(today)}-${hour}-${minute}` },
       )
       booked++
       console.log(`  ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${reservation.code} — ${name}, ${party}`)
@@ -369,7 +372,87 @@ async function main() {
     }
   }
 
-  console.log(`\nseeded. ${booked} bookings for tonight.`)
+  // ---- an evening that already happened ---------------------------------------
+  //
+  // The timeline is the feature this project is proudest of, and an empty one demonstrates
+  // nothing. So the seed *lives* a few tables rather than inserting rows: book, seat, order,
+  // fire, pay, print. Every step goes through the same API a server uses, which means the
+  // history it leaves is indistinguishable from a real service — because it is one.
+  //
+  // Past dates are refused on purpose ("Datum je u prošlosti"), so these are today's lunch
+  // sitting, seated early. A host seating an early arrival is ordinary.
+  const server = client((await signUp(SERVER)).accessToken)
+  const menuNow = await admin('GET', `/restaurants/${id}/menu`)
+  const priced = menuNow.sections.flatMap((section) => section.items)
+  const find = (name) => priced.find((item) => item.name === name)
+
+  let served = 0
+  for (const [hour, minute, party, name, order] of [
+    [12, 0, 2, 'Dragan Simić', ['Ćevapi', 'Srpska salata', 'Domaće vino']],
+    [12, 30, 4, 'Vesna Lukić', ['Karađorđeva šnicla', 'Pomfrit', 'Palačinke sa orasima']],
+    [13, 0, 3, 'Bojan Ristić', ['Ražnjići', 'Ajvar', 'Rakija šljivovica']],
+  ]) {
+    try {
+      const reservation = await guest('POST', `/restaurants/${id}/reservations`, {
+        date,
+        seatingAt: iso(at(0, hour, minute)),
+        partySize: party,
+        contactName: name,
+        contactPhone: '+381641230000',
+        source: 'PHONE',
+      }, { 'Idempotency-Key': `seed-history-${iso(today)}-${hour}-${minute}` })
+
+      await server('POST', `/reservations/${reservation.id.value}/seat`)
+
+      const session = await server('POST', `/restaurants/${id}/sessions`, {
+        reservationId: { value: reservation.id.value },
+        tableUnitIds: reservation.tableUnitIds,
+        tableLabels: reservation.tableLabels,
+        guestCount: party,
+      }, { 'Idempotency-Key': `seed-session-${iso(today)}-${hour}-${minute}` })
+
+      const sessionId = session.id.value
+      await server('POST', `/restaurants/${id}/sessions/${sessionId}/lines`, {
+        lines: order
+          .map((itemName, index) => {
+            const item = find(itemName)
+            return item && {
+              menuItemId: { value: item.id.value },
+              quantity: String(index === 0 ? party : 1),
+              courseNo: index === 0 ? 1 : 2,
+              modifierOptionIds: (item.modifierGroups ?? []).flatMap((group) =>
+                group.minSelect > 0 && group.options[0] ? [{ value: group.options[0].id.value }] : [],
+              ),
+            }
+          })
+          .filter(Boolean),
+      }, { 'Idempotency-Key': `seed-lines-${iso(today)}-${hour}-${minute}` })
+
+      await server('POST', `/restaurants/${id}/sessions/${sessionId}/courses/1/fire`)
+
+      const { bills } = await server('GET', `/restaurants/${id}/sessions/${sessionId}/bills`)
+      for (const bill of bills) {
+        const outstanding = Number(bill.total.amountMinor) - Number(bill.paid?.amountMinor ?? 0)
+        if (outstanding > 0) {
+          await server('POST', `/restaurants/${id}/bills/${bill.id.value}/payments`, {
+            method: 'CARD',
+            amount: { amountMinor: String(outstanding), currency: bill.total.currency },
+          }, { 'Idempotency-Key': `seed-pay-${bill.id.value}` })
+        }
+        const receipt = await server('POST', `/restaurants/${id}/bills/${bill.id.value}/receipt`, {}, {
+          'Idempotency-Key': `seed-receipt-${bill.id.value}`,
+        })
+        console.log(`  served ${name} — račun ${receipt.receiptNumber}`)
+      }
+      await server('POST', `/restaurants/${id}/sessions/${sessionId}/close`)
+      await server('POST', `/reservations/${reservation.id.value}/complete`)
+      served++
+    } catch (failure) {
+      console.log(`  history for ${name} skipped — ${String(failure).split('\n')[0]}`)
+    }
+  }
+
+  console.log(`\nseeded. ${booked} bookings for tonight, ${served} table(s) already served.`)
   console.log('\nsign in as:')
   for (const [person, what] of [[OWNER, 'owner + admin'], [MANAGER, 'manager'], [HOST, 'host'], [SERVER, 'server'], [GUEST, 'guest']]) {
     console.log(`  ${what.padEnd(14)} ${person.email}  ${person.password}`)
