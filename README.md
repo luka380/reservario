@@ -25,16 +25,18 @@ Two concurrent bookings for the same table cannot both commit. No application lo
 ## Architecture
 
 ```
-React SPA → api-gateway (REST + SSE) → gRPC → identity · restaurant · reservation · ordering · timeline · notification
+React SPA → api-gateway (WebFlux: REST + SSE) → gRPC → identity · restaurant · reservation · ordering · timeline · notification
                                                       ↓ transactional outbox ↓
                                               Kafka (protobuf) → projectors → MongoDB / Redis
 ```
 
-PostgreSQL (one database per service) is the truth. MongoDB holds read-model documents. Redis caches, holds seats for 90 seconds, and fans out live floor updates.
+PostgreSQL (one database per service) is the truth. MongoDB holds read-model documents. Redis caches availability, holds seats for 90 seconds, counts rate limits and remembers idempotency keys.
+
+The gateway is reactive and the services are not, on purpose: the gateway's load is thousands of idle SSE connections, and the services' correctness rests on transaction boundaries. [ADR-0010](docs/adr/0010-reactive-at-the-edge.md) explains the trade and what it would cost to move the line.
 
 ## Stack
 
-Kotlin 2 · Spring Boot 3.5 · JDK 21 · Gradle (Kotlin DSL) · Spring Data JDBC + Flyway · gRPC + protobuf · Kafka · PostgreSQL 17 · MongoDB · Redis · React 18 + TypeScript + Vite · Docker Compose · Testcontainers
+Kotlin 2 · Spring Boot 3.5 · JDK 21 · Gradle (Kotlin DSL) · WebFlux + coroutines at the edge, Spring Data JDBC + Flyway behind it · gRPC + protobuf · Kafka · PostgreSQL 17 · MongoDB · Redis · React 18 + TypeScript + Vite · Docker Compose · Testcontainers
 
 ## Running it
 
