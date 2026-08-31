@@ -12,8 +12,11 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 60_000,
+  // Generous, because signing in can legitimately wait out the five-a-minute limit on
+  // /auth/login once per run rather than fail on it.
+  timeout: 150_000,
   expect: { timeout: 15_000 },
+  globalSetup: './e2e/global-setup.ts',
   reporter: [['list']],
   use: {
     baseURL: process.env['E2E_BASE_URL'] ?? 'http://localhost:5173',

@@ -60,10 +60,12 @@ export default function Floor() {
   /**
    * Which unit is in what state right now — the one thing the whole screen is about.
    *
-   * Two sources, because neither is enough alone. The day grid says when each unit is
-   * spoken for; the reservation list says who has actually sat down. Parties arrive early
+   * Three sources, because no one of them is enough. The day grid says when each unit is
+   * spoken for. The reservation list says who has actually sat down: parties arrive early
    * and linger late, so a table whose booking starts in an hour can already have people at
-   * it — and a host looking at a screen that called it free would try to give it away.
+   * it. And an open bill means someone is there whatever the other two say — a walk-in has
+   * no booking at all, and a table drawn green with a bill running on it is a table a host
+   * will try to give away.
    */
   const stateByUnit = useMemo(() => {
     const now = Date.now()
@@ -72,20 +74,24 @@ export default function Floor() {
         .filter((reservation) => reservation.status === 'SEATED')
         .flatMap((reservation) => reservation.tableUnitIds.map((unit) => unit.value)),
     )
+    const billing = new Set(
+      (sessions.data?.sessions ?? [])
+        .filter((session) => session.status === 'OPEN')
+        .flatMap((session) => session.tableUnitIds.map((unit) => unit.value)),
+    )
 
     const states = new Map<string, { state: UnitState; until?: Date; reservationId?: string }>()
     for (const unit of grid.data?.units ?? []) {
       const unitId = unit.tableUnitId!.value
       const byClock = occupancyState(unit, now)
+      const occupied = seatedUnits.has(unitId) || billing.has(unitId)
       states.set(
         unitId,
-        seatedUnits.has(unitId) && byClock.state !== 'BLOCKED'
-          ? { ...byClock, state: 'SEATED' }
-          : byClock,
+        occupied && byClock.state !== 'BLOCKED' ? { ...byClock, state: 'SEATED' } : byClock,
       )
     }
     return states
-  }, [grid.data, reservations.data])
+  }, [grid.data, reservations.data, sessions.data])
 
   const sessionByUnit = useMemo(() => {
     const map = new Map<string, string>()
@@ -319,6 +325,10 @@ function FloorCanvas({
                       type="button"
                       onClick={() => (sessionId ? onOpenSession(sessionId) : onToggle(unitId))}
                       aria-pressed={isSelected}
+                      // The accessible name carries the state, which is right for a screen
+                      // reader and wrong to select by: it changes as the evening moves on.
+                      data-unit={label}
+                      data-state={info.state}
                       aria-label={`${label} — ${t(`floor.state.${info.state}`)}`}
                       style={{
                         background: STATE_COLOUR[info.state],
