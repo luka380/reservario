@@ -1,0 +1,249 @@
+{
+  "app": {
+    "name": "Reservario",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "save": "Save",
+    "close": "Close",
+    "back": "Back",
+    "next": "Next",
+    "confirm": "Confirm",
+    "search": "Search",
+    "none": "No data",
+    "required": "Required"
+  },
+  "nav": {
+    "guest": "Reservations",
+    "staff": "Floor",
+    "manage": "Management",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "myReservations": "My reservations",
+    "notifications": "Notifications"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signUp": "Create an account",
+    "email": "Email",
+    "password": "Password",
+    "displayName": "Full name",
+    "phone": "Phone",
+    "haveAccount": "Already have an account?",
+    "noAccount": "No account yet?",
+    "signingIn": "Signing in…",
+    "invalidEmail": "Enter a valid email address",
+    "passwordTooShort": "Password must be at least 12 characters",
+    "nameRequired": "Enter your name"
+  },
+  "landing": {
+    "title": "Book a table",
+    "subtitle": "Find a restaurant and pick a time that suits you.",
+    "searchPlaceholder": "Restaurant name or city",
+    "noResults": "No restaurants match that search."
+  },
+  "restaurant": {
+    "book": "Book",
+    "menu": "Menu",
+    "hours": "Opening hours",
+    "closed": "Closed",
+    "address": "Address",
+    "phone": "Phone"
+  },
+  "booking": {
+    "step": {
+      "date": "Date",
+      "party": "Party",
+      "time": "Time",
+      "details": "Details",
+      "done": "Confirmation"
+    },
+    "pickDate": "When are you coming?",
+    "pickParty": "How many of you?",
+    "pickTime": "Choose a time",
+    "noOffers": "No tables are free for that date and party size.",
+    "closedThatDay": "The restaurant is closed that day.",
+    "requiresMerge": "Two tables joined",
+    "holdCountdown": "Held for you for another {{seconds}} s",
+    "holdExpired": "Time ran out. Choose a time again.",
+    "yourDetails": "Your details",
+    "occasion": "Occasion (optional)",
+    "note": "Note (optional)",
+    "submit": "Confirm booking",
+    "submitting": "Sending…",
+    "confirmed": "Booking confirmed",
+    "code": "Booking code",
+    "slotTaken": "That time was just taken.",
+    "alternatives": "Also free at:",
+    "partyTooLarge": "The largest table seats {{max}}.",
+    "beyondHorizon": "Bookings open at most {{days}} days ahead.",
+    "source": {
+      "CACHE": "from cache",
+      "PROJECTION": "from the projection",
+      "DATABASE": "from the database"
+    }
+  },
+  "reservation": {
+    "status": {
+      "CONFIRMED": "Confirmed",
+      "SEATED": "Seated",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled",
+      "NO_SHOW": "No-show"
+    },
+    "table": "Table",
+    "guests": "Guests",
+    "at": "at",
+    "cancel": "Cancel booking",
+    "cancelled": "Booking cancelled",
+    "confirmCancel": "Cancel this booking?",
+    "empty": "You have no bookings."
+  },
+  "floor": {
+    "title": "Floor",
+    "live": "Live",
+    "reconnecting": "Reconnecting…",
+    "offline": "Connection lost",
+    "state": {
+      "FREE": "Free",
+      "HELD": "Held",
+      "RESERVED_SOON": "Reserved soon",
+      "SEATED": "Seated",
+      "NEEDS_BILL": "Needs bill",
+      "BLOCKED": "Out of service"
+    },
+    "seat": "Seat",
+    "walkIn": "Walk-in",
+    "block": "Out of service",
+    "unblock": "Back in service",
+    "openSession": "Open bill",
+    "merge": "Join",
+    "divide": "Split",
+    "undivide": "Rejoin",
+    "selected": "Selected: {{count}}",
+    "arrivals": "Arrivals",
+    "noArrivals": "No arrivals in the next three hours."
+  },
+  "pos": {
+    "menu": "Menu",
+    "order": "Order",
+    "total": "Total",
+    "add": "Add",
+    "fire": "Fire",
+    "course": "Course {{number}}",
+    "void": "Void",
+    "voidNeedsPermission": "Voiding needs a manager's permission",
+    "voidReason": "Reason for voiding",
+    "serve": "Served",
+    "modifiers": "Options",
+    "chooseAtLeast": "Choose at least {{count}}",
+    "chooseAtMost": "At most {{count}}",
+    "split": "Split bill",
+    "splitEvenly": "Evenly",
+    "splitByItem": "By item",
+    "ways": "How many ways",
+    "discount": "Discount",
+    "pay": "Take payment",
+    "method": {
+      "CASH": "Cash",
+      "CARD": "Card",
+      "VOUCHER": "Voucher"
+    },
+    "tendered": "Tendered",
+    "change": "Change",
+    "receipt": "Receipt",
+    "issueReceipt": "Issue receipt",
+    "reprint": "Reprint",
+    "reprintNotice": "COPY",
+    "closeSession": "Close table",
+    "emptyOrder": "Nothing ordered yet."
+  },
+  "schedule": {
+    "title": "Schedule",
+    "plans": "Plans",
+    "rules": "Rules",
+    "recurrence": {
+      "DAILY": "Every day",
+      "WEEKLY": "By weekday",
+      "DATE": "A specific date",
+      "DATE_RANGE": "A period"
+    },
+    "windows": "Services",
+    "opensAt": "Opens",
+    "closesAt": "Closes",
+    "slotMode": {
+      "FIXED": "Fixed sittings",
+      "FLEXIBLE": "Free choice"
+    },
+    "interval": "Interval (min)",
+    "lastSeating": "Last seating before close (min)",
+    "closedDay": "Closed",
+    "preview": "Preview of the next {{days}} days",
+    "diff": "{{changed}} of {{total}} days change. {{protected}} have a manual edit and will be left alone.",
+    "materialize": "Apply schedule",
+    "today": "Today",
+    "editToday": "Edit today",
+    "override": "Special day",
+    "source": {
+      "MATERIALIZED": "From the plan",
+      "OVERRIDE": "Special day",
+      "TODAY_EDIT": "Edited for today"
+    }
+  },
+  "staff": {
+    "title": "Staff",
+    "position": {
+      "SERVER": "Server",
+      "HOST": "Host",
+      "BARTENDER": "Bartender",
+      "MANAGER": "Manager",
+      "CHEF": "Chef"
+    },
+    "shifts": "Shifts",
+    "sections": "Sections",
+    "assignments": "Assignments",
+    "publish": "Publish shifts",
+    "roster": "Day roster",
+    "addStaff": "Add a member",
+    "deactivate": "Deactivate"
+  },
+  "menuAdmin": {
+    "title": "Menu",
+    "sections": "Sections",
+    "items": "Items",
+    "priceLists": "Price lists",
+    "taxRates": "Tax rates",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "retire": "Retire",
+    "price": "Price",
+    "allergens": "Allergens"
+  },
+  "timeline": {
+    "title": "History",
+    "filterActor": "Who",
+    "filterType": "Event type",
+    "filterText": "Text",
+    "from": "From",
+    "to": "To",
+    "empty": "No entries match those filters.",
+    "loadMore": "Load more"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "Please sign in again.",
+    "PERMISSION_DENIED": "You do not have permission for that.",
+    "NOT_FOUND": "Not found.",
+    "SLOT_TAKEN": "That time was just taken.",
+    "OUTSIDE_SERVICE_HOURS": "The restaurant is not serving then.",
+    "PARTY_TOO_LARGE": "No table seats that many.",
+    "BEYOND_BOOKING_HORIZON": "That date is not open for booking yet.",
+    "STALE_VERSION": "Someone changed this first. Refresh and try again.",
+    "IDEMPOTENCY_KEY_REUSE": "The same request was already sent with different data.",
+    "RATE_LIMITED": "Too many requests. Wait a moment.",
+    "CONFLICT": "That is not possible right now.",
+    "INVALID": "Those details are not valid.",
+    "INTERNAL": "Something went wrong. Try again.",
+    "UNKNOWN": "The server is unreachable. Check your connection.",
+    "correlation": "Error id: {{id}}"
+  }
+}

@@ -1,0 +1,12 @@
+# Types for the web client, generated from the same .proto files the services compile.
+# The client cannot disagree with the server about a shape, because neither of them
+# writes the shape down twice.
+version: v2
+inputs:
+  - directory: ../contracts/src/main/proto
+plugins:
+  - local: ./node_modules/.bin/protoc-gen-es
+    out: src/api/gen
+    opt:
+      - target=ts
+      - import_extension=js

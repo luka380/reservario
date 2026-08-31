@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+playwright-report
+test-results
+
+# Generated from ../contracts on every dev, build and test run. Committing it would
+# let a stale copy drift from the .proto files it came from.
+src/api/gen
