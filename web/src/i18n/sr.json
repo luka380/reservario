@@ -11,7 +11,9 @@
     "confirm": "Potvrdi",
     "search": "Pretraga",
     "none": "Nema podataka",
-    "required": "Obavezno polje"
+    "required": "Obavezno polje",
+    "themeDark": "Tamna tema",
+    "themeLight": "Svetla tema"
   },
   "nav": {
     "guest": "Rezervacije",
@@ -162,7 +164,17 @@
     "emptyOrder": "Porudžbina je prazna.",
     "methodLabel": "Način plaćanja",
     "courseLabel": "Sled",
-    "quantity": "Količina"
+    "quantity": "Količina",
+    "print": "Odštampaj",
+    "issuedAt": "Izdat",
+    "table": "Sto",
+    "guests": "Gostiju",
+    "subtotal": "Osnovica",
+    "tax": "PDV",
+    "service": "Usluga",
+    "thanks": "Hvala na poseti",
+    "paidWith": "Plaćeno",
+    "unreadable": "Račun se ne može prikazati."
   },
   "schedule": {
     "title": "Raspored",

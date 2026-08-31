@@ -32,7 +32,8 @@ export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () =
         borderLeft: '4px solid var(--c-danger)',
         borderRadius: 'var(--radius)',
         padding: 'var(--sp-4)',
-        background: 'var(--c-surface)',
+        background: 'var(--c-surface-2)',
+        marginBottom: 'var(--sp-3)',
       }}
     >
       <strong>{known || t('errors.UNKNOWN')}</strong>
@@ -70,9 +71,24 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 export function Button({ variant = 'ghost', disabledReason, children, ...rest }: ButtonProps) {
   const disabled = rest.disabled || Boolean(disabledReason)
   const palette = {
-    primary: { background: 'var(--c-accent)', color: 'var(--c-accent-text)', border: 'none' },
-    ghost: { background: 'var(--c-surface)', color: 'var(--c-text)', border: '1px solid var(--c-border)' },
-    danger: { background: 'var(--c-danger)', color: '#fff', border: 'none' },
+    primary: {
+      background: 'var(--c-accent)',
+      color: 'var(--c-accent-text)',
+      border: '1px solid transparent',
+      boxShadow: 'var(--shadow-sm)',
+    },
+    ghost: {
+      background: 'var(--c-surface)',
+      color: 'var(--c-text)',
+      border: '1px solid var(--c-border)',
+      boxShadow: 'none',
+    },
+    danger: {
+      background: 'transparent',
+      color: 'var(--c-danger)',
+      border: '1px solid var(--c-danger)',
+      boxShadow: 'none',
+    },
   }[variant]
 
   return (
@@ -90,8 +106,10 @@ export function Button({ variant = 'ghost', disabledReason, children, ...rest }:
         minHeight: 'var(--tap)',
         padding: '0 var(--sp-4)',
         borderRadius: 'var(--radius)',
+        fontWeight: variant === 'primary' ? 600 : 500,
         cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.55 : 1,
+        opacity: disabled ? 0.5 : 1,
+        transition: `background var(--fast) var(--ease), border-color var(--fast) var(--ease)`,
         ...rest.style,
       }}
     >
@@ -104,10 +122,11 @@ export function Panel({ title, actions, children }: { title?: ReactNode; actions
   return (
     <section
       style={{
-        background: 'var(--c-bg)',
+        background: 'var(--c-surface)',
         border: '1px solid var(--c-border)',
         borderRadius: 'var(--radius-lg)',
-        padding: 'var(--sp-4)',
+        padding: 'var(--sp-5)',
+        boxShadow: 'var(--shadow-sm)',
       }}
     >
       {(title || actions) && (
@@ -120,7 +139,11 @@ export function Panel({ title, actions, children }: { title?: ReactNode; actions
             marginBottom: 'var(--sp-3)',
           }}
         >
-          {typeof title === 'string' ? <h2 style={{ margin: 0, fontSize: 'var(--fs-lg)' }}>{title}</h2> : title}
+          {typeof title === 'string' ? (
+            <h2 style={{ margin: 0, fontSize: 'var(--fs-lg)', fontWeight: 650 }}>{title}</h2>
+          ) : (
+            title
+          )}
           {actions}
         </header>
       )}
@@ -147,7 +170,31 @@ export const inputStyle = {
   width: '100%',
   minHeight: 'var(--tap)',
   padding: '0 var(--sp-3)',
-  border: '1px solid var(--c-border)',
+  border: '1px solid var(--c-border-strong)',
   borderRadius: 'var(--radius)',
   background: 'var(--c-bg)',
+  color: 'var(--c-text)',
+}
+
+/**
+ * A screen with nothing on it yet, saying so.
+ *
+ * An empty list and a failed request look identical when both render as blank space, and
+ * the person looking at it has no way to tell which they are waiting for.
+ */
+export function Empty({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div
+      style={{
+        padding: 'var(--sp-7) var(--sp-5)',
+        textAlign: 'center',
+        color: 'var(--c-text-dim)',
+        border: '1px dashed var(--c-border)',
+        borderRadius: 'var(--radius-lg)',
+      }}
+    >
+      <p style={{ margin: 0, fontSize: 'var(--fs-lg)', color: 'var(--c-text)' }}>{title}</p>
+      {hint && <p style={{ margin: 'var(--sp-2) 0 0' }}>{hint}</p>}
+    </div>
+  )
 }

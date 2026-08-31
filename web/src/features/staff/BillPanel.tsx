@@ -8,6 +8,7 @@ import { useCan } from '@/auth/permissions'
 import { formatMoney } from '@/lib/format'
 import { MoneySchema } from '@/api/gen/reservario/common/v1/common_pb.js'
 import { Button, ErrorNotice, Field, Panel, Spinner, inputStyle } from '@/components/ui'
+import { ReceiptView } from './Receipt'
 import type { Bill, Receipt } from '@/api/gen/reservario/ordering/v1/billing_service_pb.js'
 
 /**
@@ -255,37 +256,6 @@ function BillRow({
       {(pay.error != null || issue.error != null || reprint.error != null) && (
         <ErrorNotice error={pay.error ?? issue.error ?? reprint.error} />
       )}
-    </div>
-  )
-}
-
-/**
- * The receipt, rendered from the document stored at issue.
- *
- * Never recalculated. A reprint of a bill from last month must show last month's prices and
- * last month's tax, and the only way to guarantee that is to show the bytes that were
- * frozen when the number was burned.
- */
-function ReceiptView({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
-  const { t } = useTranslation()
-  const document = JSON.parse(receipt.documentJson || '{}') as Record<string, unknown>
-
-  return (
-    <div role="dialog" aria-modal="true" aria-label={t('pos.receipt')} style={{ position: 'fixed', inset: 0, background: 'rgb(0 0 0 / 35%)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--sp-4)', zIndex: 20 }}>
-      <div style={{ background: '#fff', color: '#000', padding: 'var(--sp-5)', borderRadius: 'var(--radius)', width: 'min(420px, 100%)', maxHeight: '90vh', overflow: 'auto', fontFamily: 'ui-monospace, monospace', fontSize: 13 }}>
-        {receipt.reprintCount > 0 && (
-          <p style={{ textAlign: 'center', letterSpacing: 4, margin: '0 0 var(--sp-3)' }}>{t('pos.reprintNotice')}</p>
-        )}
-        <p style={{ textAlign: 'center', margin: 0 }}>
-          <strong>{t('pos.receipt')} {receipt.receiptNumber}</strong>
-        </p>
-        <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-          {JSON.stringify(document, null, 2)}
-        </pre>
-        <Button onClick={onClose} style={{ width: '100%' }}>
-          {t('app.close')}
-        </Button>
-      </div>
     </div>
   )
 }

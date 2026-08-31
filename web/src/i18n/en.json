@@ -11,7 +11,9 @@
     "confirm": "Confirm",
     "search": "Search",
     "none": "No data",
-    "required": "Required"
+    "required": "Required",
+    "themeDark": "Dark theme",
+    "themeLight": "Light theme"
   },
   "nav": {
     "guest": "Reservations",
@@ -162,7 +164,17 @@
     "emptyOrder": "Nothing ordered yet.",
     "methodLabel": "Payment method",
     "courseLabel": "Course",
-    "quantity": "Quantity"
+    "quantity": "Quantity",
+    "print": "Print",
+    "issuedAt": "Issued",
+    "table": "Table",
+    "guests": "Guests",
+    "subtotal": "Net",
+    "tax": "VAT",
+    "service": "Service",
+    "thanks": "Thank you",
+    "paidWith": "Paid",
+    "unreadable": "This receipt cannot be displayed."
   },
   "schedule": {
     "title": "Schedule",

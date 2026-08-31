@@ -1,64 +1,243 @@
 /*
- * Placeholder tokens. Phase 9 replaces the values in this file and little else — that is
- * the whole reason every screen reads from here instead of writing colours inline.
+ * The design.
+ *
+ * Deferred until every screen was built, so this file could be written knowing what it had
+ * to serve rather than guessing. Two audiences with opposite needs share it: a guest on a
+ * phone in daylight deciding where to eat, and a host on a tablet in a dim room for eight
+ * hours. The guest side is light and warm; the staff side is dark, because a bright screen
+ * in a restaurant at nine in the evening is a light source pointed at the guests.
+ *
+ * The palette is Belgrade kafana rather than software: warm paper, dark walnut, a copper
+ * accent, and a green that reads as "free table" without shouting.
  */
+
 :root {
-  --c-bg: #ffffff;
-  --c-surface: #f7f7f8;
-  --c-surface-2: #eeeef1;
-  --c-border: #d8d8de;
-  --c-text: #16161a;
-  --c-text-dim: #5c5c66;
-  --c-accent: #2f5d50;
-  --c-accent-text: #ffffff;
-  --c-danger: #9b2c2c;
-  --c-warn: #8a6100;
+  /* ---- guest and management: warm paper ---- */
+  --c-bg: #fbf8f4;
+  --c-surface: #ffffff;
+  --c-surface-2: #f2ece4;
+  --c-border: #e0d7ca;
+  /* Dark enough to be the visible edge of a control: WCAG wants 3:1 for that,
+     and the pretty version of this was 1.78:1. */
+  --c-border-strong: #8b7b64;
+  --c-text: #241d16;
+  --c-text-dim: #6b5f52;
+  --c-accent: #7a4522;
+  --c-accent-hover: #5e3419;
+  --c-accent-text: #fff9f3;
+  --c-danger: #8f2d2d;
+  --c-warn: #8a5a00;
   --c-ok: #2f6b3f;
+  --c-link: #7a4522;
 
-  /* Floor states. Colour alone never carries the meaning — every table shows its label. */
-  --c-free: #e8efe9;
-  --c-held: #fdf3d8;
-  --c-soon: #e4ecf7;
-  --c-seated: #dfe6ee;
-  --c-bill: #f6e2d3;
-  --c-blocked: #e6e6e6;
+  /* ---- floor states ----
+   * Colour never carries meaning alone: every table also prints its label and its state,
+   * and the legend spells them out. These are here so a host can read the room at a glance,
+   * not so a screen reader can. Each is checked against its text in the contrast test. */
+  --c-free: #e6efe6;
+  --c-free-ink: #24502f;
+  --c-held: #fbf0d5;
+  --c-held-ink: #6b4e00;
+  --c-soon: #e4ecf6;
+  --c-soon-ink: #234166;
+  --c-seated: #ded5c9;
+  --c-seated-ink: #4a3a28;
+  --c-bill: #f7ddc9;
+  --c-bill-ink: #7a3d13;
+  --c-blocked: #e2e0dd;
+  --c-blocked-ink: #4a4642;
 
+  /* ---- spacing: a 4px scale, because tap targets are built from it ---- */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
   --sp-5: 24px;
   --sp-6: 32px;
-  --radius: 8px;
-  --radius-lg: 14px;
+  --sp-7: 48px;
 
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* ---- type ----
+   * A system stack rather than a web font: this runs on a restaurant's own tablet over
+   * whatever connection it has, and a screen that waits for a font is a screen a host
+   * stares at. Serbian Latin needs the diacritics, which every system face has. */
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
   --fs-sm: 13px;
   --fs-base: 15px;
   --fs-lg: 19px;
-  --fs-xl: 26px;
+  --fs-xl: 27px;
+  --fs-display: 38px;
+  --lh: 1.5;
+  --lh-tight: 1.25;
 
-  --shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 4px 12px rgb(0 0 0 / 6%);
+  --shadow-sm: 0 1px 2px rgb(36 29 22 / 7%);
+  --shadow: 0 1px 3px rgb(36 29 22 / 8%), 0 8px 24px -8px rgb(36 29 22 / 12%);
+  --shadow-lg: 0 2px 6px rgb(36 29 22 / 10%), 0 20px 48px -12px rgb(36 29 22 / 22%);
+
+  /* 44px is the smallest target a thumb hits reliably; staff screens are used standing up. */
   --tap: 44px;
+  --tap-lg: 56px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fast: 120ms;
+  --slow: 240ms;
 }
 
-* { box-sizing: border-box; }
+/*
+ * The staff and management areas, at night.
+ *
+ * Applied by a class on <html> rather than a media query: the shift decides, not the
+ * operating system. A host on a bright tablet still wants the dark floor at nine.
+ */
+:root.dark {
+  --c-bg: #16130f;
+  --c-surface: #1f1a15;
+  --c-surface-2: #2a231c;
+  --c-border: #3a3128;
+  --c-border-strong: #82705c;
+  --c-text: #f2ece4;
+  --c-text-dim: #a99a89;
+  --c-accent: #d9884f;
+  --c-accent-hover: #e9a071;
+  --c-accent-text: #1a140f;
+  --c-danger: #e08585;
+  --c-warn: #e0b062;
+  --c-ok: #7fc294;
+  --c-link: #e9a071;
+
+  --c-free: #24352a;
+  --c-free-ink: #a9d9b8;
+  --c-held: #3a3018;
+  --c-held-ink: #e6c877;
+  --c-soon: #1f2b3a;
+  --c-soon-ink: #a8c8e8;
+  --c-seated: #3a3128;
+  --c-seated-ink: #dcc9b0;
+  --c-bill: #43291a;
+  --c-bill-ink: #f0b489;
+  --c-blocked: #2a2724;
+  --c-blocked-ink: #9c948b;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow: 0 1px 3px rgb(0 0 0 / 45%), 0 8px 24px -8px rgb(0 0 0 / 55%);
+  --shadow-lg: 0 2px 6px rgb(0 0 0 / 50%), 0 20px 48px -12px rgb(0 0 0 / 65%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
 
 body {
   margin: 0;
   font-family: var(--font);
   font-size: var(--fs-base);
+  line-height: var(--lh);
   color: var(--c-text);
   background: var(--c-bg);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* Both palettes are explicit, so tell the browser which one its own widgets should use. */
+  color-scheme: light;
 }
 
-button, input, select, textarea { font: inherit; color: inherit; }
+:root.dark body {
+  color-scheme: dark;
+}
 
-/* Focus must stay visible: staff use these screens with a keyboard and gloves on. */
-:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+h1,
+h2,
+h3 {
+  line-height: var(--lh-tight);
+  letter-spacing: -0.01em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--c-link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* Visible focus, always. Staff use these screens with a keyboard, and sometimes gloves. */
+:focus-visible {
+  outline: 3px solid var(--c-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Motion is decoration; anyone who has asked for less should get none of it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 
 .sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- the printed receipt ----
+ *
+ * 80 mm thermal paper, which is what a restaurant actually has. Everything else on the page
+ * is hidden when printing, so Ctrl-P on a receipt prints the receipt. */
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .receipt,
+  .receipt * {
+    visibility: visible;
+  }
+
+  .receipt {
+    position: absolute;
+    inset: 0;
+    width: 80mm;
+    margin: 0;
+    padding: 4mm;
+    box-shadow: none;
+    border: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.35;
+    color: #000;
+    background: #fff;
+  }
+
+  .receipt__hide-in-print {
+    display: none;
+  }
 }

@@ -331,9 +331,14 @@ function FloorCanvas({
                       data-state={info.state}
                       aria-label={`${label} — ${t(`floor.state.${info.state}`)}`}
                       style={{
-                        background: STATE_COLOUR[info.state],
-                        border: isSelected ? '3px solid var(--c-accent)' : '1px solid var(--c-border)',
+                        background: STATE_STYLE[info.state].fill,
+                        color: STATE_STYLE[info.state].ink,
+                        border: isSelected
+                          ? '3px solid var(--c-accent)'
+                          : '1px solid var(--c-border-strong)',
                         borderRadius: table.shape === 'ROUND' ? '50%' : 'var(--radius)',
+                        boxShadow: isSelected ? 'var(--shadow)' : 'var(--shadow-sm)',
+                        transition: 'background var(--slow) var(--ease), border-color var(--fast) var(--ease)',
                         cursor: 'pointer',
                         display: 'flex',
                         flexDirection: 'column',
@@ -344,9 +349,7 @@ function FloorCanvas({
                       }}
                     >
                       <strong>{label}</strong>
-                      <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--c-text-dim)' }}>
-                        {unit.seats}
-                      </span>
+                      <span style={{ fontSize: 'var(--fs-sm)', opacity: 0.75 }}>{unit.seats}</span>
                       {info.until && (
                         <span style={{ fontSize: 'var(--fs-sm)' }}>{formatTime(info.until, timezone)}</span>
                       )}
@@ -362,13 +365,19 @@ function FloorCanvas({
   )
 }
 
-const STATE_COLOUR: Record<UnitState, string> = {
-  FREE: 'var(--c-free)',
-  HELD: 'var(--c-held)',
-  RESERVED_SOON: 'var(--c-soon)',
-  SEATED: 'var(--c-seated)',
-  NEEDS_BILL: 'var(--c-bill)',
-  BLOCKED: 'var(--c-blocked)',
+/**
+ * Each state's fill and the ink that goes on it.
+ *
+ * Paired on purpose: a fill without a matching text colour is how a light-on-light label
+ * happens the first time someone adds a state. Both are asserted against WCAG AA.
+ */
+const STATE_STYLE: Record<UnitState, { fill: string; ink: string }> = {
+  FREE: { fill: 'var(--c-free)', ink: 'var(--c-free-ink)' },
+  HELD: { fill: 'var(--c-held)', ink: 'var(--c-held-ink)' },
+  RESERVED_SOON: { fill: 'var(--c-soon)', ink: 'var(--c-soon-ink)' },
+  SEATED: { fill: 'var(--c-seated)', ink: 'var(--c-seated-ink)' },
+  NEEDS_BILL: { fill: 'var(--c-bill)', ink: 'var(--c-bill-ink)' },
+  BLOCKED: { fill: 'var(--c-blocked)', ink: 'var(--c-blocked-ink)' },
 }
 
 function Legend({ canBlock }: { canBlock: boolean }) {
@@ -381,7 +390,15 @@ function Legend({ canBlock }: { canBlock: boolean }) {
     <ul style={{ display: 'flex', gap: 'var(--sp-3)', listStyle: 'none', padding: 'var(--sp-3) 0 0', margin: 0, flexWrap: 'wrap' }}>
       {states.map((state) => (
         <li key={state} style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-1)', fontSize: 'var(--fs-sm)' }}>
-          <span style={{ width: 14, height: 14, borderRadius: 3, background: STATE_COLOUR[state], border: '1px solid var(--c-border)' }} />
+          <span
+            style={{
+              width: 14,
+              height: 14,
+              borderRadius: 4,
+              background: STATE_STYLE[state].fill,
+              border: '1px solid var(--c-border-strong)',
+            }}
+          />
           {t(`floor.state.${state}`)}
         </li>
       ))}
