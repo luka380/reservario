@@ -38,11 +38,22 @@ case "${1:-}" in
     ;;
 esac
 
-step "Building the images"
-# One at a time. Each image runs a full Gradle build inside the container, and seven of
-# those at once exhausts the Docker VM's memory — the containers get OOM-killed and the
-# failure looks like everything breaking at random. Slower and reliable beats the reverse.
-COMPOSE_PARALLEL_LIMIT=1 $COMPOSE --profile services build
+step "Building the images, one at a time"
+# One `build` invocation per service, deliberately.
+#
+# Each image runs a full Gradle build inside the container, and BuildKit will happily run
+# seven of those at once — which exhausts the Docker VM's memory, gets the containers
+# OOM-killed, and on this machine took the daemon down with it. COMPOSE_PARALLEL_LIMIT does
+# not help: it bounds Compose's own operations, not BuildKit's. A loop does.
+#
+# Slower, and it finishes.
+for service in identity-service restaurant-service reservation-service ordering-service \
+               timeline-service notification-service api-gateway; do
+  printf '  %s' "$service"
+  $COMPOSE build "$service" >"/tmp/reservario-build-$service.log" 2>&1 \
+    || { echo; tail -25 "/tmp/reservario-build-$service.log"; fail "$service did not build"; }
+  echo " ✓"
+done
 
 step "Starting the stack"
 $COMPOSE --profile services up -d
@@ -52,8 +63,11 @@ step "Waiting for every service to report healthy"
 # of them, so the seed never races a service that is still migrating.
 deadline=$(( $(date +%s) + 420 ))
 while :; do
+  # `|| true` because grep exits 1 when it matches nothing — which here means *everything is
+  # healthy*, the one case this loop exists to detect. Under `pipefail` that killed the
+  # script at the exact moment it succeeded.
   unhealthy=$($COMPOSE ps --format '{{.Service}} {{.Status}}' \
-    | grep -Ev 'healthy|mailhog' | awk '{print $1}' | tr '\n' ' ')
+    | { grep -Ev 'healthy|mailhog' || true; } | awk '{print $1}' | tr '\n' ' ')
   [ -z "$unhealthy" ] && break
   [ "$(date +%s)" -gt "$deadline" ] && fail "still not healthy after 7 minutes: $unhealthy"
   printf '  waiting for: %s\r' "$unhealthy"

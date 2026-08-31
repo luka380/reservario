@@ -372,6 +372,45 @@ async function main() {
     }
   }
 
+  // ---- the week ahead ---------------------------------------------------------
+  //
+  // So the day list, the floor and the schedule preview have something in them on whatever
+  // day the demo happens to run. Spread thin on purpose: a room that is already full
+  // demonstrates nothing, and the point of the demo is to book into it.
+  let ahead = 0
+  for (const [dayOffset, hour, minute, party, name] of [
+    [1, 19, 0, 2, 'Aleksandar Tomić'],
+    [1, 20, 30, 5, 'Katarina Vuković'],
+    [2, 13, 0, 4, 'Miloš Radovanović'],
+    [2, 20, 0, 2, 'Tijana Babić'],
+    [3, 19, 30, 6, 'Filip Janković'],
+    [4, 12, 30, 3, 'Sara Milošević'],
+    [5, 21, 0, 9, 'Đorđe Pavlović'],
+    [6, 20, 0, 2, 'Anđela Savić'],
+  ]) {
+    const when = at(dayOffset, hour, minute)
+    try {
+      await guest(
+        'POST',
+        `/restaurants/${id}/reservations`,
+        {
+          date: { year: when.getFullYear(), month: when.getMonth() + 1, day: when.getDate() },
+          seatingAt: iso(when),
+          partySize: party,
+          contactName: name,
+          contactPhone: '+381641239000',
+          contactEmail: 'gost@example.com',
+          source: dayOffset % 2 === 0 ? 'PHONE' : 'WEB',
+        },
+        { 'Idempotency-Key': `seed-ahead-${iso(when)}-${hour}-${minute}` },
+      )
+      ahead++
+    } catch {
+      // A full evening or a closed day is a fine reason to skip; the room is small.
+    }
+  }
+  console.log(`  ${ahead} booking(s) across the coming week`)
+
   // ---- an evening that already happened ---------------------------------------
   //
   // The timeline is the feature this project is proudest of, and an empty one demonstrates
@@ -452,7 +491,9 @@ async function main() {
     }
   }
 
-  console.log(`\nseeded. ${booked} bookings for tonight, ${served} table(s) already served.`)
+  console.log(
+    `\nseeded. ${booked} booking(s) tonight, ${ahead} in the coming week, ${served} table(s) already served.`,
+  )
   console.log('\nsign in as:')
   for (const [person, what] of [[OWNER, 'owner + admin'], [MANAGER, 'manager'], [HOST, 'host'], [SERVER, 'server'], [GUEST, 'guest']]) {
     console.log(`  ${what.padEnd(14)} ${person.email}  ${person.password}`)
