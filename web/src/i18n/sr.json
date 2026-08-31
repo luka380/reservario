@@ -144,7 +144,11 @@
     "ways": "Na koliko delova",
     "discount": "Popust",
     "pay": "Naplati",
-    "method": { "CASH": "Gotovina", "CARD": "Kartica", "VOUCHER": "Vaučer" },
+    "method": {
+      "CASH": "Gotovina",
+      "CARD": "Kartica",
+      "VOUCHER": "Vaučer"
+    },
     "tendered": "Primljeno",
     "change": "Kusur",
     "receipt": "Račun",
@@ -167,7 +171,10 @@
     "windows": "Servisi",
     "opensAt": "Otvara",
     "closesAt": "Zatvara",
-    "slotMode": { "FIXED": "Fiksni termini", "FLEXIBLE": "Slobodan izbor" },
+    "slotMode": {
+      "FIXED": "Fiksni termini",
+      "FLEXIBLE": "Slobodan izbor"
+    },
     "interval": "Razmak (min)",
     "lastSeating": "Poslednji ulaz pre zatvaranja (min)",
     "closedDay": "Zatvoreno",
@@ -177,7 +184,11 @@
     "today": "Danas",
     "editToday": "Izmeni današnji dan",
     "override": "Poseban dan",
-    "source": { "MATERIALIZED": "Iz plana", "OVERRIDE": "Poseban dan", "TODAY_EDIT": "Izmena za danas" }
+    "source": {
+      "MATERIALIZED": "Iz plana",
+      "OVERRIDE": "Poseban dan",
+      "TODAY_EDIT": "Izmena za danas"
+    }
   },
   "staff": {
     "title": "Osoblje",
@@ -233,6 +244,7 @@
     "INVALID": "Podaci nisu ispravni.",
     "INTERNAL": "Došlo je do greške. Pokušajte ponovo.",
     "UNKNOWN": "Server nije dostupan. Proverite vezu.",
-    "correlation": "Šifra greške: {{id}}"
+    "correlation": "Šifra greške: {{id}}",
+    "needsPermission": "Potrebno ovlašćenje: {{permission}}"
   }
 }

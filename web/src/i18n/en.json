@@ -244,6 +244,7 @@
     "INVALID": "Those details are not valid.",
     "INTERNAL": "Something went wrong. Try again.",
     "UNKNOWN": "The server is unreachable. Check your connection.",
-    "correlation": "Error id: {{id}}"
+    "correlation": "Error id: {{id}}",
+    "needsPermission": "Permission needed: {{permission}}"
   }
 }

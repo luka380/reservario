@@ -1,8 +1,21 @@
 import { formatInTimeZone } from 'date-fns-tz'
 import type { Money } from '@/api/gen/reservario/common/v1/common_pb.js'
 import type { BusinessDate } from '@/api/gen/reservario/common/v1/common_pb.js'
+import type { Timestamp } from '@bufbuild/protobuf/wkt'
 
 const LOCALE = 'sr-RS'
+
+/**
+ * A protobuf Timestamp as a Date.
+ *
+ * Seconds arrive as a bigint because an int64 does not fit a JS number safely. Instants in
+ * this system are all within a few decades of now, so the conversion is exact — but the
+ * conversion has to be written down once rather than guessed at each call site.
+ */
+export function instantOf(timestamp: Timestamp | undefined): Date | undefined {
+  if (!timestamp) return undefined
+  return new Date(Number(timestamp.seconds) * 1000 + Math.floor(timestamp.nanos / 1e6))
+}
 
 /**
  * Money, in the currency it was priced in.
