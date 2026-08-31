@@ -1,5 +1,6 @@
 package com.reservario.reservation.infrastructure
 
+import com.reservario.platform.core.sql.SqlArrays
 import com.reservario.reservation.domain.BookableCombination
 import com.reservario.reservation.domain.BookableUnit
 import com.reservario.reservation.domain.TurnTime

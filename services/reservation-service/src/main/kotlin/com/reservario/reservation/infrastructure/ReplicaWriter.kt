@@ -6,6 +6,7 @@ import com.reservario.contracts.restaurant.v1.Combination
 import com.reservario.contracts.restaurant.v1.Restaurant
 import com.reservario.contracts.restaurant.v1.Table
 import com.reservario.contracts.restaurant.v1.TurnTimeBand
+import com.reservario.platform.core.sql.SqlArrays
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.Timestamp

@@ -1,6 +1,7 @@
 package com.reservario.reservation.infrastructure
 
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.sql.SqlArrays
 import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.domain.ReservationTable

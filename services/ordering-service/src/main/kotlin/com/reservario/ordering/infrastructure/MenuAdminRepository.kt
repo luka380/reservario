@@ -2,6 +2,7 @@ package com.reservario.ordering.infrastructure
 
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.core.sql.SqlArrays
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.math.BigDecimal
@@ -24,6 +25,29 @@ data class MenuItemView(
     val available: Boolean,
     val displayOrder: Int,
     val status: String,
+    /**
+     * The choices this item requires or offers.
+     *
+     * Carried on the item because a till has to render them beside it. The service already
+     * enforced these when a line was added — a pljeskavica with no doneness is refused — so
+     * without them in the view the only way to discover a required group was to have the
+     * order rejected, which made such items unorderable through any client.
+     */
+    val modifierGroups: List<ModifierGroupView> = emptyList(),
+)
+
+data class ModifierGroupView(
+    val id: UUID,
+    val name: String,
+    val minSelect: Int,
+    val maxSelect: Int,
+    val options: List<ModifierOptionView>,
+)
+
+data class ModifierOptionView(
+    val id: UUID,
+    val name: String,
+    val priceDelta: BigDecimal,
 )
 
 data class MenuSectionView(
@@ -320,7 +344,9 @@ class MenuAdminRepository(
         includeUnavailable: Boolean,
     ): MenuView {
         val header = header(restaurantId, menuId)
-        val items = itemsOf(restaurantId, header.id, at, includeUnavailable).groupBy { it.sectionId }
+        val bare = itemsOf(restaurantId, header.id, at, includeUnavailable)
+        val groups = modifierGroupsFor(bare.map { it.id })
+        val items = bare.map { it.copy(modifierGroups = groups[it.id].orEmpty()) }.groupBy { it.sectionId }
         return MenuView(
             id = header.id,
             restaurantId = restaurantId,
@@ -394,6 +420,63 @@ class MenuAdminRepository(
                     status = rs.getString("status"),
                 )
             }.list()
+
+    /**
+     * Every item's modifier groups, in two queries rather than one join per item.
+     *
+     * A join across items, groups and options multiplies rows against each other; loading
+     * the two collections separately and stitching them keeps the cost flat in the number of
+     * items rather than in their product.
+     */
+    private fun modifierGroupsFor(itemIds: List<UUID>): Map<UUID, List<ModifierGroupView>> {
+        if (itemIds.isEmpty()) return emptyMap()
+
+        val links =
+            jdbc
+                .sql(
+                    """
+                    SELECT m.menu_item_id, g.id, g.name, g.min_select, g.max_select
+                    FROM menu_item_modifier_group m
+                    JOIN modifier_group g ON g.id = m.group_id
+                    WHERE m.menu_item_id = ANY (CAST(:items AS uuid[]))
+                    ORDER BY g.name
+                    """.trimIndent(),
+                ).param("items", SqlArrays.uuids(itemIds))
+                .query { rs, _ ->
+                    rs.getObject("menu_item_id", UUID::class.java) to
+                        ModifierGroupView(
+                            id = rs.getObject("id", UUID::class.java),
+                            name = rs.getString("name"),
+                            minSelect = rs.getInt("min_select"),
+                            maxSelect = rs.getInt("max_select"),
+                            options = emptyList(),
+                        )
+                }.list()
+        if (links.isEmpty()) return emptyMap()
+
+        val optionsByGroup =
+            jdbc
+                .sql(
+                    """
+                    SELECT id, group_id, name, price_delta FROM modifier_option
+                    WHERE group_id = ANY (CAST(:groups AS uuid[]))
+                    ORDER BY name
+                    """.trimIndent(),
+                ).param("groups", SqlArrays.uuids(links.map { it.second.id }.distinct()))
+                .query { rs, _ ->
+                    rs.getObject("group_id", UUID::class.java) to
+                        ModifierOptionView(
+                            id = rs.getObject("id", UUID::class.java),
+                            name = rs.getString("name"),
+                            priceDelta = rs.getBigDecimal("price_delta"),
+                        )
+                }.list()
+                .groupBy({ it.first }, { it.second })
+
+        return links
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, groups) -> groups.map { it.copy(options = optionsByGroup[it.id].orEmpty()) } }
+    }
 
     private fun sectionsOf(
         menuId: UUID,

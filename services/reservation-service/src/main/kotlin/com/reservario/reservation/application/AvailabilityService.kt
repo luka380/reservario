@@ -182,6 +182,7 @@ class AvailabilityService(
 
     private companion object {
         const val OFFERS_PER_TIME = 3
+
         /**
          * Generous on purpose: a real service is never thinned.
          *

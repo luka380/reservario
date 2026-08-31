@@ -70,7 +70,7 @@ export default function StaffAdmin() {
           <Field label={t('auth.displayName')}>
             <input value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} style={inputStyle} />
           </Field>
-          <Field label={t('staff.position.SERVER')}>
+          <Field label={t('staff.positionLabel')}>
             <select value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} style={inputStyle}>
               {POSITIONS.map((position) => (
                 <option key={position} value={position}>

@@ -159,7 +159,10 @@
     "reprint": "Ponovi štampu",
     "reprintNotice": "KOPIJA",
     "closeSession": "Zatvori sto",
-    "emptyOrder": "Porudžbina je prazna."
+    "emptyOrder": "Porudžbina je prazna.",
+    "methodLabel": "Način plaćanja",
+    "courseLabel": "Sled",
+    "quantity": "Količina"
   },
   "schedule": {
     "title": "Raspored",
@@ -208,7 +211,8 @@
     "publish": "Objavi smene",
     "roster": "Raspored za dan",
     "addStaff": "Dodaj zaposlenog",
-    "deactivate": "Deaktiviraj"
+    "deactivate": "Deaktiviraj",
+    "positionLabel": "Pozicija"
   },
   "menuAdmin": {
     "title": "Jelovnik",

@@ -10,6 +10,7 @@ import java.math.BigDecimal
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 /**
  * An upsert has to be callable twice.
@@ -69,6 +70,26 @@ class MenuUpsertIT {
         val theirs = menus.upsertTaxRate(other, null, "PDV 20%", BigDecimal("20.00"), isDefault = true)
 
         assertNotEquals(mine, theirs, "the natural key is scoped to a restaurant, not global")
+    }
+
+    /**
+     * The choices a till has to render.
+     *
+     * The menu view never returned them, so an item with a required group could not be
+     * ordered by any client: the sheet had nothing to show, and adding the line without a
+     * choice was refused by the very rule the client could not see.
+     */
+    @Test
+    fun `an item carries the modifier groups a till must offer`() {
+        val menu = TestMenu(jdbc).also { it.seed() }
+
+        val view = menus.view(menu.restaurantId, menu.menuId, java.time.Instant.now(), includeUnavailable = true)
+        val withGroups = view.sections.flatMap { it.items }.filter { it.modifierGroups.isNotEmpty() }
+
+        assertTrue(withGroups.isNotEmpty(), "the seeded menu has an item with modifiers")
+        val group = withGroups.first().modifierGroups.first()
+        assertTrue(group.options.isNotEmpty(), "a group with no options is a choice nobody can make")
+        assertTrue(group.name.isNotBlank())
     }
 
     @Test

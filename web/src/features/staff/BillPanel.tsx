@@ -213,7 +213,7 @@ function BillRow({
         </div>
       ) : (
         <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <Field label={t('pos.method')}>
+          <Field label={t('pos.methodLabel')}>
             <select value={method} onChange={(e) => setMethod(e.target.value)} style={{ ...inputStyle, width: 130 }}>
               {['CASH', 'CARD', 'VOUCHER'].map((m) => (
                 <option key={m} value={m}>

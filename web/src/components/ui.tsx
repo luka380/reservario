@@ -83,6 +83,10 @@ export function Button({ variant = 'ghost', disabledReason, children, ...rest }:
       aria-disabled={disabled}
       style={{
         ...palette,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 'var(--sp-2)',
         minHeight: 'var(--tap)',
         padding: '0 var(--sp-4)',
         borderRadius: 'var(--radius)',

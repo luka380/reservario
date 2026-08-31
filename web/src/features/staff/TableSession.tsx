@@ -276,10 +276,10 @@ function ModifierSheet({
         ))}
 
         <div style={{ display: 'flex', gap: 'var(--sp-3)' }}>
-          <Field label={t('pos.add')}>
+          <Field label={t('pos.quantity')}>
             <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(+e.target.value)} style={inputStyle} />
           </Field>
-          <Field label={t('pos.course', { number: '' })}>
+          <Field label={t('pos.courseLabel')}>
             <input type="number" min={1} value={courseNo} onChange={(e) => setCourseNo(+e.target.value)} style={inputStyle} />
           </Field>
         </div>

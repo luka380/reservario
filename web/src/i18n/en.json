@@ -159,7 +159,10 @@
     "reprint": "Reprint",
     "reprintNotice": "COPY",
     "closeSession": "Close table",
-    "emptyOrder": "Nothing ordered yet."
+    "emptyOrder": "Nothing ordered yet.",
+    "methodLabel": "Payment method",
+    "courseLabel": "Course",
+    "quantity": "Quantity"
   },
   "schedule": {
     "title": "Schedule",
@@ -208,7 +211,8 @@
     "publish": "Publish shifts",
     "roster": "Day roster",
     "addStaff": "Add a member",
-    "deactivate": "Deactivate"
+    "deactivate": "Deactivate",
+    "positionLabel": "Position"
   },
   "menuAdmin": {
     "title": "Menu",

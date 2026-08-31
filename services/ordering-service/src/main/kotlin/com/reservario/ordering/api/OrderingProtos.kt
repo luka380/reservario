@@ -5,6 +5,7 @@ import com.reservario.ordering.domain.Money
 import com.reservario.ordering.domain.OrderLine
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.ordering.infrastructure.MenuView
+import com.reservario.ordering.infrastructure.ModifierGroupView
 import com.reservario.ordering.infrastructure.ReceiptRow
 import com.reservario.ordering.infrastructure.Session
 import java.math.BigDecimal
@@ -19,6 +20,8 @@ import com.reservario.contracts.ordering.v1.BillLine as ProtoBillLine
 import com.reservario.contracts.ordering.v1.Menu as ProtoMenu
 import com.reservario.contracts.ordering.v1.MenuItem as ProtoMenuItem
 import com.reservario.contracts.ordering.v1.MenuSection as ProtoMenuSection
+import com.reservario.contracts.ordering.v1.ModifierGroup as ProtoModifierGroup
+import com.reservario.contracts.ordering.v1.ModifierOption as ProtoModifierOption
 import com.reservario.contracts.ordering.v1.Order as ProtoOrder
 import com.reservario.contracts.ordering.v1.OrderLine as ProtoOrderLine
 import com.reservario.contracts.ordering.v1.OrderLineModifier as ProtoModifier
@@ -159,6 +162,24 @@ object OrderingProtos {
             .setDocumentJson(row.document)
             .build()
 
+    private fun modifierGroup(group: ModifierGroupView): ProtoModifierGroup =
+        ProtoModifierGroup
+            .newBuilder()
+            .setId(uuid(group.id))
+            .setName(group.name)
+            .setMinSelect(group.minSelect)
+            .setMaxSelect(group.maxSelect)
+            .addAllOptions(
+                group.options.map { option ->
+                    ProtoModifierOption
+                        .newBuilder()
+                        .setId(uuid(option.id))
+                        .setName(option.name)
+                        .setPriceDelta(money(option.priceDelta))
+                        .build()
+                },
+            ).build()
+
     fun menu(view: MenuView): ProtoMenu =
         ProtoMenu
             .newBuilder()
@@ -191,6 +212,10 @@ object OrderingProtos {
                                     .setAvailable(item.available)
                                     .setDisplayOrder(item.displayOrder)
                                     .setStatus(item.status)
+                                    // The choices a till has to offer beside the item. Without
+                                    // them a required group is invisible until the order is
+                                    // refused for not satisfying it.
+                                    .addAllModifierGroups(item.modifierGroups.map(::modifierGroup))
                                     .build()
                             },
                         ).build()
