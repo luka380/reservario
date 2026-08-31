@@ -57,15 +57,35 @@ export default function Floor() {
     queryFn: () => pos.openSessions(restaurantId!),
   })
 
-  /** Which unit is in what state right now — the one thing the whole screen is about. */
+  /**
+   * Which unit is in what state right now — the one thing the whole screen is about.
+   *
+   * Two sources, because neither is enough alone. The day grid says when each unit is
+   * spoken for; the reservation list says who has actually sat down. Parties arrive early
+   * and linger late, so a table whose booking starts in an hour can already have people at
+   * it — and a host looking at a screen that called it free would try to give it away.
+   */
   const stateByUnit = useMemo(() => {
     const now = Date.now()
+    const seatedUnits = new Set(
+      (reservations.data?.reservations ?? [])
+        .filter((reservation) => reservation.status === 'SEATED')
+        .flatMap((reservation) => reservation.tableUnitIds.map((unit) => unit.value)),
+    )
+
     const states = new Map<string, { state: UnitState; until?: Date; reservationId?: string }>()
     for (const unit of grid.data?.units ?? []) {
-      states.set(unit.tableUnitId!.value, occupancyState(unit, now))
+      const unitId = unit.tableUnitId!.value
+      const byClock = occupancyState(unit, now)
+      states.set(
+        unitId,
+        seatedUnits.has(unitId) && byClock.state !== 'BLOCKED'
+          ? { ...byClock, state: 'SEATED' }
+          : byClock,
+      )
     }
     return states
-  }, [grid.data])
+  }, [grid.data, reservations.data])
 
   const sessionByUnit = useMemo(() => {
     const map = new Map<string, string>()

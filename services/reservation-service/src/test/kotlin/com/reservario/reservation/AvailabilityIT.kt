@@ -217,6 +217,54 @@ class AvailabilityIT {
         assertEquals(preferred, times.first(), "the requested time should lead when it is free")
     }
 
+    /**
+     * A restaurant that serves lunch and dinner must still be bookable at nine.
+     *
+     * The candidate times were bounded by taking the first twelve of the day. With lunch on
+     * a half-hour grid and dinner on a quarter-hour one, twelve ran out during the early
+     * evening — so the rest of the night was never evaluated and a guest who did not name a
+     * time could not book it. The bound is now per service and spread across it.
+     */
+    @Test
+    fun `the last seating of the evening is offered even on a day with two services`() {
+        val dinnerOpens = restaurant.seatingAt.minus(java.time.Duration.ofHours(2))
+        restaurant.addWindow(
+            name = "Ručak",
+            opensAt = dinnerOpens.minus(java.time.Duration.ofHours(7)),
+            lastSeatingAt = dinnerOpens.minus(java.time.Duration.ofHours(4)),
+            slotIntervalMinutes = 30,
+        )
+        // The seeded dinner runs from two hours before `seatingAt` to four hours after it.
+        val lastSeating = restaurant.seatingAt.plus(java.time.Duration.ofHours(4))
+        projector.invalidate(restaurant.id, restaurant.date)
+
+        val offered = search().offers.map { it.seatingAt }.toSet()
+
+        assertTrue(
+            lastSeating in offered,
+            "the evening's last seating should be bookable, got up to ${offered.maxOrNull()}",
+        )
+        assertTrue(offered.any { it < dinnerOpens }, "lunch should still be offered too")
+    }
+
+    @Test
+    fun `both services are represented rather than only the earlier one`() {
+        val dinnerOpens = restaurant.seatingAt.minus(java.time.Duration.ofHours(2))
+        restaurant.addWindow(
+            name = "Ručak",
+            opensAt = dinnerOpens.minus(java.time.Duration.ofHours(7)),
+            lastSeatingAt = dinnerOpens.minus(java.time.Duration.ofHours(4)),
+            slotIntervalMinutes = 15,
+        )
+        projector.invalidate(restaurant.id, restaurant.date)
+
+        val times = search().offers.map { it.seatingAt }.toSet()
+        val lunch = times.count { it < dinnerOpens }
+        val dinner = times.count { it >= dinnerOpens }
+
+        assertTrue(lunch > 0 && dinner > 0, "expected both services, got lunch=$lunch dinner=$dinner")
+    }
+
     @Test
     fun `a closed day offers nothing and says why`() {
         jdbc

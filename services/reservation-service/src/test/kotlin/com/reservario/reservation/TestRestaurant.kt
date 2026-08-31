@@ -27,6 +27,39 @@ class TestRestaurant(
 
     fun unit(label: String): UUID = units.getValue(label)
 
+    /** Set once the day exists, so a test can hang another service off it. */
+    var businessDayId: UUID = UUID.randomUUID()
+        private set
+
+    /**
+     * Adds another service to the day — lunch before the seeded dinner, say.
+     *
+     * A restaurant that serves twice has far more slots than one that serves once, which is
+     * the case where a cap on candidate times starts deciding what a guest may book.
+     */
+    fun addWindow(
+        name: String,
+        opensAt: java.time.Instant,
+        lastSeatingAt: java.time.Instant,
+        slotIntervalMinutes: Int,
+    ) {
+        jdbc
+            .sql(
+                """
+                INSERT INTO rep_business_day_window (id, business_day_id, name, opens_at, closes_at,
+                                                     last_seating_at, slot_mode, slot_interval_minutes)
+                VALUES (:id, :day, :name, :opens, :closes, :lastSeating, 'FIXED', :interval)
+                """.trimIndent(),
+            ).param("id", UUID.randomUUID())
+            .param("day", businessDayId)
+            .param("name", name)
+            .param("opens", java.sql.Timestamp.from(opensAt))
+            .param("closes", java.sql.Timestamp.from(lastSeatingAt.plus(Duration.ofHours(1))))
+            .param("lastSeating", java.sql.Timestamp.from(lastSeatingAt))
+            .param("interval", slotIntervalMinutes)
+            .update()
+    }
+
     fun seed() {
         jdbc
             .sql(
@@ -73,6 +106,8 @@ class TestRestaurant(
             .param("closes", java.sql.Timestamp.from(seatingAt.plus(Duration.ofHours(5))))
             .param("lastSeating", java.sql.Timestamp.from(seatingAt.plus(Duration.ofHours(4))))
             .update()
+        this.businessDayId = dayId
+
         jdbc
             .sql(
                 """

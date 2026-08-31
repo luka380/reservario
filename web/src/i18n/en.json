@@ -81,7 +81,10 @@
       "CACHE": "from cache",
       "PROJECTION": "from the projection",
       "DATABASE": "from the database"
-    }
+    },
+    "signInToConfirm": "Sign in to confirm your booking",
+    "signInWhy": "The booking is tied to your account, so you can see and cancel it later.",
+    "holdKept": "Your time is held while you sign in."
   },
   "reservation": {
     "status": {

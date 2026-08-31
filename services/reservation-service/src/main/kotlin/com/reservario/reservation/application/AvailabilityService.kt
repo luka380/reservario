@@ -122,14 +122,25 @@ class AvailabilityService(
         preferredAt: Instant?,
         windowMinutes: Int,
     ): List<Instant> {
-        val times =
-            document.windows.flatMap { window ->
+        val byWindow =
+            document.windows.map { window ->
                 val step = Duration.ofMinutes(window.slotIntervalMinutes.toLong())
                 generateSequence(window.opensAt) { it.plus(step) }
                     .takeWhile { !it.isAfter(window.lastSeatingAt) }
                     .toList()
             }
-        if (preferredAt == null) return times.take(MAX_CANDIDATES)
+
+        // No preference: offer times from across the whole day rather than the first N of it.
+        //
+        // Taking a prefix looked like a harmless bound and was not. A restaurant serving
+        // lunch on a half-hour grid and dinner on a quarter-hour one has more than twelve
+        // slots before 19:00, so the first twelve were all lunch and the early evening — and
+        // the rest of the night was never evaluated. A guest could not book after seven
+        // unless they happened to name a time. The bound stays; it is now applied per
+        // service and spread across it, so every window is represented end to end.
+        if (preferredAt == null) return byWindow.flatMap { spread(it, MAX_TIMES_PER_WINDOW) }
+
+        val times = byWindow.flatten()
 
         val reach = Duration.ofMinutes(windowMinutes.coerceAtLeast(0).toLong())
         return times
@@ -154,9 +165,35 @@ class AvailabilityService(
     private fun com.reservario.reservation.infrastructure.CombinationView.toBookable() =
         BookableCombination(id, label, unitIds, seatsMin, seatsMax, autoAssignable)
 
+    /**
+     * At most [limit] items, taken evenly from end to end.
+     *
+     * Always keeps the first and last, because the opening sitting and the last seating are
+     * the two a guest is most likely to want and the two a prefix or a suffix would drop.
+     */
+    private fun spread(
+        times: List<Instant>,
+        limit: Int,
+    ): List<Instant> {
+        if (times.size <= limit) return times
+        val step = (times.size - 1).toDouble() / (limit - 1)
+        return (0 until limit).map { times[Math.round(it * step).toInt()] }.distinct()
+    }
+
     private companion object {
         const val OFFERS_PER_TIME = 3
-        const val MAX_OFFERS = 40
+        /**
+         * Generous on purpose: a real service is never thinned.
+         *
+         * A five-hour dinner on a quarter-hour grid is twenty-one slots, and a guest who
+         * sees 18:30 and 19:00 but no 18:45 assumes it is taken. The cap is here to bound a
+         * pathological schedule — a one-minute grid across twelve hours — not to shape what
+         * an ordinary evening offers.
+         */
+        const val MAX_TIMES_PER_WINDOW = 32
+
+        /** A safety net, not a product decision: the per-window cap is what shapes the list. */
+        const val MAX_OFFERS = 200
         const val MAX_CANDIDATES = 12
     }
 }

@@ -81,7 +81,10 @@
       "CACHE": "iz keša",
       "PROJECTION": "iz projekcije",
       "DATABASE": "iz baze"
-    }
+    },
+    "signInToConfirm": "Prijavite se da biste potvrdili rezervaciju",
+    "signInWhy": "Rezervacija se vezuje za vaš nalog, pa je kasnije možete videti i otkazati.",
+    "holdKept": "Vaš termin čeka dok se prijavljujete."
   },
   "reservation": {
     "status": {
