@@ -41,9 +41,26 @@ sealed class DomainError(
         id: String,
     ) : DomainError("NOT_FOUND", "$entity not found", mapOf("entity" to entity, "id" to id))
 
+    /**
+     * The caller is signed in but lacks the permission.
+     *
+     * [permission] is a catalogue key, never prose — it travels in gRPC trailers, which are
+     * ASCII, and it is what the client branches on.
+     */
     class PermissionDenied(
         permission: String,
     ) : DomainError("PERMISSION_DENIED", "Missing permission $permission", mapOf("permission" to permission))
+
+    /**
+     * We do not know who is calling, or no longer believe them.
+     *
+     * Distinct from [PermissionDenied] because the remedy is different: sign in again, rather
+     * than ask someone for access. The reason is a sentence for a person to read, so it stays
+     * in the message and out of the trailers.
+     */
+    class Unauthenticated(
+        reason: String,
+    ) : DomainError("UNAUTHENTICATED", reason)
 
     /** Staff may adjust today's schedule and no other day. */
     class NotToday(
@@ -85,6 +102,7 @@ sealed class DomainError(
                 "BEYOND_BOOKING_HORIZON",
                 "NOT_FOUND",
                 "PERMISSION_DENIED",
+                "UNAUTHENTICATED",
                 "NOT_TODAY",
                 "IDEMPOTENCY_KEY_REUSE",
                 "STALE_VERSION",

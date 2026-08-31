@@ -169,7 +169,7 @@ class IdentityEndToEndIT {
 
         val failure = assertFailsWith<StatusException> { login(email, "pogresna2026") }
 
-        assertEquals(Status.Code.PERMISSION_DENIED, failure.status.code)
+        assertEquals(Status.Code.UNAUTHENTICATED, failure.status.code)
     }
 
     @Test
@@ -232,19 +232,19 @@ class IdentityEndToEndIT {
 
         // The stolen copy is presented after the legitimate client already rotated.
         val replay = assertFailsWith<StatusException> { refresh(first.refreshToken) }
-        assertEquals(Status.Code.PERMISSION_DENIED, replay.status.code)
+        assertEquals(Status.Code.UNAUTHENTICATED, replay.status.code)
 
         // And the legitimate client's own token is now dead too — there is no way to tell
         // which of the two holders is the thief.
         val afterRevocation = assertFailsWith<StatusException> { refresh(second.refreshToken) }
-        assertEquals(Status.Code.PERMISSION_DENIED, afterRevocation.status.code)
+        assertEquals(Status.Code.UNAUTHENTICATED, afterRevocation.status.code)
     }
 
     @Test
     fun `an unknown refresh token is refused`() {
         val failure = assertFailsWith<StatusException> { refresh("not-a-real-token") }
 
-        assertEquals(Status.Code.PERMISSION_DENIED, failure.status.code)
+        assertEquals(Status.Code.UNAUTHENTICATED, failure.status.code)
     }
 
     // ---- keys and catalogue ------------------------------------------------
@@ -292,7 +292,7 @@ class IdentityEndToEndIT {
     fun `getMe requires a token`() {
         val failure = assertFailsWith<StatusException> { runBlocking { client().getMe(Empty.getDefaultInstance()) } }
 
-        assertEquals(Status.Code.PERMISSION_DENIED, failure.status.code)
+        assertEquals(Status.Code.UNAUTHENTICATED, failure.status.code)
     }
 
     @Test

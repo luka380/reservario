@@ -21,6 +21,7 @@ object GrpcErrorMapping {
             is DomainError.BeyondBookingHorizon -> Status.OUT_OF_RANGE
             is DomainError.NotFound -> Status.NOT_FOUND
             is DomainError.PermissionDenied, is DomainError.NotToday -> Status.PERMISSION_DENIED
+            is DomainError.Unauthenticated -> Status.UNAUTHENTICATED
             is DomainError.IdempotencyKeyReuse, is DomainError.StaleVersion -> Status.ABORTED
             is DomainError.RateLimited -> Status.RESOURCE_EXHAUSTED
             is DomainError.Conflict -> Status.ALREADY_EXISTS

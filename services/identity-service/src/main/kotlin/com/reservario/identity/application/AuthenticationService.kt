@@ -113,7 +113,7 @@ class AuthenticationService(
         }
         if (user.status == UserStatus.DISABLED) {
             ledger.recordAttempt(normalised, succeeded = false, ip = client.ip, userAgent = client.userAgent)
-            throw DomainError.PermissionDenied("nalog je onemogućen")
+            throw DomainError.Unauthenticated("Nalog je onemogućen")
         }
         if (LockoutPolicy.isLocked(user.lockedUntil, now)) {
             ledger.recordAttempt(normalised, succeeded = false, ip = client.ip, userAgent = client.userAgent)
@@ -151,12 +151,12 @@ class AuthenticationService(
         val now = Instant.now(clock)
         val record = refreshTokens.findByRawToken(rawToken) ?: throw invalidCredentials()
 
-        if (record.revokedAt != null) throw DomainError.PermissionDenied("sesija je opozvana")
-        if (!now.isBefore(record.expiresAt)) throw DomainError.PermissionDenied("sesija je istekla")
+        if (record.revokedAt != null) throw DomainError.Unauthenticated("Sesija je opozvana")
+        if (!now.isBefore(record.expiresAt)) throw DomainError.Unauthenticated("Sesija je istekla")
         if (record.usedAt != null) {
             val revoked = ledger.revokeFamily(record.familyId, "refresh token reuse detected", now)
             log.warn("refresh token reuse detected for user {}, revoked {} tokens", record.userId, revoked)
-            throw DomainError.PermissionDenied("sesija je opozvana")
+            throw DomainError.Unauthenticated("Sesija je opozvana")
         }
 
         val user = users.findById(record.userId) ?: throw invalidCredentials()
@@ -236,7 +236,7 @@ class AuthenticationService(
         if (!EMAIL.matches(email)) throw DomainError.Invalid("email", "Neispravna email adresa")
     }
 
-    private fun invalidCredentials() = DomainError.PermissionDenied("pogrešan email ili lozinka")
+    private fun invalidCredentials() = DomainError.Unauthenticated("Pogrešan email ili lozinka")
 
     private fun protoUuid(value: UUID) =
         com.reservario.contracts.common.v1.Uuid

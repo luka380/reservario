@@ -76,7 +76,7 @@ class TimelineGrpcService(
             )
         }
 
-    private fun caller() = verifier.verify(CallContext.token() ?: throw DomainError.PermissionDenied("nedostaje pristupni token"))
+    private fun caller() = verifier.verify(CallContext.token() ?: throw DomainError.Unauthenticated("Nedostaje pristupni token"))
 
     private fun page(entries: List<TimelineEntry>): TimelinePage =
         TimelinePage

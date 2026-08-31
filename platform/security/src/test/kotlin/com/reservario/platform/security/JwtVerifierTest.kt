@@ -77,19 +77,19 @@ class JwtVerifierTest {
 
     @Test
     fun `rejects a token signed by a different key`() {
-        assertFailsWith<DomainError.PermissionDenied> {
+        assertFailsWith<DomainError.Unauthenticated> {
             verifier.verify(signedToken(privateKey = otherKeys.private as RSAPrivateKey))
         }
     }
 
     @Test
     fun `rejects a token whose kid is unknown`() {
-        assertFailsWith<DomainError.PermissionDenied> { verifier.verify(signedToken(kid = "rotated-out")) }
+        assertFailsWith<DomainError.Unauthenticated> { verifier.verify(signedToken(kid = "rotated-out")) }
     }
 
     @Test
     fun `rejects an expired token`() {
-        assertFailsWith<DomainError.PermissionDenied> {
+        assertFailsWith<DomainError.Unauthenticated> {
             verifier.verify(signedToken(expiresAt = now.minus(Duration.ofMinutes(1))))
         }
     }
@@ -102,7 +102,7 @@ class JwtVerifierTest {
 
     @Test
     fun `rejects a token that is not valid yet`() {
-        assertFailsWith<DomainError.PermissionDenied> {
+        assertFailsWith<DomainError.Unauthenticated> {
             verifier.verify(signedToken(notBefore = now.plus(Duration.ofMinutes(5))))
         }
     }
@@ -118,7 +118,7 @@ class JwtVerifierTest {
                     .build(),
             ).serialize()
 
-        assertFailsWith<DomainError.PermissionDenied> { verifier.verify(plain) }
+        assertFailsWith<DomainError.Unauthenticated> { verifier.verify(plain) }
     }
 
     @Test
@@ -135,7 +135,7 @@ class JwtVerifierTest {
                 .apply { sign(MACSigner(ByteArray(32) { 7 })) }
                 .serialize()
 
-        assertFailsWith<DomainError.PermissionDenied> { verifier.verify(forged) }
+        assertFailsWith<DomainError.Unauthenticated> { verifier.verify(forged) }
     }
 
     @Test
@@ -152,11 +152,11 @@ class JwtVerifierTest {
                 .apply { sign(RSASSASigner(keys.private as RSAPrivateKey)) }
                 .serialize()
 
-        assertFailsWith<DomainError.PermissionDenied> { verifier.verify(forever) }
+        assertFailsWith<DomainError.Unauthenticated> { verifier.verify(forever) }
     }
 
     @Test
     fun `rejects a malformed token`() {
-        assertFailsWith<DomainError.PermissionDenied> { verifier.verify("not.a.token") }
+        assertFailsWith<DomainError.Unauthenticated> { verifier.verify("not.a.token") }
     }
 }

@@ -284,11 +284,22 @@ One model, three representations.
 | `OUTSIDE_SERVICE_HOURS` | `FAILED_PRECONDITION` | 409 | `/errors/outside-service-hours` |
 | `PARTY_TOO_LARGE` | `INVALID_ARGUMENT` | 422 | `/errors/party-too-large` |
 | `BEYOND_BOOKING_HORIZON` | `OUT_OF_RANGE` | 422 | `/errors/beyond-horizon` |
-| `PERMISSION_DENIED` | `PERMISSION_DENIED` | 403 | `/errors/forbidden` |
+| `UNAUTHENTICATED` | `UNAUTHENTICATED` | 401 | `/errors/unauthenticated` (sign in again) |
+| `PERMISSION_DENIED` | `PERMISSION_DENIED` | 403 | `/errors/permission-denied` |
 | `NOT_TODAY` | `PERMISSION_DENIED` | 403 | `/errors/not-today` (staff editing another day) |
 | `IDEMPOTENCY_KEY_REUSE` | `ABORTED` | 422 | `/errors/idempotency-key-reuse` |
 | `STALE_VERSION` | `ABORTED` | 409 | `/errors/stale-version` |
 | `RATE_LIMITED` | `RESOURCE_EXHAUSTED` | 429 | `/errors/rate-limited` |
+
+`UNAUTHENTICATED` and `PERMISSION_DENIED` are kept apart deliberately: the first means the
+token is missing, expired or no longer believed, and the client's next move is to refresh and
+retry; the second means the caller is known and still not allowed, and retrying achieves
+nothing. Collapsing them would make the web client either refresh in a loop or give up on a
+token it could have renewed.
+
+Error metadata travels in gRPC trailers, which are ASCII. It therefore carries only machine
+values — a permission key, a count, a date — never prose. Explanations belong in the message,
+which is UTF-8 the whole way.
 
 Every response carries the `correlationId`, so a screenshot of an error is enough to find the request in the logs.
 

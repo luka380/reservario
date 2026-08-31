@@ -12,7 +12,7 @@ class CallerResolver(
     private val verifier: JwtVerifier,
 ) {
     fun require(): AccessToken {
-        val raw = CallContext.token() ?: throw DomainError.PermissionDenied("nedostaje pristupni token")
+        val raw = CallContext.token() ?: throw DomainError.Unauthenticated("Nedostaje pristupni token")
         return verifier.verify(raw)
     }
 }

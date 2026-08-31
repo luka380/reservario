@@ -41,7 +41,7 @@ class JwtVerifier(
             SignedJWT.parse(raw)
         } catch (_: ParseException) {
             // A plain (alg: none) token does not parse as a SignedJWT, and lands here.
-            throw DomainError.PermissionDenied("malformed token")
+            throw DomainError.Unauthenticated("malformed token")
         }
 
     /**
@@ -51,33 +51,33 @@ class JwtVerifier(
      */
     private fun verifySignature(jwt: SignedJWT) {
         if (jwt.header.algorithm != JWSAlgorithm.RS256) {
-            throw DomainError.PermissionDenied("unsupported token algorithm ${jwt.header.algorithm}")
+            throw DomainError.Unauthenticated("unsupported token algorithm ${jwt.header.algorithm}")
         }
-        val kid = jwt.header.keyID ?: throw DomainError.PermissionDenied("token has no key id")
-        val key = jwks.publicKey(kid) ?: throw DomainError.PermissionDenied("unknown signing key $kid")
+        val kid = jwt.header.keyID ?: throw DomainError.Unauthenticated("token has no key id")
+        val key = jwks.publicKey(kid) ?: throw DomainError.Unauthenticated("unknown signing key $kid")
         if (!jwt.verify(RSASSAVerifier(key))) {
-            throw DomainError.PermissionDenied("bad token signature")
+            throw DomainError.Unauthenticated("bad token signature")
         }
     }
 
     private fun checkTemporalValidity(claims: JWTClaimsSet) {
         val now = Instant.now(clock)
-        val expiry = claims.expirationTime?.toInstant() ?: throw DomainError.PermissionDenied("token has no expiry")
+        val expiry = claims.expirationTime?.toInstant() ?: throw DomainError.Unauthenticated("token has no expiry")
         if (now.isAfter(expiry.plus(leeway))) {
-            throw DomainError.PermissionDenied("token expired")
+            throw DomainError.Unauthenticated("token expired")
         }
         val notBefore = claims.notBeforeTime?.toInstant() ?: return
         if (now.isBefore(notBefore.minus(leeway))) {
-            throw DomainError.PermissionDenied("token not valid yet")
+            throw DomainError.Unauthenticated("token not valid yet")
         }
     }
 
     private fun readToken(claims: JWTClaimsSet): AccessToken =
         AccessToken(
-            subject = claims.subject?.let(UUID::fromString) ?: throw DomainError.PermissionDenied("token has no subject"),
+            subject = claims.subject?.let(UUID::fromString) ?: throw DomainError.Unauthenticated("token has no subject"),
             sessionId =
                 claims.getStringClaim("sid")?.let(UUID::fromString)
-                    ?: throw DomainError.PermissionDenied("token has no session id"),
+                    ?: throw DomainError.Unauthenticated("token has no session id"),
             displayName = claims.getStringClaim("name").orEmpty(),
             permVersion = (claims.getClaim("perm_ver") as? Number)?.toInt() ?: 0,
             scopes = readScopes(claims.getClaim("scopes")),

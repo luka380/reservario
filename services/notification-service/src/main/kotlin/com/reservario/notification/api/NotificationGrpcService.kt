@@ -69,7 +69,7 @@ class NotificationGrpcService(
 
     private fun caller(): UUID =
         verifier
-            .verify(CallContext.token() ?: throw DomainError.PermissionDenied("nedostaje pristupni token"))
+            .verify(CallContext.token() ?: throw DomainError.Unauthenticated("Nedostaje pristupni token"))
             .subject
 
     private fun toProto(notification: StoredNotification): ProtoNotification =
