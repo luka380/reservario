@@ -12,15 +12,20 @@ import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import reactor.core.publisher.Mono
+import java.time.Clock
 import java.time.Duration
 
 /**
  * A one-minute window per caller and route class.
  *
- * A fixed window, not a rolling one: the counter is a Redis key with a minute's TTL, so a
- * caller can in principle spend two windows' worth across a boundary. That is the standard
- * trade and it is fine here — the limit exists to stop password guessing and runaway
- * clients, not to meter a paid API to the request.
+ * A fixed window, not a rolling one: a caller can in principle spend two windows' worth
+ * across a boundary. That is the standard trade and it is fine here — the limit exists to
+ * stop password guessing and runaway clients, not to meter a paid API to the request.
+ *
+ * The window number is part of the key rather than something a TTL has to enforce. Counting
+ * into one key and expiring it afterwards means a failed `EXPIRE` leaves a counter that never
+ * resets, and the caller is locked out for good by the mechanism meant to slow them down.
+ * A new key each minute cannot fail that way.
  *
  * Login is held far tighter than everything else, because that is the endpoint worth
  * guessing at. If Redis is unavailable the limiter **fails open**: a rate limiter that
@@ -30,6 +35,7 @@ import java.time.Duration
 @Component
 class RateLimitFilter(
     private val redis: ReactiveStringRedisTemplate,
+    private val clock: Clock,
 ) : WebFilter,
     Ordered {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -46,16 +52,15 @@ class RateLimitFilter(
         val limit = limitFor(exchange.request)
         if (limit == null) return chain.filter(exchange)
 
-        val key = "rl:${limit.first}:${identityOf(exchange.request)}"
+        val window = clock.instant().epochSecond / WINDOW.seconds
+        val key = "rl:${limit.first}:${identityOf(exchange.request)}:$window"
         return redis
             .opsForValue()
             .increment(key)
             .flatMap { count ->
-                if (count == 1L) {
-                    redis.expire(key, WINDOW).thenReturn(count)
-                } else {
-                    Mono.just(count)
-                }
+                // Two windows of grace so a clock skew between instances cannot drop a
+                // counter that is still being written to.
+                if (count == 1L) redis.expire(key, WINDOW.multipliedBy(2)).thenReturn(count) else Mono.just(count)
             }.flatMap { count ->
                 if (count > limit.second) {
                     tooMany(exchange)
