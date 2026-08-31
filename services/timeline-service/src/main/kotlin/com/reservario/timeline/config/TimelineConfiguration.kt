@@ -6,23 +6,10 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.google.protobuf.TypeRegistry
 import com.google.protobuf.util.JsonFormat
-import com.reservario.contracts.identity.v1.RoleAssigned
-import com.reservario.contracts.identity.v1.RoleRevoked
-import com.reservario.contracts.identity.v1.UserRegistered
-import com.reservario.contracts.reservation.v1.GuestUpserted
-import com.reservario.contracts.reservation.v1.ReservationChanged
-import com.reservario.contracts.reservation.v1.TableBlocked
-import com.reservario.contracts.reservation.v1.TablesReassigned
-import com.reservario.contracts.restaurant.v1.AreaChanged
-import com.reservario.contracts.restaurant.v1.AssignmentChanged
-import com.reservario.contracts.restaurant.v1.BusinessDayMaterialized
-import com.reservario.contracts.restaurant.v1.BusinessDayOverridden
-import com.reservario.contracts.restaurant.v1.CombinationChanged
-import com.reservario.contracts.restaurant.v1.RestaurantChanged
-import com.reservario.contracts.restaurant.v1.ShiftPublished
-import com.reservario.contracts.restaurant.v1.TableChanged
-import com.reservario.contracts.restaurant.v1.TableRetired
-import com.reservario.contracts.restaurant.v1.TurnTimesChanged
+import com.reservario.contracts.identity.v1.IdentityEvents
+import com.reservario.contracts.ordering.v1.OrderingEvents
+import com.reservario.contracts.reservation.v1.ReservationEvents
+import com.reservario.contracts.restaurant.v1.RestaurantEvents
 import com.reservario.platform.grpc.GrpcServerRunner
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.security.JwkSource
@@ -66,8 +53,15 @@ class TimelineConfiguration {
     /**
      * Teaches JsonFormat every payload type the timeline may be handed.
      *
-     * A type missing from here is not fatal: the entry is still written, with the type url in
-     * place of the payload, because a gap in the rendering is better than a gap in the record.
+     * A type missing from here *is* effectively fatal, whatever the earlier comment here
+     * claimed. The entry is still written, but with the type url in place of the payload —
+     * and in an append-only store that is not a gap in the rendering, it is the data gone.
+     * Every ordering event was stored that way for a while: recorded, and empty.
+     *
+     * Registered by file rather than by message, so a new event type in an existing
+     * `*_events.proto` is covered the moment it is added. `TimelineRegistryTest` asserts the
+     * coverage against the contracts, because a list maintained by hand is a list that
+     * drifts.
      */
     @Bean
     fun protobufPrinter(): JsonFormat.Printer =
@@ -76,23 +70,10 @@ class TimelineConfiguration {
             .usingTypeRegistry(
                 TypeRegistry
                     .newBuilder()
-                    .add(UserRegistered.getDescriptor())
-                    .add(RoleAssigned.getDescriptor())
-                    .add(RoleRevoked.getDescriptor())
-                    .add(RestaurantChanged.getDescriptor())
-                    .add(AreaChanged.getDescriptor())
-                    .add(TableChanged.getDescriptor())
-                    .add(TableRetired.getDescriptor())
-                    .add(CombinationChanged.getDescriptor())
-                    .add(TurnTimesChanged.getDescriptor())
-                    .add(BusinessDayMaterialized.getDescriptor())
-                    .add(BusinessDayOverridden.getDescriptor())
-                    .add(ShiftPublished.getDescriptor())
-                    .add(AssignmentChanged.getDescriptor())
-                    .add(ReservationChanged.getDescriptor())
-                    .add(TablesReassigned.getDescriptor())
-                    .add(TableBlocked.getDescriptor())
-                    .add(GuestUpserted.getDescriptor())
+                    .add(IdentityEvents.getDescriptor().messageTypes)
+                    .add(RestaurantEvents.getDescriptor().messageTypes)
+                    .add(ReservationEvents.getDescriptor().messageTypes)
+                    .add(OrderingEvents.getDescriptor().messageTypes)
                     .build(),
             ).omittingInsignificantWhitespace()
 
