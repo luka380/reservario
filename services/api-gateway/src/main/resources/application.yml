@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: "classpath:reservario-defaults.yml"
+  threads:
+    virtual:
+      # The gateway's concurrency comes from the event loop, not from threads. Nothing on
+      # the request path blocks, so there is nothing for a virtual thread to unblock.
+      enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+  codec:
+    # Nothing the browser sends is large; a cap keeps a runaway body from filling the heap.
+    max-in-memory-size: 1MB
+
+server:
+  port: ${HTTP_PORT:8080}
+
+reservario:
+  web:
+    origins: ${WEB_ORIGINS:http://localhost:5173,http://localhost:4173}
+  identity:
+    refresh-seconds: ${IDENTITY_REFRESH_SECONDS:60}
+  services:
+    identity:
+      host: ${IDENTITY_GRPC_HOST:localhost}
+      port: ${IDENTITY_GRPC_PORT:9101}
+    restaurant:
+      host: ${RESTAURANT_GRPC_HOST:localhost}
+      port: ${RESTAURANT_GRPC_PORT:9102}
+    reservation:
+      host: ${RESERVATION_GRPC_HOST:localhost}
+      port: ${RESERVATION_GRPC_PORT:9103}
+    ordering:
+      host: ${ORDERING_GRPC_HOST:localhost}
+      port: ${ORDERING_GRPC_PORT:9104}
+    timeline:
+      host: ${TIMELINE_GRPC_HOST:localhost}
+      port: ${TIMELINE_GRPC_PORT:9105}
+    notification:
+      host: ${NOTIFICATION_GRPC_HOST:localhost}
+      port: ${NOTIFICATION_GRPC_PORT:9106}
