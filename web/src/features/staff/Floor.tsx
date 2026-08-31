@@ -7,7 +7,8 @@ import { useActionKey } from '@/api/idempotency'
 import { useCan } from '@/auth/permissions'
 import { useEventStream } from '@/lib/useEventStream'
 import { formatTime, instantOf, isoToday, people } from '@/lib/format'
-import { Button, ErrorNotice, Panel, Spinner } from '@/components/ui'
+import { useNow } from '@/lib/useNow'
+import { Button, ErrorNotice, Spinner } from '@/components/ui'
 import type { Table } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
 import type { UnitOccupancy } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 import type { Reservation } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
@@ -31,6 +32,8 @@ export default function Floor() {
   const canOrder = useCan('order:create', restaurantId)
 
   const streamState = useEventStream(restaurantId)
+  // Table state depends on the clock as much as on the data, so the clock has to be an input.
+  const now = useNow()
 
   const plan = useQuery({
     queryKey: ['floor-plan', restaurantId],
@@ -68,7 +71,6 @@ export default function Floor() {
    * will try to give away.
    */
   const stateByUnit = useMemo(() => {
-    const now = Date.now()
     const seatedUnits = new Set(
       (reservations.data?.reservations ?? [])
         .filter((reservation) => reservation.status === 'SEATED')
@@ -91,7 +93,7 @@ export default function Floor() {
       )
     }
     return states
-  }, [grid.data, reservations.data, sessions.data])
+  }, [grid.data, reservations.data, sessions.data, now])
 
   const sessionByUnit = useMemo(() => {
     const map = new Map<string, string>()
@@ -163,7 +165,13 @@ export default function Floor() {
 
   return (
     <div style={{ display: 'grid', gridTemplateRows: 'auto auto 1fr', height: 'calc(100vh - 60px)' }}>
-      <ArrivalsRail reservations={upcoming} timezone={timezone} onSeat={(id) => seat.mutate(id)} canSeat={canSeat} />
+      <ArrivalsRail
+        reservations={upcoming}
+        timezone={timezone}
+        now={now}
+        onSeat={(id) => seat.mutate(id)}
+        canSeat={canSeat}
+      />
 
       <div
         style={{
@@ -203,7 +211,7 @@ export default function Floor() {
       )}
 
       <FloorCanvas
-        tables={plan.data!.tables}
+        tables={plan.data.tables}
         stateByUnit={stateByUnit}
         sessionByUnit={sessionByUnit}
         selected={selected}
@@ -410,16 +418,18 @@ function Legend({ canBlock }: { canBlock: boolean }) {
 function ArrivalsRail({
   reservations,
   timezone,
+  now,
   onSeat,
   canSeat,
 }: {
   reservations: Reservation[]
   timezone: string
+  now: number
   onSeat: (id: string) => void
   canSeat: boolean
 }) {
   const { t } = useTranslation()
-  const horizon = Date.now() + 3 * 60 * 60 * 1000
+  const horizon = now + 3 * 60 * 60 * 1000
   const soon = reservations.filter((r) => (instantOf(r.seatingAt)?.getTime() ?? 0) < horizon)
 
   return (

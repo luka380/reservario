@@ -38,7 +38,7 @@ export default function TodaySchedule() {
   if (restaurant.isPending || today.isPending) return <Spinner />
   if (restaurant.error) return <ErrorNotice error={restaurant.error} />
   if (today.error) return <ErrorNotice error={today.error} />
-  const day = today.data!
+  const day = today.data
 
   return (
     <div style={{ maxWidth: 620, margin: '0 auto', padding: 'var(--sp-5)' }}>

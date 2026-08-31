@@ -36,7 +36,7 @@ export default function BookingStatus() {
 
   if (reservation.isPending) return <Spinner />
   if (reservation.error) return <ErrorNotice error={reservation.error} />
-  const found = reservation.data!
+  const found = reservation.data
   const timezone = restaurant.data?.timezone ?? 'Europe/Belgrade'
   const cancellable = found.status === 'CONFIRMED'
 

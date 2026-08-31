@@ -61,7 +61,7 @@ export function BillPanel({
       }
     >
       {split.error != null && <ErrorNotice error={split.error} />}
-      {bills.data!.bills.map((bill) => (
+      {bills.data.bills.map((bill) => (
         <BillRow
           key={bill.id?.value}
           bill={bill}

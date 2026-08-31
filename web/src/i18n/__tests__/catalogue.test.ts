@@ -25,8 +25,8 @@ function placeholdersOf(tree: Tree, prefix = ''): Record<string, string[]> {
 
 describe('the string catalogue', () => {
   it('has the same keys in both languages', () => {
-    const serbian = keysOf(sr as Tree).sort()
-    const english = keysOf(en as Tree).sort()
+    const serbian = keysOf(sr).sort()
+    const english = keysOf(en).sort()
 
     expect(serbian.filter((k) => !english.includes(k))).toEqual([])
     expect(english.filter((k) => !serbian.includes(k))).toEqual([])
@@ -45,8 +45,8 @@ describe('the string catalogue', () => {
 
   it('uses the same placeholders in both languages', () => {
     // A translation that drops {{max}} silently loses the number the sentence is about.
-    const serbian = placeholdersOf(sr as Tree)
-    const english = placeholdersOf(en as Tree)
+    const serbian = placeholdersOf(sr)
+    const english = placeholdersOf(en)
 
     const mismatched = Object.keys(serbian).filter(
       (key) => JSON.stringify(serbian[key]) !== JSON.stringify(english[key]),

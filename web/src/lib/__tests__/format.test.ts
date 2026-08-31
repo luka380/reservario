@@ -8,7 +8,7 @@ describe('Serbian formatting', () => {
     const total = create(MoneySchema, { amountMinor: 486000n, currency: 'RSD' })
 
     // Serbian groups with a dot and decimalises with a comma — the opposite of English.
-    expect(formatMoney(total).replace(/ /g, ' ')).toBe('4.860,00 RSD')
+    expect(formatMoney(total).replace(/\u00A0/g, ' ')).toBe('4.860,00 RSD')
   })
 
   it('shows the restaurant’s hour, not the reader’s', () => {

@@ -46,7 +46,7 @@ export default function Overview() {
     .reduce((sum, r) => sum + r.partySize, 0)
   const open = sessions.data?.sessions ?? []
   const onTables = open.reduce((sum, session) => sum + Number(session.runningTotal?.amountMinor ?? 0n), 0)
-  const currency = open[0]?.runningTotal?.currency ?? (restaurant.data!.currency || 'RSD')
+  const currency = open[0]?.runningTotal?.currency ?? (restaurant.data.currency || 'RSD')
 
   const links: [string, string, boolean][] = [
     [`/uprava/${slug}/raspored`, t('schedule.title'), canSchedule],
@@ -59,7 +59,7 @@ export default function Overview() {
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto', padding: 'var(--sp-4)', display: 'grid', gap: 'var(--sp-4)' }}>
-      <h1 style={{ fontSize: 'var(--fs-xl)', margin: 0 }}>{restaurant.data!.name}</h1>
+      <h1 style={{ fontSize: 'var(--fs-xl)', margin: 0 }}>{restaurant.data.name}</h1>
 
       <div style={{ display: 'grid', gap: 'var(--sp-3)', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
         <Stat label={t('reservation.guests')} value={String(covers)} />

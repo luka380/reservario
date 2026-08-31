@@ -26,7 +26,7 @@ export default function RestaurantPage() {
 
   if (restaurant.isPending) return <Spinner />
   if (restaurant.error) return <ErrorNotice error={restaurant.error} />
-  const place = restaurant.data!
+  const place = restaurant.data
 
   return (
     <div style={{ maxWidth: 880, margin: '0 auto', padding: 'var(--sp-5)', display: 'grid', gap: 'var(--sp-4)' }}>

@@ -66,7 +66,7 @@ export function toApiError(failure: unknown): ApiError {
   const correlationId = (failure.response?.headers?.['x-correlation-id'] as string) ?? null
   const body = failure.response?.data as Partial<Problem> | undefined
   if (body && typeof body === 'object' && typeof body.title === 'string') {
-    return new ApiError({ ...FALLBACK, ...body } as Problem, correlationId)
+    return new ApiError({ ...FALLBACK, ...body }, correlationId)
   }
   return new ApiError(
     { ...FALLBACK, status: failure.response?.status ?? 0, detail: FALLBACK.detail },

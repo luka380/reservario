@@ -43,14 +43,14 @@ export default function MenuAdmin() {
   return (
     <div style={{ maxWidth: 820, margin: '0 auto', padding: 'var(--sp-4)', display: 'grid', gap: 'var(--sp-3)' }}>
       <h1 style={{ fontSize: 'var(--fs-xl)', margin: 0 }}>{t('menuAdmin.title')}</h1>
-      {menu.data!.priceListName && (
+      {menu.data.priceListName && (
         <p style={{ color: 'var(--c-text-dim)', margin: 0 }}>
-          {t('menuAdmin.priceLists')}: {menu.data!.priceListName}
+          {t('menuAdmin.priceLists')}: {menu.data.priceListName}
         </p>
       )}
       {toggle.error != null && <ErrorNotice error={toggle.error} />}
 
-      {menu.data!.sections.map((section) => (
+      {menu.data.sections.map((section) => (
         <Panel key={section.id?.value} title={section.name}>
           {section.items.map((item) => (
             <div

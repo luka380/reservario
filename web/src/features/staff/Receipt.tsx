@@ -102,7 +102,7 @@ export function ReceiptView({ receipt, onClose }: { receipt: ReceiptMessage; onC
               <div key={index} style={{ margin: '2px 0' }}>
                 <Row
                   label={`${trimQuantity(line.quantity)}× ${line.name ?? ''}`}
-                  value={amount(line.lineTotal, document!.currency)}
+                  value={amount(line.lineTotal, document.currency)}
                 />
                 {(line.modifiers ?? []).length > 0 && (
                   <div style={{ paddingLeft: 12, color: '#555' }}>+ {(line.modifiers ?? []).join(', ')}</div>
@@ -125,7 +125,7 @@ export function ReceiptView({ receipt, onClose }: { receipt: ReceiptMessage; onC
               <Row
                 key={index}
                 label={`${t('pos.paidWith')} — ${t(`pos.method.${payment.method}`, { defaultValue: payment.method ?? '' })}`}
-                value={amount(payment.amount, document!.currency)}
+                value={amount(payment.amount, document.currency)}
               />
             ))}
             <Rule />

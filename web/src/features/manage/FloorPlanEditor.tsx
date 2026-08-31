@@ -70,7 +70,7 @@ export default function FloorPlanEditor() {
   if (restaurant.error) return <ErrorNotice error={restaurant.error} />
   if (plan.error) return <ErrorNotice error={plan.error} />
 
-  const tables = plan.data!.tables.filter((table) => table.status === 'ACTIVE')
+  const tables = plan.data.tables.filter((table) => table.status === 'ACTIVE')
   const bounds = tables.reduce(
     (box, table) => ({ w: Math.max(box.w, table.posX + table.width + 60), h: Math.max(box.h, table.posY + table.height + 60) }),
     { w: 900, h: 600 },
@@ -158,7 +158,7 @@ export default function FloorPlanEditor() {
             <Field label={t('reservation.table')}>
               <input
                 value={selected.label}
-                onChange={(e) => setSelected({ ...selected, label: e.target.value } as Table)}
+                onChange={(e) => setSelected({ ...selected, label: e.target.value })}
                 style={inputStyle}
               />
             </Field>
@@ -167,7 +167,7 @@ export default function FloorPlanEditor() {
                 <input
                   type="number"
                   value={selected.seatsMin}
-                  onChange={(e) => setSelected({ ...selected, seatsMin: +e.target.value } as Table)}
+                  onChange={(e) => setSelected({ ...selected, seatsMin: +e.target.value })}
                   style={inputStyle}
                 />
               </Field>
@@ -175,7 +175,7 @@ export default function FloorPlanEditor() {
                 <input
                   type="number"
                   value={selected.seatsMax}
-                  onChange={(e) => setSelected({ ...selected, seatsMax: +e.target.value } as Table)}
+                  onChange={(e) => setSelected({ ...selected, seatsMax: +e.target.value })}
                   style={inputStyle}
                 />
               </Field>

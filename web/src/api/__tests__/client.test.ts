@@ -19,6 +19,8 @@ function adapterFor(handle: (config: AxiosRequestConfig) => unknown): {
   calls: AxiosRequestConfig[]
 } {
   const calls: AxiosRequestConfig[] = []
+  // Axios requires the adapter to return a promise; this fake has nothing to wait for.
+  // eslint-disable-next-line @typescript-eslint/require-await
   const adapter: AxiosAdapter = async (config) => {
     calls.push(config)
     const result = handle(config) as { status: number; data: unknown }

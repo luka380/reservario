@@ -25,7 +25,15 @@ export default function BookingFlow() {
   const [partySize, setPartySize] = useState(2)
   const [chosen, setChosen] = useState<AvailabilityOffer | null>(null)
   const [hold, setHold] = useState<{ token: string; expiresAt: number } | null>(null)
-  const [details, setDetails] = useState({ name: '', phone: '', email: '', occasion: '', note: '' })
+  // Prefilled from the profile at first render rather than synced by an effect. Syncing
+  // fights the person typing: anything they change is a value the effect may write back.
+  const [details, setDetails] = useState(() => ({
+    name: profile?.displayName ?? '',
+    phone: profile?.phone ?? '',
+    email: profile?.email ?? '',
+    occasion: '',
+    note: '',
+  }))
   const [error, setError] = useState<unknown>(null)
   const [confirmedCode, setConfirmedCode] = useState<string | null>(null)
 
@@ -40,16 +48,7 @@ export default function BookingFlow() {
   const restaurantId = restaurant.data?.id?.value
   const timezone = restaurant.data?.timezone ?? 'Europe/Belgrade'
 
-  useEffect(() => {
-    if (profile) {
-      setDetails((d) => ({
-        ...d,
-        name: d.name || profile.displayName,
-        email: d.email || profile.email,
-        phone: d.phone || profile.phone,
-      }))
-    }
-  }, [profile])
+
 
   const availability = useQuery({
     queryKey: ['availability', restaurantId, date, partySize],
@@ -153,7 +152,7 @@ export default function BookingFlow() {
 
   return (
     <div style={{ maxWidth: 620, margin: '0 auto', padding: 'var(--sp-5)', display: 'grid', gap: 'var(--sp-4)' }}>
-      <h1 style={{ fontSize: 'var(--fs-xl)', margin: 0 }}>{restaurant.data!.name}</h1>
+      <h1 style={{ fontSize: 'var(--fs-xl)', margin: 0 }}>{restaurant.data.name}</h1>
       <Steps current={step} />
 
       {step === 'when' && (

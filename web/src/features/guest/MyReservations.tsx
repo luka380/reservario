@@ -18,8 +18,8 @@ export default function MyReservations() {
   return (
     <div style={{ maxWidth: 720, margin: '0 auto', padding: 'var(--sp-5)', display: 'grid', gap: 'var(--sp-3)' }}>
       <h1 style={{ fontSize: 'var(--fs-xl)', margin: 0 }}>{t('nav.myReservations')}</h1>
-      {data!.reservations.length === 0 && <p style={{ color: 'var(--c-text-dim)' }}>{t('reservation.empty')}</p>}
-      {data!.reservations.map((reservation) => (
+      {data.reservations.length === 0 && <p style={{ color: 'var(--c-text-dim)' }}>{t('reservation.empty')}</p>}
+      {data.reservations.map((reservation) => (
         <Link key={reservation.id?.value} to={`/rezervacija/${reservation.code}`} style={{ textDecoration: 'none', color: 'inherit' }}>
           <Panel>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--sp-3)' }}>

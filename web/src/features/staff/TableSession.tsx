@@ -69,7 +69,7 @@ export default function TableSession() {
   if (restaurant.error) return <ErrorNotice error={restaurant.error} />
   if (session.error) return <ErrorNotice error={session.error} />
 
-  const open = session.data!
+  const open = session.data
   // A table can carry more than one order — a second round started by another server — and
   // the screen shows them as one list, which is how the table experiences it.
   const lines: OrderLine[] = open.orders.flatMap((order) => order.lines)
