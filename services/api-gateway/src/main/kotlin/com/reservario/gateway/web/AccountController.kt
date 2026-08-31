@@ -45,7 +45,7 @@ class AccountController(
         @RequestParam(required = false) restaurantId: String?,
     ): Map<String, Any> {
         val token = requireCaller()
-        val scope = restaurantId?.takeIf(String::isNotBlank)?.let { UUID.fromString(it) }
+        val scope = restaurantId?.takeIf(String::isNotBlank)?.let { UUID.fromString(Params.uuid(it, "restaurantId").value) }
         val roles = token.rolesAt(scope)
         return mapOf(
             "restaurantId" to (restaurantId ?: ""),

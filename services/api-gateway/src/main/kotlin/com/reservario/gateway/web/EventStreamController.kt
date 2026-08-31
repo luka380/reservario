@@ -49,7 +49,14 @@ class EventStreamController(
                 .interval(HEARTBEAT, HEARTBEAT)
                 .map<ServerSentEvent<Any>> { ServerSentEvent.builder<Any>().comment("ping").build() }
 
-        return Flux.merge(live, heartbeat)
+        // One comment straight away so the response commits and the browser's onopen fires.
+        // Without it nothing is written until something actually happens in the restaurant,
+        // and a client cannot tell an open stream from one that never connected.
+        val open = Flux.just(ServerSentEvent.builder<Any>().comment("connected").build())
+
+        // merge, not concat: all three are subscribed at once, so an event that lands while
+        // the greeting is being written is still delivered.
+        return Flux.merge(open, live, heartbeat)
     }
 
     private companion object {

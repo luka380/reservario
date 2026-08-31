@@ -1,6 +1,7 @@
 package com.reservario.gateway.security
 
 import com.reservario.gateway.web.GatewayException
+import com.reservario.gateway.web.Params
 import com.reservario.platform.security.PermissionEvaluator
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
@@ -36,7 +37,7 @@ class Permissions(
     suspend fun require(
         permission: String,
         restaurantId: String,
-    ) = require(permission, UUID.fromString(restaurantId))
+    ) = require(permission, UUID.fromString(Params.uuid(restaurantId, "restaurantId").value))
 
     suspend fun has(
         permission: String,

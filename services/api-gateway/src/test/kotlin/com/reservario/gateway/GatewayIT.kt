@@ -1,5 +1,8 @@
 package com.reservario.gateway
 
+import com.reservario.contracts.common.v1.ActorRef
+import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.gateway.events.LiveEvents
 import com.reservario.platform.testing.Containers
 import io.grpc.Server
 import io.grpc.ServerBuilder
@@ -10,13 +13,17 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
+import reactor.test.StepVerifier
+import java.time.Duration
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 
 /**
  * The edge, end to end.
@@ -31,6 +38,9 @@ import kotlin.test.assertTrue
 class GatewayIT {
     @Autowired
     private lateinit var client: WebTestClient
+
+    @Autowired
+    private lateinit var events: LiveEvents
 
     private val ownerToken = TestIdentity.token(Fakes.userId, scopes = listOf(Fakes.restaurantId to listOf("OWNER")))
     private val strangerToken = TestIdentity.token(UUID.randomUUID(), scopes = listOf(UUID.randomUUID() to listOf("OWNER")))
@@ -362,6 +372,56 @@ class GatewayIT {
             statuses.any { it == HttpStatus.TOO_MANY_REQUESTS },
             "eight guesses in a row should hit the limit, got $statuses",
         )
+    }
+
+    // ---- the live floor ---------------------------------------------------
+
+    @Test
+    fun `an event published behind the gateway arrives on the stream`() {
+        val received =
+            client
+                .get()
+                .uri("/api/restaurants/${Fakes.restaurantId}/events")
+                .header("Authorization", "Bearer $ownerToken")
+                .accept(MediaType.TEXT_EVENT_STREAM)
+                .exchange()
+                .expectStatus()
+                .isOk
+                .returnResult(String::class.java)
+                .responseBody
+
+        StepVerifier
+            .create(received)
+            .then {
+                // Published on another thread, exactly as the Kafka listener would.
+                Thread {
+                    Thread.sleep(300)
+                    events.publish(
+                        EventEnvelope
+                            .newBuilder()
+                            .setEventId(ProtoUuid.newBuilder().setValue(UUID.randomUUID().toString()))
+                            .setEventType("reservation.seated")
+                            .setRestaurantId(ProtoUuid.newBuilder().setValue(Fakes.restaurantId.toString()))
+                            .setStreamId(ProtoUuid.newBuilder().setValue(UUID.randomUUID().toString()))
+                            .setActor(ActorRef.newBuilder().setDisplayName("Marko Petrović"))
+                            .build(),
+                    )
+                }.start()
+            }.assertNext { payload -> assertTrue(payload.contains("reservation.seated"), "got: $payload") }
+            .thenCancel()
+            .verify(Duration.ofSeconds(10))
+    }
+
+    @Test
+    fun `a stream for a restaurant the caller does not work at is refused`() {
+        client
+            .get()
+            .uri("/api/restaurants/${UUID.randomUUID()}/events")
+            .header("Authorization", "Bearer $ownerToken")
+            .accept(MediaType.TEXT_EVENT_STREAM)
+            .exchange()
+            .expectStatus()
+            .isEqualTo(HttpStatus.FORBIDDEN)
     }
 
     @Test
