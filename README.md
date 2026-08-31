@@ -4,6 +4,16 @@ A restaurant reservation and service platform: guests book, hosts seat, servers 
 
 Built as a study in three things that are genuinely hard in this domain — **flexible scheduling**, **tables that merge and divide**, and **history that never lies**.
 
+|  |  |
+|---|---|
+| ![The guest site](docs/images/01-guest-landing.png) | ![Choosing a time](docs/images/02-booking-times.png) |
+| The guest site. | Times grouped by service — the same plan gives weekday sittings and weekend free choice. |
+| ![The floor](docs/images/03-floor.png) | ![The history](docs/images/05-timeline.png) |
+| The host's floor, live over SSE. Dark, because a bright screen at nine in the evening is a light source pointed at the guests. | Every action as a sentence, built from the snapshot it happened with. |
+
+*Screenshots are generated from the running system —
+`SCREENSHOTS=1 npx playwright test e2e/screenshots.spec.ts --grep @screenshots`.*
+
 ## What makes it interesting
 
 **Double booking is impossible, not unlikely.** Occupancy is stored as time ranges with a PostgreSQL GiST exclusion constraint:

@@ -9,6 +9,8 @@ import { defineConfig, devices } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './e2e',
+  // The screenshot generator is opt-in: `--grep @screenshots`.
+  grepInvert: process.env['SCREENSHOTS'] ? undefined : /@screenshots/,
   fullyParallel: false,
   workers: 1,
   retries: 0,
