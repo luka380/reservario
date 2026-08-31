@@ -23,6 +23,7 @@ import reactor.core.publisher.Mono
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.Optional
 
 /**
  * Makes a repeated create harmless.
@@ -33,6 +34,11 @@ import java.time.Duration
  *
  * The same key with a *different* body is refused rather than served the old answer: that is
  * a client bug, and quietly returning yesterday's booking for today's request would hide it.
+ *
+ * Keys are scoped to the caller. They are chosen by clients, and clients choose badly — a
+ * counter starting at 1 is a perfectly ordinary implementation. Without the caller in the key,
+ * the second person to send `Idempotency-Key: 1` would be handed the first person's
+ * reservation, name and phone number included.
  */
 @Component
 class IdempotencyFilter(
@@ -51,6 +57,7 @@ class IdempotencyFilter(
         val key = exchange.request.headers.getFirst(RequestContextFilter.IDEMPOTENCY_HEADER)
         if (key.isNullOrBlank()) return chain.filter(exchange)
 
+        val caller = callerOf(exchange)
         return DataBufferUtils
             .join(exchange.request.body)
             .map { buffer ->
@@ -59,7 +66,7 @@ class IdempotencyFilter(
                 DataBufferUtils.release(buffer)
                 bytes
             }.defaultIfEmpty(ByteArray(0))
-            .flatMap { body -> handle(exchange, chain, key, body) }
+            .flatMap { body -> handle(exchange, chain, "$caller:$key", body) }
     }
 
     private fun handle(
@@ -72,23 +79,51 @@ class IdempotencyFilter(
         val redisKey = "idem:$key"
         val replayed = exchange.withReplayedBody(body)
 
+        // Deliberately not `switchIfEmpty`: every branch below returns Mono<Void>, which is
+        // empty by definition, so an empty-means-absent test would fire the fallback *after*
+        // a successful replay — writing the cached response and then running the request
+        // again. The lookup is wrapped in an Optional so "no stored value" is a value.
         return redis
             .opsForValue()
             .get(redisKey)
-            .flatMap { stored -> replayOrReject(exchange, stored, fingerprint) }
-            .switchIfEmpty(
-                Mono.defer {
-                    redis
-                        .opsForValue()
-                        .setIfAbsent(redisKey, fingerprint + SEPARATOR, TTL)
-                        .flatMap { proceed(replayed, chain, redisKey, fingerprint) }
-                },
-            ).onErrorResume { failure ->
+            .map { Optional.of(it) }
+            .defaultIfEmpty(Optional.empty())
+            .flatMap { stored ->
+                if (stored.isPresent) {
+                    replayOrReject(exchange, stored.get(), fingerprint)
+                } else {
+                    reserve(replayed, chain, redisKey, fingerprint)
+                }
+            }.onErrorResume { failure ->
                 // Losing idempotency is bad; losing the ability to book is worse.
                 log.warn("idempotency store unavailable, processing without replay protection", failure)
                 chain.filter(replayed)
             }
     }
+
+    /**
+     * Claims the key, then runs the request.
+     *
+     * `SET NX` losing means another request with the same key claimed it a moment ago. That
+     * one is in flight, and running this one too is exactly the duplicate the header exists
+     * to prevent — so the caller is told to retry rather than served a second booking.
+     */
+    private fun reserve(
+        exchange: ServerWebExchange,
+        chain: WebFilterChain,
+        redisKey: String,
+        fingerprint: String,
+    ): Mono<Void> =
+        redis
+            .opsForValue()
+            .setIfAbsent(redisKey, fingerprint + SEPARATOR, TTL)
+            .flatMap { claimed ->
+                if (claimed) {
+                    proceed(exchange, chain, redisKey, fingerprint)
+                } else {
+                    write(exchange.response, HttpStatus.CONFLICT, IN_PROGRESS_BODY)
+                }
+            }
 
     private fun replayOrReject(
         exchange: ServerWebExchange,
@@ -159,6 +194,23 @@ class IdempotencyFilter(
         }
         return response.writeWith(Mono.just(response.bufferFactory().wrap(body.toByteArray())))
     }
+
+    /**
+     * Who owns this key.
+     *
+     * The verified subject when there is one. Anonymous POSTs — registering, signing in —
+     * fall back to the address, which is the same identity the rate limiter counts.
+     */
+    private fun callerOf(exchange: ServerWebExchange): String =
+        RequestContextFilter
+            .of(exchange)
+            ?.token
+            ?.subject
+            ?.toString()
+            ?: exchange.request.remoteAddress
+                ?.address
+                ?.hostAddress
+            ?: "anonymous"
 
     private fun digest(body: ByteArray): String =
         MessageDigest

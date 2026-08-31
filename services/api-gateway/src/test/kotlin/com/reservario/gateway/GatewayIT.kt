@@ -351,6 +351,39 @@ class GatewayIT {
             .isCreated
     }
 
+    @Test
+    fun `two callers may use the same idempotency key without seeing each other`() {
+        val shared = "1"
+        val other = TestIdentity.token(UUID.randomUUID(), scopes = listOf(Fakes.restaurantId to listOf("HOST")))
+
+        client
+            .post()
+            .uri("/api/restaurants/${Fakes.restaurantId}/reservations")
+            .header("Authorization", "Bearer $ownerToken")
+            .header("Idempotency-Key", shared)
+            .bodyValue(mapOf("partySize" to 2, "contactName" to "Ana"))
+            .exchange()
+            .expectStatus()
+            .isCreated
+
+        // A different person, the same naive key, a different booking: theirs must go through
+        // rather than replay or collide with the first.
+        client
+            .post()
+            .uri("/api/restaurants/${Fakes.restaurantId}/reservations")
+            .header("Authorization", "Bearer $other")
+            .header("Idempotency-Key", shared)
+            .bodyValue(mapOf("partySize" to 6, "contactName" to "Marko"))
+            .exchange()
+            .expectStatus()
+            .isCreated
+            .expectBody()
+            .jsonPath("$.contactName")
+            .isEqualTo("Marko")
+
+        assertEquals(2, Fakes.reservationCalls.get(), "both bookings must reach the service")
+    }
+
     // ---- shouting at the door ---------------------------------------------
 
     @Test
