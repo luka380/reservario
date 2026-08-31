@@ -1,0 +1,52 @@
+flowchart TB
+%% C4 containers: what actually runs, and how the pieces reach each other.
+%%
+%% The two arrows worth following are the ones that make this system what it is: every write
+%% goes to PostgreSQL and to an outbox row in the same transaction, and everything else —
+%% the read model, the history, the emails, the live floor — is downstream of Kafka.
+    subgraph browser["Browser"]
+        spa["React SPA<br/><i>guest · floor · POS · management</i>"]
+    end
+
+    subgraph edge["Edge"]
+        gw["api-gateway<br/><i>WebFlux + coroutines</i><br/>REST, SSE, JWT, rate limits, idempotency"]
+    end
+
+    subgraph services["Domain services — Kotlin, Spring Boot, gRPC"]
+        identity["identity<br/><i>accounts, roles, JWKS</i>"]
+        restaurant["restaurant<br/><i>floor plan, schedules, staff</i>"]
+        reservation["reservation<br/><i>availability, bookings</i>"]
+        ordering["ordering<br/><i>menu, orders, bills, receipts</i>"]
+        timeline["timeline<br/><i>append-only history</i>"]
+        notification["notification<br/><i>email</i>"]
+    end
+
+    subgraph data["State"]
+        pg[("PostgreSQL<br/><i>one database per service<br/>the source of truth</i>")]
+        mongo[("MongoDB<br/><i>availability day documents</i>")]
+        redis[("Redis<br/><i>cache · seat holds · limits · idempotency</i>")]
+        kafka{{"Kafka<br/><i>protobuf event log</i>"}}
+    end
+
+    spa -->|"HTTPS · JSON"| gw
+    gw -.->|"SSE"| spa
+    gw -->|"gRPC"| identity & restaurant & reservation & ordering & timeline & notification
+
+    identity & restaurant & reservation & ordering --> pg
+    reservation --> mongo
+    reservation --> redis
+    gw --> redis
+
+    pg -->|"transactional outbox"| kafka
+    kafka --> reservation & timeline & notification & ordering
+    kafka -.->|"live floor"| gw
+    notification --> mailhog["SMTP / Mailhog"]
+
+    classDef ui fill:#f2ece4,stroke:#8b7b64,color:#241d16
+    classDef svc fill:#fbf8f4,stroke:#8b7b64,color:#241d16
+    classDef store fill:#e6efe6,stroke:#2f6b3f,color:#24502f
+    classDef edgeStyle fill:#7a4522,stroke:#5e3419,color:#fff9f3
+    class spa ui
+    class identity,restaurant,reservation,ordering,timeline,notification svc
+    class pg,mongo,redis,kafka,mailhog store
+    class gw edgeStyle

@@ -1,0 +1,24 @@
+flowchart TB
+%% C4 context: who uses Reservario, and what it talks to.
+%% Rendered with: npx -y @mermaid-js/mermaid-cli -i docs/diagrams/01-context.mmd -o out.svg
+    guest["Gost<br/><i>books a table from a phone</i>"]
+    host["Domaćin<br/><i>runs the door and the floor</i>"]
+    server["Konobar<br/><i>takes orders, settles bills</i>"]
+    manager["Menadžer / Vlasnik<br/><i>plans the week, sets the menu</i>"]
+
+    reservario["<b>Reservario</b><br/>reservations, service and history<br/>for one restaurant or many"]
+
+    mail["SMTP<br/><i>confirmations and reminders</i>"]
+
+    guest -->|"books, checks, cancels"| reservario
+    host -->|"seats, merges, blocks"| reservario
+    server -->|"orders, splits, takes payment"| reservario
+    manager -->|"schedules, staff, menu, history"| reservario
+    reservario -->|"sends"| mail
+
+    classDef person fill:#f2ece4,stroke:#8b7b64,color:#241d16
+    classDef system fill:#7a4522,stroke:#5e3419,color:#fff9f3
+    classDef external fill:#fbf8f4,stroke:#c9bba6,color:#6b5f52
+    class guest,host,server,manager person
+    class reservario system
+    class mail external

@@ -1,0 +1,69 @@
+erDiagram
+    occupancy {
+        uuid id PK
+        uuid restaurant_id
+        uuid table_unit_id FK "the atom: a whole table or half of one"
+        tstzrange period "EXCLUDE USING gist WHERE state = 'ACTIVE'"
+        text kind "RESERVATION | WALK_IN | BLOCK | MAINTENANCE"
+        text state "ACTIVE | RELEASED"
+        uuid reservation_id FK "null for a block"
+    }
+    reservation {
+        uuid id PK
+        uuid restaurant_id
+        text code UK "RSV-8F3K2 — what the guest is given"
+        date business_date "the restaurant's calendar, not a timezone"
+        tstzrange period
+        int party_size
+        text status "CONFIRMED | SEATED | COMPLETED | CANCELLED | NO_SHOW"
+        uuid guest_id FK
+        text contact_name "snapshot: kept even if the guest record changes"
+        int version "optimistic locking"
+    }
+    reservation_table {
+        uuid reservation_id FK
+        uuid table_unit_id
+        text table_label "snapshot: still readable after the table is retired"
+    }
+    guest {
+        uuid id PK
+        uuid restaurant_id
+        uuid user_id "null for a phone booking"
+        text full_name
+        text phone
+        int visits_count
+        int no_show_count
+    }
+    rep_table_unit {
+        uuid id PK
+        uuid table_id
+        text label "'whole', 'A', 'B'"
+        int seats
+        text status
+    }
+    rep_business_day {
+        uuid id PK
+        date business_date
+        text status "OPEN | CLOSED"
+    }
+    rep_business_day_window {
+        uuid id PK
+        uuid business_day_id FK
+        timestamptz opens_at
+        timestamptz last_seating_at
+        text slot_mode "FIXED | FLEXIBLE"
+        int slot_interval_minutes
+    }
+    outbox_event {
+        uuid id PK
+        text event_type
+        bytea payload "protobuf"
+        text status "PENDING | PUBLISHED | FAILED"
+        int attempts
+    }
+
+    reservation ||--o{ reservation_table : "occupies"
+    reservation ||--o{ occupancy : "claims"
+    guest ||--o{ reservation : "books"
+    rep_table_unit ||--o{ occupancy : "is claimed by"
+    rep_business_day ||--o{ rep_business_day_window : "serves"

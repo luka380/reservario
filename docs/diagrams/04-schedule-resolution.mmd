@@ -1,0 +1,49 @@
+flowchart TB
+%% Which rule decides a given day.
+%%
+%% Every kind of opening hours in this system is the same mechanism at a different priority.
+%% New Year's Eve is not a special case in the code; it is a DATE rule that outranks the
+%% weekly one. That is the whole design.
+    start(["A date, and the question:<br/>is the restaurant open, and when?"])
+
+    edited{"Has a human<br/>edited this day?"}
+    kept["Keep it.<br/><i>A manager's override or a host's<br/>edit to today outranks any plan —<br/>materialisation steps around it</i>"]
+
+    rules["Collect every rule that applies:<br/>plans active on that date,<br/>recurrence matching it"]
+    any{"Any rule<br/>at all?"}
+    closed["Closed.<br/><i>No rule means no service</i>"]
+
+    rank["Rank by: rule priority,<br/>then plan priority,<br/>then specificity"]
+
+    kind{"What kind of rule won?"}
+    date["DATE — one named day<br/><i>31.12: one 20:00 sitting</i>"]
+    range["DATE_RANGE — a period<br/><i>summer terrace hours</i>"]
+    weekly["WEEKLY — by weekday<br/><i>Mon–Fri lunch and dinner</i>"]
+    daily["DAILY — every day"]
+
+    closedFlag{"Is the winning<br/>rule a closure?"}
+    shut["Closed that day"]
+    windows["Materialise its service windows<br/>into instants in the restaurant's zone"]
+    slots{"FIXED or<br/>FLEXIBLE?"}
+    fixed["Discrete sittings<br/><i>every 30 min</i>"]
+    flexible["A finer grid<br/><i>any 15 min</i>"]
+    done(["A business day:<br/>windows, last seating,<br/>table exceptions"])
+
+    start --> edited
+    edited -->|yes| kept --> done
+    edited -->|no| rules --> any
+    any -->|no| closed
+    any -->|yes| rank --> kind
+    kind --> date & range & weekly & daily
+    date & range & weekly & daily --> closedFlag
+    closedFlag -->|yes| shut
+    closedFlag -->|no| windows --> slots
+    slots --> fixed & flexible
+    fixed & flexible --> done
+
+    classDef terminal fill:#7a4522,stroke:#5e3419,color:#fff9f3
+    classDef decision fill:#fbf0d5,stroke:#8a5a00,color:#6b4e00
+    classDef note fill:#e6efe6,stroke:#2f6b3f,color:#24502f
+    class start,done,closed,shut terminal
+    class edited,any,kind,closedFlag,slots decision
+    class kept,rules,rank,windows,fixed,flexible,date,range,weekly,daily note

@@ -1,0 +1,99 @@
+erDiagram
+    restaurant {
+        uuid id PK
+        text slug UK
+        text timezone "every instant is rendered in this"
+        int booking_horizon_days
+    }
+    dining_area {
+        uuid id PK
+        uuid restaurant_id FK
+        text name "Glavna sala, Bašta"
+        bool indoor
+        text status "ACTIVE | RETIRED — never deleted"
+    }
+    dining_table {
+        uuid id PK
+        uuid area_id FK
+        text label "S1, B3"
+        int seats_min
+        int seats_max
+        text shape
+        float pos_x "the manager's own layout"
+        bool divisible
+        text status
+    }
+    table_unit {
+        uuid id PK
+        uuid table_id FK
+        text label "'whole' or 'A' / 'B'"
+        int seats
+        text status "retiring a unit keeps its history"
+    }
+    table_combination {
+        uuid id PK
+        text label "T5+T6"
+        int seats_min
+        bool auto_assignable "may availability offer it unasked?"
+    }
+    schedule_plan {
+        uuid id PK
+        text name
+        int priority
+        date active_from
+        text status
+    }
+    schedule_rule {
+        uuid id PK
+        uuid plan_id FK
+        text recurrence "DAILY | WEEKLY | DATE | DATE_RANGE"
+        int weekday_mask "bit 0 = Monday"
+        date specific_date
+        int priority "higher wins; a special day just outranks"
+        bool is_closed
+    }
+    service_window {
+        uuid id PK
+        uuid rule_id FK
+        text name "Ručak, Večera"
+        time opens_at "wall clock; resolved per day"
+        text slot_mode "FIXED | FLEXIBLE"
+        int slot_interval_minutes
+    }
+    business_day {
+        uuid id PK
+        date business_date
+        text source "MATERIALIZED | OVERRIDE | TODAY_EDIT"
+        text status
+        int version
+    }
+    staff_member {
+        uuid id PK
+        uuid user_id
+        text position "SERVER | HOST | BARTENDER | MANAGER | CHEF"
+        text status "deactivated, never deleted"
+    }
+    shift {
+        uuid id PK
+        uuid staff_id FK
+        tstzrange period "EXCLUDE: nobody is rostered twice at once"
+        text status "PLANNED | PUBLISHED | CANCELLED"
+    }
+    assignment {
+        uuid id PK
+        uuid shift_id FK
+        text scope_type "TABLE | AREA | SECTION"
+        tstzrange period "EXCLUDE: one server per scope at a time"
+    }
+
+    restaurant ||--o{ dining_area : has
+    dining_area ||--o{ dining_table : holds
+    dining_table ||--o{ table_unit : "splits into"
+    table_unit }o--o{ table_combination : "combines as"
+    restaurant ||--o{ schedule_plan : follows
+    schedule_plan ||--o{ schedule_rule : "is made of"
+    schedule_rule ||--o{ service_window : opens
+    restaurant ||--o{ business_day : "resolves to"
+    restaurant ||--o{ staff_member : employs
+    staff_member ||--o{ shift : works
+    shift ||--o{ assignment : covers

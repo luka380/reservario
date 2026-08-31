@@ -1,0 +1,84 @@
+erDiagram
+    menu_item {
+        uuid id PK
+        uuid section_id FK
+        text sku UK
+        text name
+        uuid tax_rate_id FK
+        bool available "off tonight, back tomorrow — never deleted"
+        text status "ACTIVE | RETIRED"
+    }
+    menu_item_price {
+        uuid id PK
+        uuid menu_item_id FK
+        uuid price_list_id FK
+        numeric amount
+        tstzrange valid "the old price is closed, not overwritten"
+    }
+    modifier_group {
+        uuid id PK
+        text name "Pečenje"
+        int min_select "1 means the order is refused without it"
+        int max_select
+    }
+    table_session {
+        uuid id PK
+        uuid reservation_id FK "null for a walk-in"
+        int guest_count
+        text status "OPEN | CLOSED"
+    }
+    order_line {
+        uuid id PK
+        uuid order_id FK
+        uuid menu_item_id FK
+        text item_name "snapshot"
+        numeric unit_price "snapshot: what it cost then"
+        text tax_percent "snapshot"
+        numeric quantity
+        int course_no
+        text status "ORDERED | FIRED | SERVED | VOID"
+        text void_reason "read back out of the timeline later"
+    }
+    bill {
+        uuid id PK
+        uuid session_id FK
+        int bill_no
+        numeric subtotal
+        numeric tax_total "tax-inclusive: total already contains it"
+        numeric total
+        text status "OPEN | SETTLED | VOID"
+    }
+    bill_line {
+        uuid bill_id FK
+        uuid order_line_id FK
+        numeric quantity_share "a half bottle on each of two bills"
+    }
+    payment {
+        uuid id PK
+        uuid bill_id FK
+        text method "CASH | CARD | VOUCHER"
+        numeric tendered
+        numeric change_given
+    }
+    receipt {
+        uuid id PK
+        uuid bill_id FK
+        text receipt_number UK "2026-000001, gapless"
+        jsonb document_json "frozen at issue; a reprint returns this"
+        int reprint_count
+    }
+    document_sequence {
+        uuid restaurant_id PK
+        int year
+        int last_number "taken with FOR UPDATE — deliberately serial"
+    }
+
+    menu_item ||--o{ menu_item_price : "priced by"
+    menu_item }o--o{ modifier_group : offers
+    table_session ||--o{ order_line : "is ordered on"
+    table_session ||--o{ bill : "settles as"
+    bill ||--o{ bill_line : claims
+    order_line ||--o{ bill_line : "is claimed by"
+    bill ||--o{ payment : "paid by"
+    bill ||--|| receipt : "printed as"
+    document_sequence ||--o{ receipt : numbers

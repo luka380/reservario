@@ -1,0 +1,64 @@
+sequenceDiagram
+%% Booking a table: the hold, the constraint, and the outbox.
+%%
+%% The three things worth noticing:
+%%   1. Availability is answered from a cache, a projection or the database — whichever is
+%%      warm — and says which, so a stale read can only ever offer a table that was just
+%%      taken. It can never cause a double booking.
+%%   2. The booking and its event are written in one transaction. The exclusion constraint,
+%%      not the application, is what makes a double booking impossible.
+%%   3. Nothing is published inside that transaction. A publisher drains the outbox after it
+%%      commits, so the event exists if and only if the booking does.
+    autonumber
+    actor Gost
+    participant Web as React
+    participant GW as api-gateway
+    participant Res as reservation-service
+    participant Redis
+    participant PG as PostgreSQL
+    participant Kafka
+    participant Floor as Host's floor
+
+    Gost->>Web: date, party size
+    Web->>GW: GET /availability
+    GW->>Res: SearchAvailability
+    Res->>Redis: cached day?
+    alt cache warm
+        Redis-->>Res: day document
+    else cold
+        Res->>PG: rebuild from the replica
+        PG-->>Res: units, occupancy, windows
+    end
+    Res-->>Web: offers (+ which tier answered)
+
+    Gost->>Web: taps 20:00
+    Web->>GW: POST /holds
+    GW->>Res: HoldSlot
+    Res->>Redis: SET NX, 90s
+    Redis-->>Web: token, countdown starts
+
+    Gost->>Web: name, phone, confirm
+    Web->>GW: POST /reservations (Idempotency-Key, hold token)
+    Note over GW: replays the first answer<br/>if this key was seen before
+    GW->>Res: CreateReservation
+
+    rect rgb(230,239,230)
+        Note over Res,PG: one transaction
+        Res->>PG: INSERT occupancy (tstzrange)
+        Note right of PG: EXCLUDE USING gist<br/>(table_unit_id =, period &&)<br/>a second booking cannot commit
+        Res->>PG: INSERT reservation
+        Res->>PG: INSERT outbox_event
+    end
+
+    alt the constraint fired
+        PG-->>Res: conflict
+        Res-->>Web: SLOT_TAKEN + other times
+        Note over Web: rendered as chips,<br/>not as a dead end
+    else committed
+        PG-->>Res: ok
+        Res-->>Web: RSV-8F3K2
+    end
+
+    PG->>Kafka: outbox drained (≤500 ms)
+    Kafka->>Floor: reservation.confirmed
+    Note over Floor: appears without a refresh
