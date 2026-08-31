@@ -150,16 +150,17 @@ object EventNarrator {
     private fun money(node: JsonNode): String {
         val minor = node.path("amountMinor").asText("0").toLongOrNull() ?: 0L
         val currency = text(node, "currency", "RSD")
-        val whole = minor / 100
-        val cents = (if (minor < 0) -minor else minor) % 100
+        val whole = minor / MINOR_UNITS
+        val cents = (if (minor < 0) -minor else minor) % MINOR_UNITS
+        // Serbian groups thousands with a dot and decimalises with a comma.
         val grouped =
             whole
                 .toString()
                 .reversed()
-                .chunked(3)
+                .chunked(GROUP_SIZE)
                 .joinToString(".")
                 .reversed()
-        return "$grouped,${cents.toString().padStart(2, '0')} $currency"
+        return "$grouped,${cents.toString().padStart(CENT_DIGITS, '0')} $currency"
     }
 
     fun summarise(
@@ -186,6 +187,10 @@ object EventNarrator {
     private val FEW = 2..4
 
     private fun peopleWord(size: Int): String = if (size in FEW) "osobe" else "osoba"
+
+    private const val MINOR_UNITS = 100L
+    private const val GROUP_SIZE = 3
+    private const val CENT_DIGITS = 2
 
     private fun tables(payload: JsonNode): String {
         val labels = reservation(payload).path("tableLabels").mapNotNull { it.asText().takeIf(String::isNotBlank) }
