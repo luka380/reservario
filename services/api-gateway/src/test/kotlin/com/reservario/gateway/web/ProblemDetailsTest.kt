@@ -72,6 +72,15 @@ class ProblemDetailsTest {
     }
 
     @Test
+    fun `an unanticipated exception still comes back as a problem detail`() {
+        val response = advice.onUnexpectedFailure(IllegalStateException("connection pool exhausted"))
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.valueOf(response.statusCode.value()))
+        assertEquals("INTERNAL", response.body?.title)
+        assertEquals("Došlo je do greške. Pokušajte ponovo.", response.body?.detail, "internals must not reach the browser")
+    }
+
+    @Test
     fun `a failure the gateway raises itself keeps its own status and detail`() {
         val response =
             advice.onGatewayFailure(

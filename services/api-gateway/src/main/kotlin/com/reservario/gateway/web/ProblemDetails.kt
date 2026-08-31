@@ -42,6 +42,24 @@ class ProblemDetails {
         return ResponseEntity.status(failure.status).body(problem)
     }
 
+    /**
+     * Anything the gateway did not anticipate.
+     *
+     * Without this a stray exception reaches the browser as Spring's own error shape, so a
+     * client that parses problem details gets something else on exactly the responses it can
+     * least afford to misread. The correlation id is already on the response, and it is what
+     * connects this deliberately vague message to the stack trace in the log.
+     */
+    @ExceptionHandler(Exception::class)
+    fun onUnexpectedFailure(failure: Exception): ResponseEntity<ProblemDetail> {
+        log.error("unhandled failure at the gateway", failure)
+        val problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+        problem.type = URI.create("/errors/internal")
+        problem.title = "INTERNAL"
+        problem.detail = "Došlo je do greške. Pokušajte ponovo."
+        return ResponseEntity.internalServerError().body(problem)
+    }
+
     private fun translate(failure: StatusRuntimeException): ResponseEntity<ProblemDetail> {
         val code = GrpcErrorMapping.codeOf(failure) ?: "INTERNAL"
         val status = httpStatusFor(failure.status.code, code)
