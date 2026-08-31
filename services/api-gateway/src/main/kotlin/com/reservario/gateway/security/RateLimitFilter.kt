@@ -4,18 +4,22 @@ import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.http.HttpStatus
-import org.springframework.http.ProblemDetail
+import org.springframework.http.MediaType
 import org.springframework.http.server.reactive.ServerHttpRequest
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import reactor.core.publisher.Mono
-import java.net.URI
 import java.time.Duration
 
 /**
- * A sliding-minute limit per caller and route class.
+ * A one-minute window per caller and route class.
+ *
+ * A fixed window, not a rolling one: the counter is a Redis key with a minute's TTL, so a
+ * caller can in principle spend two windows' worth across a boundary. That is the standard
+ * trade and it is fine here — the limit exists to stop password guessing and runaway
+ * clients, not to meter a paid API to the request.
  *
  * Login is held far tighter than everything else, because that is the endpoint worth
  * guessing at. If Redis is unavailable the limiter **fails open**: a rate limiter that
@@ -50,7 +54,7 @@ class RateLimitFilter(
                 }
             }.flatMap { count ->
                 if (count > limit.second) {
-                    tooMany(exchange, limit.second)
+                    tooMany(exchange)
                 } else {
                     chain.filter(exchange)
                 }
@@ -60,32 +64,46 @@ class RateLimitFilter(
             }
     }
 
-    private fun tooMany(
-        exchange: ServerWebExchange,
-        limit: Int,
-    ): Mono<Void> {
+    private fun tooMany(exchange: ServerWebExchange): Mono<Void> {
         val response = exchange.response
         response.statusCode = HttpStatus.TOO_MANY_REQUESTS
         response.headers.add("Retry-After", WINDOW.seconds.toString())
-        response.headers.contentType = org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON
-
-        val problem = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS)
-        problem.type = URI.create("/errors/rate-limited")
-        problem.title = "RATE_LIMITED"
-        problem.detail = "Previše zahteva. Pokušajte ponovo za ${WINDOW.seconds} sekundi."
-        val body = """{"type":"${problem.type}","title":"RATE_LIMITED","status":429,"detail":"${problem.detail}"}"""
-        return response.writeWith(Mono.just(response.bufferFactory().wrap(body.toByteArray())))
+        response.headers.contentType = MediaType.APPLICATION_PROBLEM_JSON
+        return response.writeWith(Mono.just(response.bufferFactory().wrap(TOO_MANY_BODY.toByteArray())))
     }
 
     /** Which bucket a request falls in, and how many are allowed a minute. */
-    private fun limitFor(request: ServerHttpRequest): Pair<String, Int>? {
-        val path = request.path.value()
-        return when {
-            path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register") -> "auth" to AUTH_LIMIT
-            path.startsWith("/api/reservations") && request.method.name() == "POST" -> "booking" to BOOKING_LIMIT
-            path.startsWith("/api/") -> "api" to API_LIMIT
-            else -> null
-        }
+    internal fun limitFor(request: ServerHttpRequest): Pair<String, Int>? = bucketFor(request.path.value(), request.method.name())
+
+    internal companion object Buckets {
+        /**
+         * Split out from the request so it can be asserted directly.
+         *
+         * The booking bucket used to match `/api/reservations`, a path this gateway does not
+         * serve — bookings quietly fell into the general limit instead. A limit that matches
+         * nothing fails silently, so the mapping is tested rather than read.
+         */
+        fun bucketFor(
+            path: String,
+            method: String,
+        ): Pair<String, Int>? =
+            when {
+                path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register") -> "auth" to AUTH_LIMIT
+                method == "POST" && RESERVATIONS.containsMatchIn(path) -> "booking" to BOOKING_LIMIT
+                path.startsWith("/api/") -> "api" to API_LIMIT
+                else -> null
+            }
+
+        private val RESERVATIONS = Regex("^/api/restaurants/[^/]+/reservations$")
+        const val AUTH_LIMIT = 5
+        const val BOOKING_LIMIT = 30
+        const val API_LIMIT = 300
+
+        val WINDOW: Duration = Duration.ofMinutes(1)
+        const val FILTER_ORDER = -90
+        const val TOO_MANY_BODY =
+            """{"type":"/errors/rate-limited","title":"RATE_LIMITED","status":429,""" +
+                """"detail":"Previše zahteva. Pokušajte ponovo za minut."}"""
     }
 
     /**
@@ -101,12 +119,4 @@ class RateLimitFilter(
             ?.toString()
             ?: request.remoteAddress?.address?.hostAddress
             ?: "unknown"
-
-    private companion object {
-        val WINDOW: Duration = Duration.ofMinutes(1)
-        const val AUTH_LIMIT = 5
-        const val BOOKING_LIMIT = 30
-        const val API_LIMIT = 300
-        const val FILTER_ORDER = -90
-    }
 }
