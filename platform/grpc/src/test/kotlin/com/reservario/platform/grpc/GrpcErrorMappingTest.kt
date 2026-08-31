@@ -2,8 +2,10 @@ package com.reservario.platform.grpc
 
 import com.reservario.platform.core.error.DomainError
 import io.grpc.Status
+import io.grpc.StatusRuntimeException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 class GrpcErrorMappingTest {
@@ -60,4 +62,56 @@ class GrpcErrorMappingTest {
             GrpcErrorMapping.statusOf(DomainError.SlotTaken()).description,
         )
     }
+}
+
+/**
+ * An unexpected failure must still arrive as something a caller and an operator can use.
+ *
+ * These cases exist because a constraint violation once reached the client as `UNKNOWN`
+ * with no description, and no service logged anything at all about it.
+ */
+class HandlerFailureTest {
+    @Test
+    fun `an unexpected exception becomes INTERNAL rather than UNKNOWN`() =
+        kotlinx.coroutines.runBlocking {
+            val failure =
+                assertFailsWith<StatusRuntimeException> {
+                    mapDomainErrors<Unit> { throw IllegalStateException("constraint violated") }
+                }
+
+            assertEquals(Status.Code.INTERNAL, failure.status.code)
+            assertEquals("INTERNAL", GrpcErrorMapping.codeOf(failure))
+        }
+
+    @Test
+    fun `a domain error keeps its own status`() =
+        kotlinx.coroutines.runBlocking {
+            val failure =
+                assertFailsWith<StatusRuntimeException> {
+                    mapDomainErrors<Unit> { throw DomainError.PartyTooLarge(8) }
+                }
+
+            assertEquals(Status.Code.INVALID_ARGUMENT, failure.status.code)
+            assertEquals("PARTY_TOO_LARGE", GrpcErrorMapping.codeOf(failure))
+        }
+
+    @Test
+    fun `a status thrown by a handler is not wrapped a second time`() =
+        kotlinx.coroutines.runBlocking {
+            val original = GrpcErrorMapping.asStatusException(DomainError.SlotTaken(listOf("19:30")))
+
+            val failure = assertFailsWith<StatusRuntimeException> { mapDomainErrors<Unit> { throw original } }
+
+            assertEquals("SLOT_TAKEN", GrpcErrorMapping.codeOf(failure))
+        }
+
+    @Test
+    fun `cancellation is not treated as a fault`() =
+        kotlinx.coroutines.runBlocking {
+            // Swallowing this would break coroutine cancellation everywhere it is used.
+            assertFailsWith<kotlinx.coroutines.CancellationException> {
+                mapDomainErrors<Unit> { throw kotlinx.coroutines.CancellationException("caller hung up") }
+            }
+            Unit
+        }
 }

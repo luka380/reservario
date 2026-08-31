@@ -7,6 +7,7 @@ import com.reservario.contracts.restaurant.v1.EditTodayRequest
 import com.reservario.contracts.restaurant.v1.FloorPlanRequest
 import com.reservario.contracts.restaurant.v1.GetBusinessDayRequest
 import com.reservario.contracts.restaurant.v1.ListBusinessDaysRequest
+import com.reservario.contracts.restaurant.v1.ListPlansRequest
 import com.reservario.contracts.restaurant.v1.MaterializeRequest
 import com.reservario.contracts.restaurant.v1.OverrideBusinessDayRequest
 import com.reservario.contracts.restaurant.v1.PreviewDaysRequest
@@ -393,6 +394,64 @@ class RestaurantEndToEndIT {
                 .build(),
             auth(token),
         )
+    }
+
+    /**
+     * A plan a manager just created, before it has any rules.
+     *
+     * This listed nothing at all for a while: the query derived plans from a join through
+     * their rules, so a fresh plan was invisible. A manager created one, saw an empty list,
+     * created it again, and met a unique constraint reported as a 500.
+     */
+    @Test
+    fun `a plan with no rules yet is still listed`() {
+        val (id, token) = newRestaurant()
+        val created =
+            runBlocking {
+                schedules().upsertPlan(
+                    UpsertPlanRequest
+                        .newBuilder()
+                        .setRestaurantId(protoUuid(id))
+                        .setName("Letnji raspored")
+                        .setPriority(5)
+                        .build(),
+                    auth(token),
+                )
+            }
+
+        val listed =
+            runBlocking {
+                schedules().listPlans(
+                    ListPlansRequest.newBuilder().setRestaurantId(protoUuid(id)).build(),
+                    auth(token),
+                )
+            }
+
+        assertEquals(1, listed.plansCount)
+        assertEquals(created.id.value, listed.getPlans(0).id.value)
+        assertEquals("Letnji raspored", listed.getPlans(0).name)
+        assertEquals(0, listed.getPlans(0).rulesCount)
+    }
+
+    @Test
+    fun `a listed plan carries its rules and their service windows`() {
+        val (id, token) = newRestaurant()
+        weeklySchedule(id, token)
+
+        val listed =
+            runBlocking {
+                schedules().listPlans(
+                    ListPlansRequest.newBuilder().setRestaurantId(protoUuid(id)).build(),
+                    auth(token),
+                )
+            }
+
+        val plan = listed.getPlans(0)
+        assertEquals(1, plan.rulesCount)
+        assertEquals("WEEKLY", plan.getRules(0).recurrence)
+        assertEquals(0b0111111, plan.getRules(0).weekdayMask)
+        // Wall clock, as it was typed — not an instant, which belongs to a resolved day.
+        assertEquals("18:00", plan.getRules(0).getWindows(0).opensAt)
     }
 
     @Test

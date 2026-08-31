@@ -67,6 +67,11 @@ class GatewayIT {
                 .isNotEmpty
                 .jsonPath("$.profile.displayName")
                 .isEqualTo("Marko Petrović")
+                // The profile is protobuf JSON, like every other response, so the client's
+                // generated types describe this endpoint the same way as the rest. A bare
+                // string id here would be a second, quietly different definition of a user.
+                .jsonPath("$.profile.id.value")
+                .isEqualTo(Fakes.userId.toString())
                 .jsonPath("$.refreshToken")
                 .doesNotExist()
                 .returnResult()

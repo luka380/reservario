@@ -21,6 +21,7 @@ import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.mapDomainErrors
 import com.reservario.restaurant.application.ScheduleAppService
 import com.reservario.restaurant.domain.DayStatus
+import com.reservario.restaurant.domain.PlanSpec
 import com.reservario.restaurant.domain.Recurrence
 import com.reservario.restaurant.domain.RuleSpec
 import com.reservario.restaurant.domain.SlotMode
@@ -47,10 +48,58 @@ class ScheduleGrpcService(
 ) : ScheduleServiceGrpcKt.ScheduleServiceCoroutineImplBase() {
     override suspend fun listPlans(request: ListPlansRequest): ListPlansResponse =
         mapDomainErrors {
-            // Plans are listed shallow; the rules come back with PreviewDays or GetBusinessDay,
-            // which is what a manager actually looks at.
-            ListPlansResponse.newBuilder().build()
+            val plans = schedule.plans(caller.require(), requireId(request.restaurantId.toUuidOrNull()))
+            ListPlansResponse.newBuilder().addAllPlans(plans.map(::toProto)).build()
         }
+
+    private fun toProto(plan: PlanSpec): ProtoSchedulePlan =
+        ProtoSchedulePlan
+            .newBuilder()
+            .setId(ProtoMappers.uuid(plan.id))
+            .setRestaurantId(ProtoMappers.uuid(plan.restaurantId))
+            .setName(plan.name)
+            .setPriority(plan.priority)
+            .setStatus(plan.status)
+            .apply {
+                plan.activeFrom?.let { activeFrom = ProtoMappers.date(it) }
+                plan.activeTo?.let { activeTo = ProtoMappers.date(it) }
+            }.addAllRules(plan.rules.map(::toProto))
+            .build()
+
+    private fun toProto(rule: RuleSpec): ProtoScheduleRule =
+        ProtoScheduleRule
+            .newBuilder()
+            .setId(ProtoMappers.uuid(rule.id))
+            .setPlanId(ProtoMappers.uuid(rule.planId))
+            .setRecurrence(rule.recurrence.name)
+            .setPriority(rule.priority)
+            .setIsClosed(rule.isClosed)
+            .apply {
+                rule.weekdayMask?.let { weekdayMask = it }
+                rule.specificDate?.let { specificDate = ProtoMappers.date(it) }
+                rule.rangeFrom?.let { rangeFrom = ProtoMappers.date(it) }
+                rule.rangeTo?.let { rangeTo = ProtoMappers.date(it) }
+                rule.note?.let { note = it }
+            }.addAllWindows(
+                rule.windows.map { window ->
+                    ProtoServiceWindow
+                        .newBuilder()
+                        .setId(ProtoMappers.uuid(window.id))
+                        .setName(window.name)
+                        // Wall clock, as the manager typed it. The instants a day resolves to
+                        // are a property of that day, not of the rule that produced it.
+                        .setOpensAt(window.opensAt.toString())
+                        .setClosesAt(window.closesAt.toString())
+                        .setCrossesMidnight(window.crossesMidnight)
+                        .setSlotMode(window.slotMode.name)
+                        .setSlotIntervalMinutes(window.slotIntervalMinutes)
+                        .setLastSeatingMinutesBeforeClose(window.lastSeatingMinutesBeforeClose)
+                        .setMaxCoversPerInterval(window.maxCoversPerInterval ?: 0)
+                        .setDisplayOrder(window.displayOrder)
+                        .addAllAreaIds(window.areaIds.map(ProtoMappers::uuid))
+                        .build()
+                },
+            ).build()
 
     override suspend fun upsertPlan(request: UpsertPlanRequest): ProtoSchedulePlan =
         mapDomainErrors {

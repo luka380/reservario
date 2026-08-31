@@ -46,15 +46,38 @@ object GrpcErrorMapping {
     ): String? = failure.trailers?.get(Metadata.Key.of("x-error-$key", Metadata.ASCII_STRING_MARSHALLER))
 }
 
+private val handlerLog = org.slf4j.LoggerFactory.getLogger("com.reservario.platform.grpc.Handlers")
+
 /**
- * Wraps a coroutine gRPC handler so domain failures arrive as proper statuses.
+ * Wraps a coroutine gRPC handler so failures arrive as proper statuses.
  *
  * grpc-kotlin runs handlers in a coroutine, so a `ServerInterceptor` never sees the
  * exception — it would surface as an opaque UNKNOWN. Handlers call this instead.
+ *
+ * Anything that is not a [DomainError] is a bug rather than a refusal, and is logged here
+ * with its stack trace before becoming INTERNAL. Without that, a constraint violation
+ * reached the caller as `UNKNOWN` with no description and left *no record in any log* —
+ * the service said nothing and the gateway could only report that something had gone wrong
+ * somewhere. A failure nobody can diagnose is barely better than one nobody notices.
  */
 suspend fun <T> mapDomainErrors(block: suspend () -> T): T =
     try {
         block()
     } catch (e: DomainError) {
         throw GrpcErrorMapping.asStatusException(e)
+    } catch (e: StatusRuntimeException) {
+        // Already carries a status and a code; wrapping it again would lose both.
+        throw e
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        // The caller hung up. Not a fault, and swallowing it would break cancellation.
+        throw e
+    } catch (e: Exception) {
+        handlerLog.error("unhandled failure in a gRPC handler", e)
+        throw StatusRuntimeException(
+            Status.INTERNAL.withDescription(e::class.simpleName ?: "internal error"),
+            GrpcErrorMapping.trailersOf(DomainError.Conflict("internal")).also {
+                it.removeAll(GrpcErrorMapping.CODE_KEY)
+                it.put(GrpcErrorMapping.CODE_KEY, "INTERNAL")
+            },
+        )
     }

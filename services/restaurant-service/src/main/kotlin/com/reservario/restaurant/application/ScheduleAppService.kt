@@ -6,6 +6,7 @@ import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.BusinessDayMaterializer
 import com.reservario.restaurant.domain.DayStatus
+import com.reservario.restaurant.domain.PlanSpec
 import com.reservario.restaurant.domain.ResolvedDay
 import com.reservario.restaurant.domain.ResolvedWindow
 import com.reservario.restaurant.domain.RuleResolver
@@ -55,6 +56,17 @@ class ScheduleAppService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     // ---- rules -------------------------------------------------------------
+
+    /** Every plan at a restaurant, with its rules, for the manager's schedule screen. */
+    @Transactional(readOnly = true)
+    fun plans(
+        caller: AccessToken,
+        restaurantId: UUID,
+    ): List<PlanSpec> {
+        permissions.require(caller, "schedule:read", restaurantId)
+        restaurants.require(restaurantId)
+        return schedules.plansWithRules(restaurantId)
+    }
 
     @Transactional
     fun upsertPlan(

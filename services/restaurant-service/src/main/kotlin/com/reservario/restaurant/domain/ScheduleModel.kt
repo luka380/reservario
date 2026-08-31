@@ -35,6 +35,25 @@ data class WindowSpec(
     val areaIds: List<UUID> = emptyList(),
 )
 
+/**
+ * A plan and the rules under it.
+ *
+ * Kept separate from [RuleSpec] because a plan exists before it has any rules — a manager
+ * creates one and then adds to it. Deriving the list of plans from the rules made a new
+ * plan invisible until its first rule, so a manager who created one saw an empty list and
+ * created it again.
+ */
+data class PlanSpec(
+    val id: UUID,
+    val restaurantId: UUID,
+    val name: String,
+    val priority: Int,
+    val activeFrom: LocalDate? = null,
+    val activeTo: LocalDate? = null,
+    val status: String = "ACTIVE",
+    val rules: List<RuleSpec> = emptyList(),
+)
+
 data class RuleSpec(
     val id: UUID,
     val planId: UUID,

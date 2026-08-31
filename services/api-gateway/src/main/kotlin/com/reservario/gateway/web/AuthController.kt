@@ -1,5 +1,7 @@
 package com.reservario.gateway.web
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.google.protobuf.Empty
 import com.reservario.contracts.identity.v1.AuthTokens
 import com.reservario.contracts.identity.v1.AuthenticateRequest
@@ -33,38 +35,31 @@ data class LoginBody(
     val password: String,
 )
 
-data class ScopeView(
-    val restaurantId: String?,
-    val roles: List<String>,
-)
-
-data class ProfileView(
-    val id: String,
-    val email: String,
-    val displayName: String,
-    val phone: String,
-    val emailVerified: Boolean,
-    val permVersion: Int,
-    val scopes: List<ScopeView>,
-)
-
 /**
  * The session response.
  *
  * There is deliberately no refresh token here. It goes back as an httpOnly cookie the page's
  * JavaScript cannot read, so an XSS bug cannot walk away with a long-lived credential — the
  * mistake the previous project made by keeping everything in localStorage.
+ *
+ * The wrapper is the gateway's own — an access token and its lifetime are not part of any
+ * service's contract. The profile inside it is **not**: it is rendered through the same
+ * protobuf JSON mapping as every other response, so the client's generated types describe
+ * this endpoint exactly like the rest. A hand-written DTO here would be a second, quietly
+ * different definition of a user, and the client would decode one shape and receive another.
  */
 data class SessionView(
     val accessToken: String,
     val expiresInSeconds: Int,
-    val profile: ProfileView,
+    val profile: JsonNode,
 )
 
 @RestController
 @RequestMapping("/api/auth")
 class AuthController(
     private val clients: ServiceClients,
+    private val json: ProtoJson,
+    private val mapper: ObjectMapper,
 ) {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -163,7 +158,7 @@ class AuthController(
     }
 
     @GetMapping("/me")
-    suspend fun me(): ProfileView {
+    suspend fun me(): JsonNode {
         requireCaller()
         return clients.identityService
             .getMe(Empty.getDefaultInstance(), currentCaller().metadata())
@@ -199,19 +194,7 @@ class AuthController(
             .maxAge(maxAge)
             .build()
 
-    private fun profileOf(profile: com.reservario.contracts.identity.v1.UserProfile) =
-        ProfileView(
-            id = profile.id.value,
-            email = profile.email,
-            displayName = profile.displayName,
-            phone = profile.phone,
-            emailVerified = profile.emailVerified,
-            permVersion = profile.permVersion,
-            scopes =
-                profile.scopesList.map { scope ->
-                    ScopeView(scope.restaurantId.value.takeIf(String::isNotBlank), scope.rolesList.toList())
-                },
-        )
+    private fun profileOf(profile: com.reservario.contracts.identity.v1.UserProfile): JsonNode = mapper.readTree(json.render(profile))
 
     private companion object {
         const val REFRESH_COOKIE = "reservario_refresh"

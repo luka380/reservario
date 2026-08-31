@@ -2,6 +2,7 @@ package com.reservario.restaurant.infrastructure
 
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.restaurant.domain.PlanSpec
 import com.reservario.restaurant.domain.Recurrence
 import com.reservario.restaurant.domain.RuleSpec
 import com.reservario.restaurant.domain.SlotMode
@@ -28,14 +29,20 @@ class ScheduleRepository(
      * multiply rows against each other — the classic cartesian trap when an aggregate has
      * two collections.
      */
-    fun loadRules(restaurantId: UUID): List<RuleSpec> {
-        val rules = loadBareRules(restaurantId)
+    fun loadRules(
+        restaurantId: UUID,
+        onlyActivePlans: Boolean = true,
+    ): List<RuleSpec> {
+        val rules = loadBareRules(restaurantId, onlyActivePlans)
         if (rules.isEmpty()) return emptyList()
         val windows = loadWindows(restaurantId, loadWindowAreas(restaurantId))
         return rules.map { it.copy(windows = windows[it.id].orEmpty()) }
     }
 
-    private fun loadBareRules(restaurantId: UUID): List<RuleSpec> =
+    private fun loadBareRules(
+        restaurantId: UUID,
+        onlyActivePlans: Boolean,
+    ): List<RuleSpec> =
         jdbc
             .sql(
                 """
@@ -43,9 +50,11 @@ class ScheduleRepository(
                        p.active_from AS plan_active_from, p.active_to AS plan_active_to
                 FROM schedule_rule r
                 JOIN schedule_plan p ON p.id = r.plan_id
-                WHERE p.restaurant_id = :restaurant AND p.status = 'ACTIVE'
+                WHERE p.restaurant_id = :restaurant
+                  AND (:onlyActive = false OR p.status = 'ACTIVE')
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
+            .param("onlyActive", onlyActivePlans)
             .query { rs, _ ->
                 RuleSpec(
                     id = rs.getObject("id", UUID::class.java),
@@ -142,13 +151,43 @@ class ScheduleRepository(
         return id
     }
 
-    fun plansOf(restaurantId: UUID): List<Triple<UUID, String, Int>> =
-        jdbc
-            .sql("SELECT id, name, priority FROM schedule_plan WHERE restaurant_id = :restaurant ORDER BY priority DESC, name")
-            .param("restaurant", restaurantId)
-            .query { rs, _ ->
-                Triple(rs.getObject("id", UUID::class.java), rs.getString("name"), rs.getInt("priority"))
-            }.list()
+    /**
+     * Every plan at a restaurant, each with its rules.
+     *
+     * Driven from `schedule_plan`, not from a join through `schedule_rule`: a plan with no
+     * rules yet is still a plan, and a list that hides it leads a manager to create the same
+     * one twice and meet a unique constraint instead of their schedule.
+     *
+     * Includes inactive plans, because the screen that lists them is the screen that
+     * reactivates them.
+     */
+    fun plansWithRules(restaurantId: UUID): List<PlanSpec> {
+        val plans =
+            jdbc
+                .sql(
+                    """
+                    SELECT id, restaurant_id, name, priority, active_from, active_to, status
+                    FROM schedule_plan
+                    WHERE restaurant_id = :restaurant
+                    ORDER BY priority DESC, name
+                    """.trimIndent(),
+                ).param("restaurant", restaurantId)
+                .query { rs, _ ->
+                    PlanSpec(
+                        id = rs.getObject("id", UUID::class.java),
+                        restaurantId = rs.getObject("restaurant_id", UUID::class.java),
+                        name = rs.getString("name"),
+                        priority = rs.getInt("priority"),
+                        activeFrom = rs.getDate("active_from")?.toLocalDate(),
+                        activeTo = rs.getDate("active_to")?.toLocalDate(),
+                        status = rs.getString("status"),
+                    )
+                }.list()
+        if (plans.isEmpty()) return emptyList()
+
+        val rulesByPlan = loadRules(restaurantId, onlyActivePlans = false).groupBy { it.planId }
+        return plans.map { it.copy(rules = rulesByPlan[it.id].orEmpty()) }
+    }
 
     fun planBelongsTo(
         restaurantId: UUID,
