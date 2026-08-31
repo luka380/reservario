@@ -57,7 +57,10 @@ end-to-end suite — starts from a room worth showing.
 | [Database design](docs/specs/2026-08-29-database-design.md) | Every table, constraint and index, plus the read model |
 | [API and events](docs/specs/2026-08-29-api-and-events.md) | gRPC contracts, event catalogue, REST surface, error model |
 | [Web client](docs/specs/2026-08-29-web-client.md) | Routes, screens, auth handling, realtime |
-| [Decision records](docs/adr/) | Why ranges, why polyglot persistence, why a replica, why one vertical |
+| [Decision records](docs/adr/) | Why ranges, why polyglot persistence, why a replica, why one vertical, why the edge is reactive |
+| [Diagrams](docs/diagrams/) | C4 context and containers, the booking sequence, schedule resolution, an ERD per service |
+| [Operations](docs/OPERATIONS.md) | Rebuilding a projection, requeuing an outbox row, rotating keys, revoking a session |
+| [The demo](docs/PRESENTATION.md) | Twelve minutes, five things worth showing, with the exact commands |
 
 ## Status
 
