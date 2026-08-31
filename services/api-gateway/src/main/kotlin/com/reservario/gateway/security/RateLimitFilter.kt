@@ -3,6 +3,7 @@ package com.reservario.gateway.security
 import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.server.reactive.ServerHttpRequest
@@ -39,6 +40,9 @@ class RateLimitFilter(
         exchange: ServerWebExchange,
         chain: WebFilterChain,
     ): Mono<Void> {
+        // A preflight is the browser asking permission, not the client doing work.
+        if (exchange.request.method == HttpMethod.OPTIONS) return chain.filter(exchange)
+
         val limit = limitFor(exchange.request)
         if (limit == null) return chain.filter(exchange)
 

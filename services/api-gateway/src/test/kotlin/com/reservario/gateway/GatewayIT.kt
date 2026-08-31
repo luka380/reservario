@@ -425,6 +425,33 @@ class GatewayIT {
     }
 
     @Test
+    fun `a rejected request still carries the headers the page needs to read it`() {
+        client
+            .get()
+            .uri("/api/restaurants/${Fakes.restaurantId}/reservations")
+            .header("Origin", "http://localhost:5173")
+            .exchange()
+            .expectStatus()
+            .isEqualTo(HttpStatus.UNAUTHORIZED)
+            .expectHeader()
+            .valueEquals("Access-Control-Allow-Origin", "http://localhost:5173")
+    }
+
+    @Test
+    fun `a preflight is answered and not counted against any limit`() {
+        repeat(10) {
+            client
+                .options()
+                .uri("/api/auth/login")
+                .header("Origin", "http://localhost:5173")
+                .header("Access-Control-Request-Method", "POST")
+                .exchange()
+                .expectStatus()
+                .isOk
+        }
+    }
+
+    @Test
     fun `every response carries a correlation id for the logs`() {
         val correlation =
             client

@@ -3,6 +3,8 @@ package com.reservario.gateway.config
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.reactive.CorsWebFilter
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource
@@ -16,7 +18,11 @@ import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource
  */
 @Configuration
 class CorsConfiguration {
+    // First, ahead of every security filter. A 401 or a 429 without CORS headers is not
+    // readable by the page that provoked it: the browser reports a CORS failure and the real
+    // reason never reaches the person looking at the screen.
     @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     fun corsWebFilter(
         @Value("\${reservario.web.origins}") origins: String,
     ): CorsWebFilter {
