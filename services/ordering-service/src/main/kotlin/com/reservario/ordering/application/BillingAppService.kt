@@ -45,14 +45,33 @@ class BillingAppService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    /** The bills for a table, creating the single default one on first ask. */
+    /**
+     * The bills for a table: creating the default one, and claiming anything not yet on a bill.
+     *
+     * The second half is the part that matters. Lines used to be assigned only at the moment
+     * the first bill was created, so a till opened before the order was taken — which is the
+     * normal way round — produced a bill of zero that never caught up. The server would have
+     * charged nothing for the whole table.
+     *
+     * An unassigned line goes to the lowest-numbered bill still open. After a split that is a
+     * guess, but it is a visible one the server can move, and it beats the alternative: a
+     * round of drinks that silently belongs to nobody and leaves the table settling for less
+     * than it ordered.
+     */
     fun billsFor(sessionId: UUID): List<BillRow> =
         transactions.execute {
             val session = sessions.require(sessionId)
-            if (bills.billsOf(sessionId).isEmpty()) {
-                val billId = bills.createBill(sessionId, 1)
-                chargeableLines(session).forEach { bills.assign(billId, it.id, it.quantity) }
-            }
+            val existing = bills.billsOf(sessionId)
+            val target =
+                existing.filter { it.status == "OPEN" }.minByOrNull { it.billNo }?.id
+                    ?: existing.minByOrNull { it.billNo }?.id
+                    ?: bills.createBill(sessionId, 1)
+
+            val claimed = existing.flatMap { bill -> bill.lines.map { it.orderLineId } }.toSet()
+            chargeableLines(session)
+                .filter { it.id !in claimed }
+                .forEach { bills.assign(target, it.id, it.quantity) }
+
             recalculate(session)
         }!!
 

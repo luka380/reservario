@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { create } from '@bufbuild/protobuf'
 import { MoneySchema, BusinessDateSchema } from '@/api/gen/reservario/common/v1/common_pb.js'
-import { formatBusinessDate, formatMoney, formatTime, people } from '../format'
+import { formatBusinessDate, formatMoney, formatQuantity, formatTime, people } from '../format'
 
 describe('Serbian formatting', () => {
   it('writes money the way a Serbian receipt does', () => {
@@ -23,6 +23,14 @@ describe('Serbian formatting', () => {
     const date = create(BusinessDateSchema, { year: 2026, month: 9, day: 12 })
 
     expect(formatBusinessDate(date)).toBe('12.09.2026.')
+  })
+
+  it('prints a decimal quantity as a person would read it', () => {
+    // The wire carries "1.000" because half a bottle is a real order and a float is not a
+    // safe way to carry one. Printed raw on a till it reads as a thousand.
+    expect(formatQuantity('1.000')).toBe('1')
+    expect(formatQuantity('0.500')).toBe('0,5')
+    expect(formatQuantity('2.000')).toBe('2')
   })
 
   it('makes the count agree with the noun', () => {

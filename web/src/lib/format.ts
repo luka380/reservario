@@ -99,3 +99,16 @@ export function people(count: number): string {
   if (last >= 2 && last <= 4) return `${count} osobe`
   return `${count} osoba`
 }
+
+/**
+ * A quantity, the way a till should print it.
+ *
+ * Quantities cross the wire as decimal text — "1.000", "0.500" — because a half bottle is a
+ * real thing and a float is not a safe way to carry one. Printed raw it reads as "1.000×",
+ * which looks like a thousand.
+ */
+export function formatQuantity(quantity: string): string {
+  const value = Number(quantity)
+  if (!Number.isFinite(value)) return quantity
+  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 3 }).format(value)
+}

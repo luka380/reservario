@@ -109,6 +109,44 @@ class PosIT {
 
     // ---- ordering ----------------------------------------------------------
 
+    /**
+     * The order a server takes *after* opening the till still has to be paid for.
+     *
+     * Lines were assigned to a bill only at the moment the first bill was created. A server
+     * who opened the till and then took the order — which is the normal way round — got a
+     * bill of zero that never caught up, and the table would have settled for nothing.
+     */
+    @Test
+    fun `a line ordered after the bill was first opened still reaches it`() {
+        // Opening the bill first is what makes this fail: it creates bill 1 while empty.
+        assertEquals(
+            Money.ZERO,
+            bills
+                .billsFor(sessionId)
+                .single()
+                .totals.total,
+        )
+
+        order("Šopska salata")
+
+        val bill = bills.billsFor(sessionId).single()
+        assertEquals(1, bill.lines.size, "the line must be claimed by the open bill")
+        assertTrue(bill.totals.total > Money.ZERO, "and it must be charged for")
+    }
+
+    @Test
+    fun `every ordered line ends up on exactly one bill`() {
+        order("Šopska salata")
+        bills.billsFor(sessionId)
+        order("Pljeskavica", modifiers = listOf(menu.option("Kajmak")))
+        order("Vino 0.75")
+
+        val claimed = bills.billsFor(sessionId).flatMap { it.lines }.map { it.orderLineId }
+
+        assertEquals(3, claimed.size)
+        assertEquals(claimed.toSet().size, claimed.size, "no line may be claimed twice")
+    }
+
     @Test
     fun `an order line records the price at the moment of ordering`() {
         val session = order("Pljeskavica")

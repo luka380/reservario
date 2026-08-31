@@ -6,7 +6,7 @@ import { menu as menuApi, pos, restaurants } from '@/api/endpoints'
 import { useActionKey } from '@/api/idempotency'
 import { useCan } from '@/auth/permissions'
 import { useEventStream } from '@/lib/useEventStream'
-import { formatMoney } from '@/lib/format'
+import { formatMoney, formatQuantity } from '@/lib/format'
 import { Button, ErrorNotice, Field, Panel, Spinner, inputStyle } from '@/components/ui'
 import type { MenuItem, ModifierGroup } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
 import type { OrderLine } from '@/api/gen/reservario/ordering/v1/order_service_pb.js'
@@ -174,7 +174,7 @@ function OrderRow({ line, canVoid, onVoid }: { line: OrderLine; canVoid: boolean
         textDecoration: voided ? 'line-through' : 'none',
       }}
     >
-      <span style={{ minWidth: 34 }}>{line.quantity}×</span>
+      <span style={{ minWidth: 34 }}>{formatQuantity(line.quantity)}×</span>
       <span style={{ flex: 1 }}>
         {line.itemName}
         {line.modifiers.length > 0 && (
