@@ -60,9 +60,17 @@ class EventNarratorTest {
      */
     @Test
     fun `opening a table names the table and the party`() {
-        val payload = node("""{"change":"opened","session":{"tableLabels":["S3"],"guestCount":4}}""")
+        val payload = node("""{"session":{"tableLabels":["S3"],"guestCount":4}}""")
 
-        assertEquals("Marko Petrović je otvorio račun za S3 — 4 osobe", EventNarrator.summarise("session.changed", marko, payload))
+        assertEquals("Marko Petrović je otvorio račun za S3 — 4 osobe", EventNarrator.summarise("session.opened", marko, payload))
+    }
+
+    @Test
+    fun `closing and moving a table are their own events`() {
+        val payload = node("""{"session":{"tableLabels":["S5","S6"],"guestCount":9}}""")
+
+        assertEquals("Marko Petrović je zatvorio sto S5 + S6", EventNarrator.summarise("session.closed", marko, payload))
+        assertEquals("Marko Petrović je premestio goste na S5 + S6", EventNarrator.summarise("session.moved", marko, payload))
     }
 
     @Test

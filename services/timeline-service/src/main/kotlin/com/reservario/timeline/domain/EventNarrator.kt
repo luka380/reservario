@@ -81,15 +81,13 @@ object EventNarrator {
             // Half a timeline is not a timeline. Without these the evening read as
             // "Ana Jovanović — order.lines.added", which is a log line, not a history —
             // and history that only a developer can read defeats the point of keeping it.
-            "session.changed" to { _, a, p ->
-                val labels = labels(p.path("session"), "tableLabels")
-                when (text(p, "change", "")) {
-                    "opened" -> "${a.label()} je otvorio račun za $labels — ${guests(p.path("session"))}"
-                    "moved" -> "${a.label()} je premestio goste na $labels"
-                    "closed" -> "${a.label()} je zatvorio sto $labels"
-                    else -> "${a.label()} je izmenio račun za $labels"
-                }
+            // The event type carries the change: ordering-service publishes `session.opened`,
+            // `session.moved` and `session.closed`, not one `session.changed`.
+            "session.opened" to { _, a, p ->
+                "${a.label()} je otvorio račun za ${sessionTables(p)} — ${guests(p.path("session"))}"
             },
+            "session.moved" to { _, a, p -> "${a.label()} je premestio goste na ${sessionTables(p)}" },
+            "session.closed" to { _, a, p -> "${a.label()} je zatvorio sto ${sessionTables(p)}" },
             "order.lines.added" to { _, a, p ->
                 "${a.label()} je poručio ${items(p)} — ${money(p.path("total"))}"
             },
@@ -108,6 +106,8 @@ object EventNarrator {
                 "${a.label()} je izdao račun ${text(p, "receiptNumber", "")} na ${money(p.path("total"))}"
             },
         )
+
+    private fun sessionTables(payload: JsonNode): String = labels(payload.path("session"), "tableLabels")
 
     /** The items ordered, as a person would list them. */
     private fun items(payload: JsonNode): String {
