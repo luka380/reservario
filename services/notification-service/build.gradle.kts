@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":platform:security"))
     implementation(project(":platform:messaging"))
 
+    implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-data-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-mail")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
