@@ -39,7 +39,9 @@ test('a server orders with a required modifier and the bill adds up', async ({ a
   // Asserted as a real amount rather than "not 0,00 RSD" — that substring appears inside
   // "1.120,00 RSD" too, so the negative form passes and fails for the wrong reasons.
   const bill = page.getByText('#1', { exact: true }).locator('..')
-  await expect(bill).toContainText(/[1-9][\d.]*,\d{2} RSD/)
+  // `\s` rather than a literal space: Intl puts a non-breaking space before the currency,
+  // and a plain one never matches it.
+  await expect(bill).toContainText(/[1-9][\d.]*,\d{2}\s?RSD/)
 
   // Tax is inclusive: what the guest is charged already contains the PDV.
   const panel = page.getByRole('heading', { name: 'Ukupno' }).locator('../..')

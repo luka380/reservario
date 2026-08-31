@@ -15,14 +15,21 @@ const SLUG = 'tri-sesira'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function call(token, method, path, body) {
+/**
+ * The idempotency key names one attempt, not one line of code.
+ *
+ * An earlier version sent `reset-/auth/login` every run, so the second run replayed the
+ * first run's response — including an access token that had long since expired, and a 401
+ * on the next call. A key that outlives the action it identifies is worse than none.
+ */
+async function call(token, method, path, body, idempotencyKey) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${API}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        'Idempotency-Key': `reset-${path}-${attempt}`,
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
@@ -51,11 +58,19 @@ for (const session of sessions) {
     for (const bill of bills.filter((b) => b.status === 'OPEN')) {
       const outstanding = Number(bill.total.amountMinor) - Number(bill.paid?.amountMinor ?? 0)
       if (outstanding > 0) {
-        await call(accessToken, 'POST', `/restaurants/${id}/bills/${bill.id.value}/payments`, {
-          method: 'CASH',
-          amount: { amountMinor: String(outstanding), currency: bill.total.currency },
-          tendered: { amountMinor: String(outstanding), currency: bill.total.currency },
-        })
+        await call(
+          accessToken,
+          'POST',
+          `/restaurants/${id}/bills/${bill.id.value}/payments`,
+          {
+            method: 'CASH',
+            amount: { amountMinor: String(outstanding), currency: bill.total.currency },
+            tendered: { amountMinor: String(outstanding), currency: bill.total.currency },
+          },
+          // Here a key earns its keep: a retry must not take the money twice. Scoped to the
+          // bill, which is the thing being settled exactly once.
+          `reset-pay-${bill.id.value}`,
+        )
       }
     }
     await call(accessToken, 'POST', `/restaurants/${id}/sessions/${sessionId}/close`)

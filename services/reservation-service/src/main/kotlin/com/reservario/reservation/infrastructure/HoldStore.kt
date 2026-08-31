@@ -47,6 +47,32 @@ class HoldStore(
         }
     }
 
+    /**
+     * Whether [token] is the live hold on every one of [unitIds] at that moment.
+     *
+     * What tells a guest accepting the table they were offered apart from someone naming a
+     * table of their own choosing. The first is the booking flow working as designed; the
+     * second is a staff action.
+     *
+     * Answers `true` when the store is unreachable, for the same reason [hold] hands out a
+     * token then: holds are advisory, correctness belongs to the exclusion constraint, and
+     * a Redis outage should cost holds rather than cost every guest their booking.
+     */
+    fun covers(
+        restaurantId: UUID,
+        unitIds: List<UUID>,
+        seatingAt: Instant,
+        token: String,
+    ): Boolean {
+        if (token.isBlank() || unitIds.isEmpty()) return false
+        return try {
+            unitIds.all { redis.opsForValue().get(key(restaurantId, it, seatingAt)) == token }
+        } catch (e: Exception) {
+            log.warn("hold store unavailable; accepting the offer unverified", e)
+            true
+        }
+    }
+
     fun release(
         restaurantId: UUID,
         unitIds: List<UUID>,

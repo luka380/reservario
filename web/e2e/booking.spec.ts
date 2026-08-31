@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 import { ACCOUNTS, SLUG } from './accounts'
-import { expectSignedIn } from './helpers'
+import { businessDate, expectSignedIn } from './helpers'
 
 const API = 'http://localhost:8080/api'
 
@@ -16,13 +16,11 @@ async function bookElsewhere(request: import('@playwright/test').APIRequestConte
   const { accessToken } = await session.json()
   const id = await restaurantId(request)
 
-  const belgrade = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Belgrade' }))
-  const date = {
-    year: belgrade.getFullYear(),
-    month: belgrade.getMonth() + 1,
-    day: belgrade.getDate(),
-  }
-  const iso = `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
+  // Tomorrow: booking into today only works while the restaurant is still serving, and the
+  // suite has to pass at midnight as well as at noon.
+  const iso = businessDate(1)
+  const [year, month, day] = iso.split('-').map(Number)
+  const date = { year: year!, month: month!, day: day! }
 
   const offers = await request.get(
     `${API}/restaurants/${id}/availability?date=${iso}&partySize=2`,
@@ -55,23 +53,24 @@ async function restaurantId(request: import('@playwright/test').APIRequestContex
  * service, its outbox, Kafka, the gateway's stream and into a floor nobody touched.
  */
 test('a booking made elsewhere appears on the floor without a refresh', async ({ as, request }) => {
-  const floor = await as('host')
-  await floor.goto(`/sala/${SLUG}`)
-  await expect(floor.getByText('Uživo')).toBeVisible()
+  // The day list rather than the floor's three-hour rail: the rail only shows what is
+  // arriving shortly, so asserting on it would tie the test to the hour it runs.
+  const staff = await as('host')
+  await staff.goto(`/sala/${SLUG}/rezervacije`)
+  await expectSignedIn(staff)
+  await staff.getByRole('textbox').first().fill(businessDate(1))
 
-  const rail = floor.getByRole('button', { name: 'Posadi' })
-  const before = await rail.count()
+  const rows = staff.getByText(/Potvrđena/)
+  const before = await rows.count()
 
   const created = await bookElsewhere(request)
-  // Nothing on offer means the restaurant is shut for the rest of today; there is no live
-  // update to observe, and pretending otherwise would be a test that lies about the hour.
-  test.skip(created === null, 'the restaurant is not serving any more today')
+  test.skip(created === null, 'nothing on offer tomorrow')
   expect(created!.ok(), await created!.text()).toBeTruthy()
 
   await expect(async () => {
-    expect(await rail.count()).toBeGreaterThan(before)
+    expect(await rows.count()).toBeGreaterThan(before)
   }).toPass({ timeout: 25_000 })
-  await expect(floor.getByText('Uživo Provera')).toBeVisible()
+  await expect(staff.getByText('Uživo Provera')).toBeVisible()
 })
 
 /** And a guest can do it through the site, with a hold to protect the table meanwhile. */
@@ -80,6 +79,9 @@ test('a guest books through the site, with the table held while they type', asyn
   await guest.goto(`/r/${SLUG}/rezervacija`)
   await expectSignedIn(guest)
 
+  // A day of its own. Tests that share one compete for the same tables, and a failure then
+  // says which test ran first rather than whether booking works.
+  await guest.getByLabel('Datum').fill(businessDate(3))
   await guest.getByRole('button', { name: '2', exact: true }).click()
   await guest.getByRole('button', { name: 'Dalje' }).click()
   await expect(guest.getByRole('heading', { name: 'Izaberite vreme' })).toBeVisible()
@@ -101,7 +103,10 @@ test('a guest books through the site, with the table held while they type', asyn
   await guest.getByLabel('Telefon').fill('+381641239876')
   await guest.getByRole('button', { name: 'Potvrdi rezervaciju' }).click()
 
-  await expect(guest.getByRole('heading', { name: 'Rezervacija je potvrđena' })).toBeVisible()
+  await expect(
+    guest.getByRole('heading', { name: 'Rezervacija je potvrđena' }),
+    await guest.locator('main').innerText(),
+  ).toBeVisible()
   await expect(guest.getByText(/RSV-/)).toBeVisible()
 })
 
@@ -121,6 +126,7 @@ test('a guest can find their own booking by its code', async ({ as }) => {
 test('the booking grid shows both services, each time once', async ({ as }) => {
   const page = await as('guest')
   await page.goto(`/r/${SLUG}/rezervacija`)
+  await page.getByLabel('Datum').fill(businessDate(5))
   await page.getByRole('button', { name: '2', exact: true }).click()
   await page.getByRole('button', { name: 'Dalje' }).click()
 

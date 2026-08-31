@@ -28,6 +28,7 @@ import com.reservario.reservation.application.ReservationLifecycleService
 import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.infrastructure.GuestRepository
+import com.reservario.reservation.infrastructure.HoldStore
 import com.reservario.reservation.infrastructure.ReservationProtos
 import com.reservario.reservation.infrastructure.ReservationProtos.toLocalDateOrNull
 import com.reservario.reservation.infrastructure.ReservationProtos.toUuidOrNull
@@ -47,6 +48,7 @@ class ReservationGrpcService(
     private val guests: GuestRepository,
     private val permissions: PermissionEvaluator,
     private val caller: CallerResolver,
+    private val holds: HoldStore,
 ) : ReservationServiceGrpcKt.ReservationServiceCoroutineImplBase() {
     override suspend fun createReservation(request: CreateReservationRequest): ProtoReservation =
         mapDomainErrors {
@@ -59,7 +61,16 @@ class ReservationGrpcService(
             if (request.source in STAFF_SOURCES) {
                 permissions.require(caller.require(), "reservation:create", restaurantId)
             }
-            if (request.tableUnitIdsList.isNotEmpty()) {
+            // Naming tables is only an *assignment* when the caller chose them. A guest who
+            // taps a time is handed specific units by the availability search and holds them
+            // while they type; sending those back is accepting an offer, not picking a
+            // table, and demanding `reservation:assign` for it made the guest booking flow —
+            // the product's main journey — impossible to complete.
+            val requestedUnits = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() }
+            val seatingAt = Instant.ofEpochSecond(request.seatingAt.seconds)
+            if (requestedUnits.isNotEmpty() &&
+                !holds.covers(restaurantId, requestedUnits, seatingAt, request.holdToken)
+            ) {
                 permissions.require(caller.require(), "reservation:assign", restaurantId)
             }
 
@@ -68,9 +79,9 @@ class ReservationGrpcService(
                     BookingRequest(
                         restaurantId = restaurantId,
                         date = date,
-                        seatingAt = Instant.ofEpochSecond(request.seatingAt.seconds),
+                        seatingAt = seatingAt,
                         partySize = request.partySize,
-                        requestedUnitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
+                        requestedUnitIds = requestedUnits,
                         contactName = request.contactName.ifBlank { actor?.displayName.orEmpty() },
                         contactPhone = request.contactPhone.ifBlank { null },
                         contactEmail = request.contactEmail.ifBlank { null },
