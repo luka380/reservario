@@ -41,10 +41,13 @@ Kotlin 2 · Spring Boot 3.5 · JDK 21 · Gradle (Kotlin DSL) · WebFlux + corout
 ## Running it
 
 ```bash
-cp deploy/.env.example deploy/.env      # set JWT keys and SEED_DEMO_DATA=true
-docker compose -f deploy/docker-compose.yml up -d --build
-cd web && npm install && npm run dev
+docker compose -f deploy/docker-compose.yml --profile services up -d --build
+node deploy/seed/seed.mjs               # a restaurant, a menu, staff and tonight's bookings
+cd web && npm install && npm run dev    # http://localhost:5173
 ```
+
+`node deploy/seed/reset.mjs` settles and closes every open table, so a demo — or the
+end-to-end suite — starts from a room worth showing.
 
 ## Documentation
 
@@ -58,4 +61,15 @@ cd web && npm install && npm run dev
 
 ## Status
 
-Design complete and approved. Implementation proceeds in phases.
+Phases 0–8 complete: the six services, the reactive gateway and the web client all run
+together, with 419 backend tests, 19 client tests and 8 end-to-end flows against the live
+stack. What remains is Phase 9 — seed polish, the visual design pass, and the presentation.
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile services up -d --build
+node deploy/seed/seed.mjs        # a restaurant, a menu, staff and tonight's bookings
+cd web && npm install && npm run dev
+```
+
+Sign in as `vlasnik@reservario.rs` (owner), `menadzer@` (manager), `domacin@` (host) or
+`konobar@` (server); the seed prints the passwords.
