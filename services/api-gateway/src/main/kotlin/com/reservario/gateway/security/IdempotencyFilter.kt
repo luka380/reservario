@@ -103,9 +103,13 @@ class IdempotencyFilter(
             // The first request is still in flight; telling the client to retry is honest.
             return write(exchange.response, HttpStatus.CONFLICT, IN_PROGRESS_BODY)
         }
+        // The original status is replayed too, not just the body. A retry that turned a 201
+        // into a 200 would tell the client its booking already existed when in fact this is
+        // the very response that created it.
+        val status = HttpStatus.valueOf(cached.substringBefore(SEPARATOR).toInt())
         exchange.response.headers.add(REPLAY_HEADER, "true")
         exchange.response.headers.contentType = MediaType.APPLICATION_JSON
-        return write(exchange.response, HttpStatus.OK, cached)
+        return write(exchange.response, status, cached.substringAfter(SEPARATOR))
     }
 
     /** Runs the request and remembers its response, so a retry gets the same answer. */
@@ -133,7 +137,8 @@ class IdempotencyFilter(
             Mono.defer {
                 val status = exchange.response.statusCode
                 if (status != null && status.is2xxSuccessful) {
-                    redis.opsForValue().set(redisKey, fingerprint + SEPARATOR + captured, TTL).then()
+                    val record = fingerprint + SEPARATOR + status.value() + SEPARATOR + captured
+                    redis.opsForValue().set(redisKey, record, TTL).then()
                 } else {
                     // A failed attempt should not be replayed; release the key so the caller
                     // can fix the problem and try again with the same one.

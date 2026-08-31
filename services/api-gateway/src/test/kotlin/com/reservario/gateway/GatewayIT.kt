@@ -258,7 +258,7 @@ class GatewayIT {
     // ---- pressing the button twice ----------------------------------------
 
     @Test
-    fun `the same key books once and replays the same answer`() {
+    fun `the same key books once and replays the same answer with the same status`() {
         val body = mapOf("partySize" to 2, "contactName" to "Ana Jovanović")
         val key = UUID.randomUUID().toString()
 
@@ -284,7 +284,7 @@ class GatewayIT {
                 .bodyValue(body)
                 .exchange()
                 .expectStatus()
-                .isOk
+                .isCreated
                 .expectHeader()
                 .valueEquals("Idempotent-Replay", "true")
                 .expectBody()

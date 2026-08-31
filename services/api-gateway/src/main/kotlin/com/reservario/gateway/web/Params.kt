@@ -64,7 +64,7 @@ object Params {
                         .setNanos(value.nano)
                         .build()
                 }
-            } catch (_: Exception) {
+            } catch (_: DateTimeParseException) {
                 throw GatewayException(
                     HttpStatus.BAD_REQUEST,
                     "INVALID",
