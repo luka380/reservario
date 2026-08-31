@@ -79,34 +79,46 @@ class ProblemDetails {
         return ResponseEntity.status(status).body(problem)
     }
 
+    /**
+     * The domain code decides when it has an opinion; otherwise the transport does.
+     *
+     * Two tables rather than one long `when`, because they answer different questions: what
+     * this failure *means* to a client, and, when nothing said, how the call ended.
+     */
     private fun httpStatusFor(
         grpcCode: Status.Code,
         domainCode: String,
-    ): HttpStatus =
-        when {
-            // A taken table is a conflict, not a bad request: nothing about the request was wrong.
-            domainCode == "SLOT_TAKEN" -> HttpStatus.CONFLICT
-            domainCode == "STALE_VERSION" -> HttpStatus.CONFLICT
-            domainCode == "IDEMPOTENCY_KEY_REUSE" -> HttpStatus.UNPROCESSABLE_ENTITY
-            // 401, not 403: the client's move is to refresh its token and try again, which is
-            // exactly the distinction PERMISSION_DENIED does not carry.
-            domainCode == "UNAUTHENTICATED" -> HttpStatus.UNAUTHORIZED
-            domainCode == "PARTY_TOO_LARGE" -> HttpStatus.UNPROCESSABLE_ENTITY
-            grpcCode == Status.Code.NOT_FOUND -> HttpStatus.NOT_FOUND
-            grpcCode == Status.Code.PERMISSION_DENIED -> HttpStatus.FORBIDDEN
-            grpcCode == Status.Code.UNAUTHENTICATED -> HttpStatus.UNAUTHORIZED
-            grpcCode == Status.Code.INVALID_ARGUMENT -> HttpStatus.BAD_REQUEST
-            grpcCode == Status.Code.OUT_OF_RANGE -> HttpStatus.UNPROCESSABLE_ENTITY
-            grpcCode == Status.Code.FAILED_PRECONDITION -> HttpStatus.CONFLICT
-            grpcCode == Status.Code.ALREADY_EXISTS -> HttpStatus.CONFLICT
-            grpcCode == Status.Code.ABORTED -> HttpStatus.CONFLICT
-            grpcCode == Status.Code.RESOURCE_EXHAUSTED -> HttpStatus.TOO_MANY_REQUESTS
-            grpcCode == Status.Code.UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE
-            else -> HttpStatus.INTERNAL_SERVER_ERROR
-        }
+    ): HttpStatus = BY_DOMAIN_CODE[domainCode] ?: BY_GRPC_CODE[grpcCode] ?: HttpStatus.INTERNAL_SERVER_ERROR
 
     private companion object {
         val DETAIL_KEYS = listOf("alternatives", "max", "horizonDays", "permission", "retryAfter", "field", "date")
+
+        /** Where the domain's meaning outranks the transport's. */
+        val BY_DOMAIN_CODE =
+            mapOf(
+                // A taken table is a conflict, not a bad request: nothing about the request was wrong.
+                "SLOT_TAKEN" to HttpStatus.CONFLICT,
+                "STALE_VERSION" to HttpStatus.CONFLICT,
+                "IDEMPOTENCY_KEY_REUSE" to HttpStatus.UNPROCESSABLE_ENTITY,
+                "PARTY_TOO_LARGE" to HttpStatus.UNPROCESSABLE_ENTITY,
+                // 401, not 403: the client's move is to refresh its token and try again, which
+                // is exactly the distinction PERMISSION_DENIED does not carry.
+                "UNAUTHENTICATED" to HttpStatus.UNAUTHORIZED,
+            )
+
+        val BY_GRPC_CODE =
+            mapOf(
+                Status.Code.NOT_FOUND to HttpStatus.NOT_FOUND,
+                Status.Code.PERMISSION_DENIED to HttpStatus.FORBIDDEN,
+                Status.Code.UNAUTHENTICATED to HttpStatus.UNAUTHORIZED,
+                Status.Code.INVALID_ARGUMENT to HttpStatus.BAD_REQUEST,
+                Status.Code.OUT_OF_RANGE to HttpStatus.UNPROCESSABLE_ENTITY,
+                Status.Code.FAILED_PRECONDITION to HttpStatus.CONFLICT,
+                Status.Code.ALREADY_EXISTS to HttpStatus.CONFLICT,
+                Status.Code.ABORTED to HttpStatus.CONFLICT,
+                Status.Code.RESOURCE_EXHAUSTED to HttpStatus.TOO_MANY_REQUESTS,
+                Status.Code.UNAVAILABLE to HttpStatus.SERVICE_UNAVAILABLE,
+            )
     }
 }
 
@@ -116,4 +128,5 @@ class GatewayException(
     val code: String,
     override val message: String,
     val metadata: Map<String, String> = emptyMap(),
-) : RuntimeException(message)
+    cause: Throwable? = null,
+) : RuntimeException(message, cause)

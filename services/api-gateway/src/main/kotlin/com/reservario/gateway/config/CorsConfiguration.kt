@@ -33,10 +33,15 @@ class CorsConfiguration {
                 allowedHeaders = listOf("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id")
                 exposedHeaders = listOf("X-Correlation-Id", "Idempotent-Replay", "Retry-After")
                 allowCredentials = true
-                maxAge = 3600
+                maxAge = PREFLIGHT_CACHE_SECONDS
             }
         return CorsWebFilter(
             UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/**", config) },
         )
+    }
+
+    private companion object {
+        /** An hour: the allowed methods and headers change only when this file does. */
+        const val PREFLIGHT_CACHE_SECONDS = 3600L
     }
 }

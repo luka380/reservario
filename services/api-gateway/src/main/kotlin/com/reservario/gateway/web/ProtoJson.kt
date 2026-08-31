@@ -20,7 +20,7 @@ class ProtoJson {
     private val printer: JsonFormat.Printer =
         JsonFormat
             .printer()
-            .includingDefaultValueFields()
+            .alwaysPrintFieldsWithNoPresence()
             .omittingInsignificantWhitespace()
 
     private val parser: JsonFormat.Parser = JsonFormat.parser().ignoringUnknownFields()
@@ -42,10 +42,13 @@ class ProtoJson {
             try {
                 parser.merge(body, builder)
             } catch (e: com.google.protobuf.InvalidProtocolBufferException) {
+                // Protobuf's message names the offending field, which is the useful half; the
+                // cause is carried so a stack trace still leads back here.
                 throw GatewayException(
                     HttpStatus.BAD_REQUEST,
                     "INVALID",
                     e.message ?: "Telo zahteva nije ispravno",
+                    cause = e,
                 )
             }
         }
