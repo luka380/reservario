@@ -100,20 +100,39 @@ export default function Floor() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['day-grid', restaurantId] }),
   })
 
-  const walkInKey = useActionKey()
-  const walkIn = useMutation({
-    mutationFn: (units: { ids: string[]; labels: string[]; guests: number }) =>
+  /**
+   * The reservation already sitting at a selected table, if there is one.
+   *
+   * Opening a bill on a seated party is not a walk-in, and treating it as one loses the
+   * link between the table and the booking — the guest count, the name, and the thread the
+   * timeline follows from the reservation through to the receipt.
+   */
+  const seatedHere = useMemo(() => {
+    if (selected.length === 0) return null
+    return (
+      (reservations.data?.reservations ?? []).find(
+        (reservation) =>
+          reservation.status === 'SEATED' &&
+          reservation.tableUnitIds.some((unit) => selected.includes(unit.value)),
+      ) ?? null
+    )
+  }, [reservations.data, selected])
+
+  const openKey = useActionKey()
+  const openSession = useMutation({
+    mutationFn: (units: { ids: string[]; labels: string[] }) =>
       pos.open(
         restaurantId!,
         {
+          ...(seatedHere ? { reservationId: { value: seatedHere.id!.value } } : {}),
           tableUnitIds: units.ids.map((value) => ({ value })),
           tableLabels: units.labels,
-          guestCount: units.guests,
+          guestCount: seatedHere?.partySize ?? 2,
         },
-        walkInKey.current(),
+        openKey.current(),
       ),
     onSuccess: (session) => {
-      walkInKey.done()
+      openKey.done()
       setSelected([])
       void navigate(`/sala/${slug}/sto/${session.id!.value}`)
     },
@@ -153,17 +172,17 @@ export default function Floor() {
         <span style={{ color: 'var(--c-text-dim)' }}>{t('floor.selected', { count: selected.length })}</span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--sp-2)' }}>
           <Button
+            variant={seatedHere ? 'primary' : 'ghost'}
             disabled={selected.length === 0}
             disabledReason={selected.length === 0 ? t('floor.selected', { count: 0 }) : undefined}
             onClick={() =>
-              walkIn.mutate({
+              openSession.mutate({
                 ids: selected,
                 labels: selected.map((id) => labelOf(plan.data?.tables ?? [], id)),
-                guests: 2,
               })
             }
           >
-            {t('floor.walkIn')}
+            {seatedHere ? t('floor.openSession') : t('floor.walkIn')}
           </Button>
           <Link to={`/sala/${slug}/rezervacije`}>
             <Button>{t('nav.guest')}</Button>
@@ -171,9 +190,9 @@ export default function Floor() {
         </div>
       </div>
 
-      {(seat.error != null || walkIn.error != null || merge.error != null) && (
+      {(seat.error != null || openSession.error != null || merge.error != null) && (
         <div style={{ padding: 'var(--sp-3)' }}>
-          <ErrorNotice error={seat.error ?? walkIn.error ?? merge.error} />
+          <ErrorNotice error={seat.error ?? openSession.error ?? merge.error} />
         </div>
       )}
 
