@@ -48,25 +48,27 @@ class MenuAdminRepository(
     private val jdbc: JdbcClient,
     private val menu: MenuRepository,
 ) {
+    /** Creates a menu, or updates the one already carrying that name. See [upsertTaxRate]. */
     fun upsertMenu(
         restaurantId: UUID,
         id: UUID?,
         name: String,
         status: String,
     ): UUID {
-        val menuId = id ?: Uuid7.generate()
-        jdbc
+        val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
+        return jdbc
             .sql(
                 """
                 INSERT INTO menu (id, restaurant_id, name, status) VALUES (:id, :restaurant, :name, :status)
-                ON CONFLICT (id) DO UPDATE SET name = excluded.name, status = excluded.status
+                ON CONFLICT $conflict DO UPDATE SET name = excluded.name, status = excluded.status
+                RETURNING id
                 """.trimIndent(),
-            ).param("id", menuId)
+            ).param("id", id ?: Uuid7.generate())
             .param("restaurant", restaurantId)
             .param("name", name)
             .param("status", status)
-            .update()
-        return menuId
+            .query(UUID::class.java)
+            .single()
     }
 
     fun upsertSection(
@@ -160,6 +162,7 @@ class MenuAdminRepository(
         jdbc.sql("UPDATE menu_item SET status = 'RETIRED', available = false WHERE id = :id").param("id", itemId).update()
     }
 
+    /** Creates a price list, or updates the one already carrying that name. See [upsertTaxRate]. */
     fun upsertPriceList(
         restaurantId: UUID,
         id: UUID?,
@@ -168,24 +171,25 @@ class MenuAdminRepository(
         from: LocalDate?,
         to: LocalDate?,
     ): UUID {
-        val listId = id ?: Uuid7.generate()
-        jdbc
+        val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
+        return jdbc
             .sql(
                 """
                 INSERT INTO price_list (id, restaurant_id, name, priority, active_from, active_to)
                 VALUES (:id, :restaurant, :name, :priority, :from, :to)
-                ON CONFLICT (id) DO UPDATE
+                ON CONFLICT $conflict DO UPDATE
                 SET name = excluded.name, priority = excluded.priority,
                     active_from = excluded.active_from, active_to = excluded.active_to
+                RETURNING id
                 """.trimIndent(),
-            ).param("id", listId)
+            ).param("id", id ?: Uuid7.generate())
             .param("restaurant", restaurantId)
             .param("name", name)
             .param("priority", priority)
             .param("from", from?.let(java.sql.Date::valueOf))
             .param("to", to?.let(java.sql.Date::valueOf))
-            .update()
-        return listId
+            .query(UUID::class.java)
+            .single()
     }
 
     /**
@@ -267,6 +271,19 @@ class MenuAdminRepository(
         return groupId
     }
 
+    /**
+     * Creates a tax rate, or updates the one already carrying that name.
+     *
+     * Two conflict targets, chosen by what the caller knows. With an id it means "change
+     * *this* rate", which may include renaming it. Without one it means "the restaurant's
+     * PDV 20%, whatever its id is" — and matching on the natural key is the only way to
+     * honour that, because a caller who has never seen this restaurant's rates cannot
+     * supply a uuid and there is no endpoint that would tell them one.
+     *
+     * Conflicting only on `id` made this an upsert that could not be called twice: the
+     * second call generated a fresh uuid, inserted a second `PDV 20%`, and met
+     * `UNIQUE (restaurant_id, name)` as a 500.
+     */
     fun upsertTaxRate(
         restaurantId: UUID,
         id: UUID?,
@@ -274,22 +291,25 @@ class MenuAdminRepository(
         percent: BigDecimal,
         isDefault: Boolean,
     ): UUID {
-        val rateId = id ?: Uuid7.generate()
-        jdbc
+        val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
+        return jdbc
             .sql(
                 """
                 INSERT INTO tax_rate (id, restaurant_id, name, percent, is_default)
                 VALUES (:id, :restaurant, :name, :percent, :isDefault)
-                ON CONFLICT (id) DO UPDATE
+                ON CONFLICT $conflict DO UPDATE
                 SET name = excluded.name, percent = excluded.percent, is_default = excluded.is_default
+                RETURNING id
                 """.trimIndent(),
-            ).param("id", rateId)
+            ).param("id", id ?: Uuid7.generate())
             .param("restaurant", restaurantId)
             .param("name", name)
             .param("percent", percent)
             .param("isDefault", isDefault)
-            .update()
-        return rateId
+            .query(UUID::class.java)
+            // The returned id is the existing row's when the name already existed, not the
+            // one we would have generated — the caller needs the real one to price against.
+            .single()
     }
 
     /** The menu as it stands at [at], with each item's price already resolved. */
