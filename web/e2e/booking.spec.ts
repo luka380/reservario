@@ -70,7 +70,8 @@ test('a booking made elsewhere appears on the floor without a refresh', async ({
   await expect(async () => {
     expect(await rows.count()).toBeGreaterThan(before)
   }).toPass({ timeout: 25_000 })
-  await expect(staff.getByText('Uživo Provera')).toBeVisible()
+  // first(): earlier runs of this suite leave their own bookings on that day.
+  await expect(staff.getByText('Uživo Provera').first()).toBeVisible()
 })
 
 /** And a guest can do it through the site, with a hold to protect the table meanwhile. */
