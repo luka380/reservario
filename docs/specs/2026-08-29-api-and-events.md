@@ -250,29 +250,70 @@ Consumers are idempotent on `event_id`; a redelivery is a no-op, not a duplicate
 
 ## 6. REST surface at the gateway
 
-JSON, `camelCase`, RFC 9457 problem details on error. Every mutating route requires an `Idempotency-Key`.
+JSON, `camelCase`, RFC 9457 problem details on error. Request and response bodies are the
+protobuf JSON mapping of the contract messages, so the browser's generated types and the
+services' messages cannot drift apart.
+
+**Everything scoped to a restaurant lives under `/api/restaurants/{id}/`.** A session id or a
+reservation id would identify the row perfectly well, but roles are held *at a restaurant* —
+the gateway cannot pre-check a permission until it knows which one, and looking it up would
+mean a round trip before the check that exists to avoid one. The path carries it, and the path
+wins over anything in the body: a request cannot switch restaurants by saying so.
 
 | Method | Path | Permission |
 |---|---|---|
-| `POST` | `/api/auth/register` · `/login` · `/refresh` · `/logout` · `/password/reset` | public |
-| `GET` | `/api/me` | authenticated |
-| `GET` | `/api/restaurants` · `/api/restaurants/{slug}` | public |
-| `GET` | `/api/restaurants/{id}/availability?date&party&at&window` | public |
-| `POST` | `/api/reservations` | `reservation:create` |
-| `GET` | `/api/reservations?restaurant&date&status` | `reservation:read` (own only for customers) |
-| `PATCH`/`DELETE` | `/api/reservations/{id}` | `reservation:modify` / `reservation:cancel` |
-| `POST` | `/api/reservations/{id}/seat` · `/tables` · `/no-show` | `reservation:seat` · `reservation:assign` |
-| `GET` | `/api/restaurants/{id}/floor?date` | `reservation:read` |
-| `GET`/`PUT` | `/api/restaurants/{id}/floorplan` | `floorplan:manage` |
-| `GET`/`POST` | `/api/restaurants/{id}/schedule/plans` · `/rules` · `/preview` | `schedule:read` · `schedule:write:template` |
-| `PATCH` | `/api/restaurants/{id}/schedule/days/{date}` | `schedule:write:today` (today) or `schedule:override:future` |
-| `GET`/`POST` | `/api/restaurants/{id}/staff` · `/shifts` · `/assignments` | `staff:*` |
-| `GET`/`POST` | `/api/restaurants/{id}/menu` · `/items` · `/prices` | `menu:read` · `menu:manage` · `price:manage` |
-| `POST` | `/api/sessions` · `/api/sessions/{id}/lines` · `/void` · `/fire` | `order:*` |
-| `POST` | `/api/sessions/{id}/bills` · `/split` · `/discount` · `/payments` · `/receipt` | `bill:split` · `discount:apply` · `payment:take` · `receipt:issue` |
-| `GET` | `/api/timeline/{streamType}/{id}` · `/api/restaurants/{id}/timeline` | `timeline:read` |
-| `GET` | `/api/notifications` · `POST /api/notifications/{id}/read` | authenticated |
-| `GET` | `/api/events/stream?restaurant={id}` | SSE, `reservation:read` |
+| `POST` | `/api/auth/register` · `/login` · `/refresh` · `/logout` | public |
+| `GET` | `/api/auth/me` | authenticated |
+| `GET` | `/api/me/permissions?restaurantId` · `/api/me/reservations` | authenticated |
+| `GET` | `/api/restaurants` · `/api/restaurants/{idOrSlug}` | public |
+| `POST` | `/api/restaurants` | `restaurant:write` (global) |
+| `PUT` | `/api/restaurants/{id}` | `restaurant:write` |
+| `GET` | `/api/restaurants/{id}/availability?date&partySize&preferredAt&windowMinutes&areaId` | public |
+| `GET` | `/api/restaurants/{id}/day-grid?date` | `reservation:read` |
+| `POST`/`DELETE` | `/api/restaurants/{id}/holds` | authenticated |
+| `GET` | `/api/restaurants/{id}/floor-plan?includeRetired` | public · `floorplan:manage` for retired |
+| `PUT`/`DELETE` | `/api/restaurants/{id}/areas` · `/tables` · `/combinations` | `floorplan:manage` |
+| `POST` | `/api/restaurants/{id}/tables/{tableId}/status` · `/split` · `/unsplit` | `table:manage` |
+| `POST`/`GET` | `/api/restaurants/{id}/reservations` | `reservation:create` · `reservation:read` |
+| `GET`/`PUT` | `/api/reservations/{idOrCode}` | authenticated (the service authorises the row) |
+| `POST` | `/api/reservations/{id}/cancel` · `/seat` · `/complete` · `/no-show` · `/tables` | authenticated (as above) |
+| `POST`/`DELETE` | `/api/restaurants/{id}/blocks` | `table:manage` |
+| `GET`/`PUT` | `/api/restaurants/{id}/guests` | `reservation:read` · `reservation:modify` |
+| `GET`/`PUT` | `/api/restaurants/{id}/schedule/plans` · `/plans/{id}/rules` · `/turn-times` | `schedule:read` · `schedule:write:template` |
+| `GET` | `/api/restaurants/{id}/schedule/preview?days` | `schedule:read` |
+| `POST` | `/api/restaurants/{id}/schedule/materialize?days` | `schedule:write:template` |
+| `GET` | `/api/restaurants/{id}/days` · `/days/{date}` | public |
+| `POST` | `/api/restaurants/{id}/days/{date}/override` | `schedule:override:future` |
+| `POST` | `/api/restaurants/{id}/days/today` | `schedule:write:today` |
+| `GET`/`PUT`/`DELETE` | `/api/restaurants/{id}/staff` · `/sections` | `staff:read` · `staff:manage` · `assignment:manage` |
+| `POST`/`DELETE` | `/api/restaurants/{id}/shifts` · `/shifts/publish` | `shift:manage` |
+| `POST` | `/api/restaurants/{id}/assignments` | `assignment:manage` |
+| `GET` | `/api/restaurants/{id}/roster?date` | `staff:read` |
+| `GET` | `/api/restaurants/{id}/menu?menuId&at&includeUnavailable` | public · `menu:manage` for unavailable |
+| `PUT`/`DELETE` | `/api/restaurants/{id}/menu` · `/items` · `/modifier-groups` | `menu:manage` |
+| `PUT`/`POST` | `/api/restaurants/{id}/menu/price-lists` · `/prices` · `/tax-rates` | `price:manage` |
+| `GET`/`POST` | `/api/restaurants/{id}/sessions` · `/sessions/{id}/lines` | `order:create` |
+| `POST`/`PUT` | `/sessions/{id}/move` · `/close` · `/lines/{id}` · `/courses/{n}/fire` · `/lines/{id}/serve` | `order:modify` |
+| `DELETE` | `/api/restaurants/{id}/sessions/{id}/lines/{lineId}` | `order:void` |
+| `GET`/`POST` | `/api/restaurants/{id}/sessions/{id}/bills` · `/bills/split` | `order:create` · `bill:split` |
+| `POST` | `/api/restaurants/{id}/sessions/{id}/bills/{billId}/discount` | `discount:apply` |
+| `POST` | `/api/restaurants/{id}/bills/{billId}/payments` | `payment:take` |
+| `GET`/`POST` | `/api/restaurants/{id}/bills/{billId}/receipt` · `/receipt/reprint` | `receipt:issue` · `receipt:reprint` |
+| `GET` | `/api/restaurants/{id}/timeline` · `/timeline/{streamType}/{streamId}` · `/timeline/search` | `timeline:read` |
+| `GET`/`POST` | `/api/notifications` · `/{id}/read` · `/read-all` · `/unread-count` | authenticated |
+| `GET`/`POST`/`DELETE` | `/api/restaurants/{id}/users` · `/users/roles` | `user:manage` |
+| `GET` | `/api/restaurants/{id}/events` | SSE, `reservation:read` |
+
+Four routes are marked *authenticated* rather than carrying a permission, and that is
+deliberate: whether a guest may cancel a booking depends on whether it is *their* booking,
+which needs the row. Those decisions belong to reservation-service, which has it. The gateway
+insists only that somebody is signed in.
+
+`Idempotency-Key` is honoured on any `POST` and required on none. A required header turns a
+client that forgets it into a failure, and the operations where a duplicate would actually
+cost something are already guarded underneath — a second booking for the same table and time
+hits the exclusion constraint, and a receipt is idempotent per bill. The key exists so a retry
+gets the *same answer* rather than a second attempt at one.
 
 ## 7. Errors
 
