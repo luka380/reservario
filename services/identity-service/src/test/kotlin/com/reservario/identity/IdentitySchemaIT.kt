@@ -180,6 +180,25 @@ class IdentitySchemaIT {
         assertTrue("schedule:write:template" !in customer)
     }
 
+    /**
+     * The one grant a customer must never hold.
+     *
+     * CUSTOMER is assigned at GLOBAL scope — a guest books wherever they like rather than
+     * belonging to one restaurant — and a global role applies at every restaurant. So a
+     * permission granted to CUSTOMER is granted at every restaurant in the system, and
+     * `reservation:read` guards the evening's book: names, phone numbers, who is sitting
+     * where. Nothing a guest legitimately does needs it; their own bookings are reached by
+     * ownership, which is checked before any permission.
+     */
+    @Test
+    fun `a customer cannot read a restaurant's book`() {
+        val customer = permissionsOf("CUSTOMER")
+
+        assertTrue("reservation:read" !in customer, "a global grant here exposes every restaurant's guest list")
+        assertTrue("reservation:create" in customer, "but they must still be able to book")
+        assertTrue("reservation:cancel" in customer, "and cancel, which the row's owner check authorises")
+    }
+
     @Test
     fun `a server may take payments but not void or discount`() {
         val server = permissionsOf("SERVER")
