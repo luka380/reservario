@@ -5,12 +5,15 @@ import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.reservation.v1.Guest
 import com.reservario.contracts.reservation.v1.Reservation
 import com.reservario.contracts.reservation.v1.ReservationChanged
+import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.notification.application.EmailDispatcher
 import com.reservario.notification.application.NotificationService
 import com.reservario.notification.application.ReminderJob
 import com.reservario.notification.infrastructure.EmailRepository
 import com.reservario.notification.infrastructure.NotificationRepository
 import com.reservario.notification.infrastructure.ReservationEventConsumer
+import com.reservario.notification.infrastructure.RestaurantEventConsumer
+import com.reservario.notification.infrastructure.RestaurantNames
 import com.reservario.notification.infrastructure.UpcomingRepository
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.messaging.IdempotentConsumer
@@ -32,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import com.google.protobuf.Any as ProtoAny
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
+import com.reservario.contracts.restaurant.v1.Restaurant as ProtoRestaurant
 
 @Tag("integration")
 class NotificationIT {
@@ -44,7 +48,10 @@ class NotificationIT {
     private val emails = EmailRepository(jdbc)
     private val upcoming = UpcomingRepository(jdbc)
     private val service = NotificationService(notifications, emails)
-    private val consumer = ReservationEventConsumer(service, upcoming, IdempotentConsumer(jdbc), transactions)
+    private val restaurantNames = RestaurantNames(jdbc)
+    private val consumer =
+        ReservationEventConsumer(service, upcoming, IdempotentConsumer(jdbc), transactions, restaurantNames)
+    private val restaurantConsumer = RestaurantEventConsumer(restaurantNames, IdempotentConsumer(jdbc), transactions)
 
     /** Records what would have been sent, and can be told to fail. */
     private class RecordingMailSender : JavaMailSenderImpl() {
@@ -113,6 +120,75 @@ class NotificationIT {
                         .build(),
                 ),
             ).build()
+    }
+
+    /** A `restaurant.changed` event, which is the only kind this service listens to. */
+    private fun restaurantEvent(name: String): EventEnvelope =
+        EventEnvelope
+            .newBuilder()
+            .setEventId(protoUuid(Uuid7.generate()))
+            .setEventType("restaurant.changed")
+            .setRestaurantId(protoUuid(restaurantId))
+            .setStreamId(protoUuid(restaurantId))
+            .setOccurredAt(Timestamp.newBuilder().setSeconds(Instant.now().epochSecond).build())
+            .setPayload(
+                ProtoAny.pack(
+                    RestaurantChanged
+                        .newBuilder()
+                        .setRestaurant(
+                            ProtoRestaurant
+                                .newBuilder()
+                                .setId(protoUuid(restaurantId))
+                                .setName(name)
+                                .setTimezone("Europe/Belgrade")
+                                .build(),
+                        ).build(),
+                ),
+            ).build()
+
+    // ---- which restaurant the table is at ----------------------------------
+
+    /**
+     * An email has to say where the table is.
+     *
+     * A reservation event carries a snapshot of the booking but not of the restaurant, and
+     * calling restaurant-service here would put it on the path of sending mail. So this
+     * service keeps its own copy, built from the events restaurant-service already publishes.
+     */
+    @Test
+    fun `a confirmation names the restaurant once its event has arrived`() {
+        restaurantConsumer.record(restaurantEvent("Tri šešira"))
+
+        consumer.handle(event("confirmed"))
+
+        // Claimed once: claiming marks the message in flight, so asking twice finds nothing.
+        val subject = emails.claim(10).single().subject
+        assertTrue(subject.contains("Tri šešira"), "the subject should name the restaurant, got: $subject")
+    }
+
+    @Test
+    fun `a confirmation still goes out before that event has arrived`() {
+        // A guest whose booking beats the restaurant's own event should still be told. A
+        // slightly generic subject beats no email.
+        consumer.handle(event("confirmed"))
+
+        assertEquals(1, emails.countByStatus("PENDING"))
+    }
+
+    @Test
+    fun `a renamed restaurant is reflected in the next email`() {
+        restaurantConsumer.record(restaurantEvent("Tri šešira"))
+        restaurantConsumer.record(restaurantEvent("Tri šešira — Skadarlija"))
+
+        consumer.handle(event("confirmed"))
+
+        assertTrue(
+            emails
+                .claim(10)
+                .single()
+                .subject
+                .contains("Skadarlija"),
+        )
     }
 
     // ---- delivery ----------------------------------------------------------

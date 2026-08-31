@@ -27,6 +27,7 @@ class ReservationEventConsumer(
     private val upcoming: UpcomingRepository,
     private val idempotency: IdempotentConsumer,
     private val transactions: TransactionTemplate,
+    private val restaurants: RestaurantNames,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -56,12 +57,17 @@ class ReservationEventConsumer(
         val kind = KINDS[envelope.eventType] ?: return
         val event = envelope.payload.unpack(ReservationChanged::class.java)
         val reservation = event.reservation
+        val restaurantId = UUID.fromString(envelope.restaurantId.value)
+        // The replica, or the platform's name if this service has not seen the restaurant
+        // yet. A guest whose confirmation arrives before the restaurant's event should still
+        // get it; a slightly generic subject beats no email.
+        val restaurantName = restaurants.nameOf(restaurantId) ?: RESTAURANT_FALLBACK
 
         val summary =
             ReservationSummary(
                 code = reservation.code,
                 guestName = reservation.contactName,
-                restaurantName = RESTAURANT_FALLBACK,
+                restaurantName = restaurantName,
                 seatingAt = Instant.ofEpochSecond(reservation.seatingAt.seconds),
                 partySize = reservation.partySize,
                 tableLabels = reservation.tableLabelsList.toList(),
@@ -70,8 +76,8 @@ class ReservationEventConsumer(
         upcoming.upsert(
             UpcomingReservation(
                 reservationId = UUID.fromString(reservation.id.value),
-                restaurantId = UUID.fromString(event.restaurantId.value),
-                restaurantName = RESTAURANT_FALLBACK,
+                restaurantId = restaurantId,
+                restaurantName = restaurantName,
                 guestUserId =
                     reservation.guest.userId.value
                         .takeIf(String::isNotBlank)
@@ -110,9 +116,12 @@ class ReservationEventConsumer(
             )
 
         /**
-         * The reservation event does not carry the restaurant's name, and looking it up here
-         * would put another service on the path of sending an email. Phase 9's seed adds a
-         * small replica of restaurant names; until then the message names the platform.
+         * Used only until this service has seen the restaurant's own event.
+         *
+         * A reservation event carries a snapshot of the booking but not of the restaurant,
+         * and calling restaurant-service here would put it on the path of sending an email.
+         * [RestaurantNames] keeps a replica instead; this is what a message says in the gap
+         * before the first `restaurant.changed` arrives.
          */
         const val RESTAURANT_FALLBACK = "Reservario"
     }
