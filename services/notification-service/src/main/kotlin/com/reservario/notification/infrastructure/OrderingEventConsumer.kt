@@ -7,6 +7,7 @@ import com.reservario.notification.application.NotificationService
 import com.reservario.notification.application.Recipient
 import com.reservario.notification.domain.Language
 import com.reservario.notification.domain.ReceiptNotice
+import com.reservario.platform.events.EventReader
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -22,7 +23,6 @@ class OrderingEventConsumer(
     @KafkaListener(
         topics = [TOPIC],
         groupId = "notification-service-receipts",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
         events.decode(payload)?.let(::handle)

@@ -11,6 +11,7 @@ import com.reservario.notification.application.Recipient
 import com.reservario.notification.domain.NotificationKind
 import com.reservario.notification.domain.RoleNotice
 import com.reservario.notification.domain.ShiftNotice
+import com.reservario.platform.events.EventReader
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import java.time.Clock
@@ -29,7 +30,6 @@ class StaffEventConsumer(
     @KafkaListener(
         topics = [RESTAURANT_TOPIC, IDENTITY_TOPIC],
         groupId = "notification-service-staff",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
         events.decode(payload)?.let(::handle)

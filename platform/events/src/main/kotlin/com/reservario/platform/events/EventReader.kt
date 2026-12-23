@@ -1,17 +1,13 @@
-package com.reservario.notification.infrastructure
+package com.reservario.platform.events
 
 import com.google.protobuf.InvalidProtocolBufferException
 import com.reservario.contracts.common.v1.EventEnvelope
-import com.reservario.platform.grpc.WireValues
 import com.reservario.platform.messaging.IdempotentConsumer
 import org.slf4j.LoggerFactory
-import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
-import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 
-/** Every topic this service reads is read the same way: decode, once each, in one transaction. */
-@Component
+/** Every topic is read the same way: decode, then once each, in one transaction with what it changes. */
 class EventReader(
     private val idempotency: IdempotentConsumer,
     private val transactions: TransactionTemplate,
@@ -27,17 +23,10 @@ class EventReader(
             null
         }
 
+    /** Runs [action] unless this event has been handled before. Returns whether it ran. */
     fun once(
         envelope: EventEnvelope,
-        consumer: String,
+        topic: String,
         action: () -> Unit,
-    ) {
-        transactions.executeWithoutResult {
-            idempotency.once(UUID.fromString(envelope.eventId.value), consumer) { action() }
-        }
-    }
+    ): Boolean = transactions.execute { idempotency.once(UUID.fromString(envelope.eventId.value), topic, action) }
 }
-
-internal fun ProtoUuid.toUuidOrNull(): UUID? = WireValues.uuidOrNull(value)
-
-internal fun ProtoUuid.toUuid(): UUID = UUID.fromString(value)

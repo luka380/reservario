@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import tools.jackson.databind.ObjectMapper
 import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Instant
 import java.util.UUID
 
 class OutboxRepository(
@@ -72,26 +74,37 @@ class OutboxRepository(
             .update()
     }
 
-    /** Increments the attempt counter, and gives up once [maxAttempts] is reached. */
-    fun markAttemptFailed(
+    /** Notes that it was tried, and leaves it to be tried again. */
+    fun markAttempt(
         id: UUID,
         error: String,
-        maxAttempts: Int,
+    ) = noteFailure(id, error, OutboxStatus.PENDING)
+
+    /** Sets it aside for good, with the reason. */
+    fun markFailed(
+        id: UUID,
+        error: String,
+    ) = noteFailure(id, error, OutboxStatus.FAILED)
+
+    private fun noteFailure(
+        id: UUID,
+        error: String,
+        status: OutboxStatus,
     ) {
         jdbc
-            .sql(
-                """
-                UPDATE outbox_event
-                SET attempts = attempts + 1,
-                    last_error = :error,
-                    status = CASE WHEN attempts + 1 >= :maxAttempts THEN 'FAILED' ELSE 'PENDING' END
-                WHERE id = :id
-                """.trimIndent(),
-            ).param("id", id)
+            .sql("UPDATE outbox_event SET attempts = attempts + 1, last_error = :error, status = :status WHERE id = :id")
+            .param("id", id)
             .param("error", error.take(MAX_ERROR_LENGTH))
-            .param("maxAttempts", maxAttempts)
+            .param("status", status.name)
             .update()
     }
+
+    /** What the broker has had for a while is of no more use here. */
+    fun deletePublishedBefore(moment: Instant): Int =
+        jdbc
+            .sql("DELETE FROM outbox_event WHERE status = 'PUBLISHED' AND published_at < :moment")
+            .param("moment", Timestamp.from(moment))
+            .update()
 
     fun findById(id: UUID): OutboxRecord? =
         jdbc
@@ -107,12 +120,6 @@ class OutboxRepository(
             .param("status", status.name)
             .query(Int::class.java)
             .single()
-
-    /** Puts records that exhausted their retries back in the queue, for an operator to trigger. */
-    fun requeueFailed(): Int =
-        jdbc
-            .sql("UPDATE outbox_event SET status = 'PENDING', attempts = 0 WHERE status = 'FAILED'")
-            .update()
 
     @Suppress("UNUSED_PARAMETER")
     private fun mapRow(

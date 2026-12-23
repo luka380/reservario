@@ -42,7 +42,6 @@ class LiveEvents {
     // a screen connected to the wrong instance would simply never see the event.
     @KafkaListener(
         topics = [RESTAURANT_TOPIC, RESERVATION_TOPIC, ORDERING_TOPIC],
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
         val envelope =

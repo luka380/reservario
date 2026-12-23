@@ -5,18 +5,10 @@ spring:
     import: "classpath:reservario-defaults.yml"
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_identity
-    username: ${POSTGRES_APP_USER:reservario_app}
-    password: ${POSTGRES_APP_PASSWORD}
-  # The service owns its schema and refuses to start against one it does not recognise.
-  flyway:
-    enabled: true
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
-      acks: all
-
+    consumer:
+      # Nobody may be left without their role because this was down when it was given.
+      auto-offset-reset: earliest
   mail:
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:1025}
@@ -34,6 +26,8 @@ server:
   port: ${HTTP_PORT:8101}
 
 reservario:
+  outbox:
+    enabled: true
   grpc:
     port: ${GRPC_PORT:9101}
   security:

@@ -7,6 +7,7 @@ import com.reservario.notification.application.Recipient
 import com.reservario.notification.domain.BookingNotice
 import com.reservario.notification.domain.Language
 import com.reservario.notification.domain.NotificationKind
+import com.reservario.platform.events.EventReader
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import java.time.Instant
@@ -28,7 +29,6 @@ class ReservationEventConsumer(
     @KafkaListener(
         topics = [TOPIC],
         groupId = "notification-service",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
         events.decode(payload)?.let(::handle)

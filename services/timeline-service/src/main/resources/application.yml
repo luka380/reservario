@@ -5,12 +5,10 @@ spring:
     import: "classpath:reservario-defaults.yml"
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_timeline
-    username: ${POSTGRES_APP_USER:reservario_app}
-    password: ${POSTGRES_APP_PASSWORD}
-  flyway:
-    enabled: true
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      # A history that begins on the day of the first deployment is not a history.
+      auto-offset-reset: earliest
 
 server:
   port: ${HTTP_PORT:8105}
@@ -18,6 +16,3 @@ server:
 reservario:
   grpc:
     port: ${GRPC_PORT:9105}
-  identity:
-    grpc-host: ${IDENTITY_GRPC_HOST:localhost}
-    grpc-port: ${IDENTITY_GRPC_PORT:9101}

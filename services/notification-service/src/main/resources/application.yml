@@ -5,20 +5,22 @@ spring:
     import: "classpath:reservario-defaults.yml"
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_notification
-    username: ${POSTGRES_APP_USER:reservario_app}
-    password: ${POSTGRES_APP_PASSWORD}
-  flyway:
-    enabled: true
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      # Nobody wants an email about last month because this was deployed again.
+      auto-offset-reset: latest
   mail:
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
     properties:
       mail.smtp.auth: ${SMTP_AUTH:false}
       mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
-    username: ${SMTP_USER:}
-    password: ${SMTP_PASSWORD:}
+      # A mail server that stops answering must not stop the queue with it.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
 server:
   port: ${HTTP_PORT:8106}
@@ -26,9 +28,6 @@ server:
 reservario:
   grpc:
     port: ${GRPC_PORT:9106}
-  identity:
-    grpc-host: ${IDENTITY_GRPC_HOST:localhost}
-    grpc-port: ${IDENTITY_GRPC_PORT:9101}
   web-url: ${WEB_URL:http://localhost:5173}
   mail:
     from: ${MAIL_FROM:rezervacije@reservario.local}

@@ -1,9 +1,8 @@
 package com.reservario.timeline.infrastructure
 
-import com.google.protobuf.InvalidProtocolBufferException
 import com.google.protobuf.util.JsonFormat
 import com.reservario.contracts.common.v1.EventEnvelope
-import com.reservario.platform.messaging.IdempotentConsumer
+import com.reservario.platform.events.EventReader
 import com.reservario.timeline.domain.Actor
 import com.reservario.timeline.domain.EventNarrator
 import com.reservario.timeline.domain.StreamType
@@ -11,7 +10,6 @@ import com.reservario.timeline.domain.TimelineEntry
 import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
-import org.springframework.transaction.support.TransactionTemplate
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
@@ -27,8 +25,7 @@ import java.util.UUID
 @Component
 class TimelineConsumer(
     private val repository: TimelineRepository,
-    private val idempotency: IdempotentConsumer,
-    private val transactions: TransactionTemplate,
+    private val events: EventReader,
     private val json: ObjectMapper,
     private val printer: JsonFormat.Printer,
 ) {
@@ -37,27 +34,14 @@ class TimelineConsumer(
     @KafkaListener(
         topics = [IDENTITY_TOPIC, RESTAURANT_TOPIC, RESERVATION_TOPIC, ORDERING_TOPIC],
         groupId = "timeline-service",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
-        val envelope =
-            try {
-                EventEnvelope.parseFrom(payload)
-            } catch (e: InvalidProtocolBufferException) {
-                // A message that is not an envelope cannot become history; recording that it
-                // arrived is more useful than dying on it.
-                log.error("discarding unreadable event of {} bytes", payload.size, e)
-                return
-            }
-        record(envelope)
+        events.decode(payload)?.let(::record)
     }
 
     /** Exposed so tests can drive the same path without a broker in the way. */
     fun record(envelope: EventEnvelope) {
-        val eventId = UUID.fromString(envelope.eventId.value)
-        transactions.execute {
-            idempotency.once(eventId, TIMELINE_GROUP) { append(envelope) }
-        }
+        events.once(envelope, TIMELINE_GROUP) { append(envelope) }
     }
 
     private fun append(envelope: EventEnvelope) {

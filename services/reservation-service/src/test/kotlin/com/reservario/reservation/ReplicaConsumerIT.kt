@@ -11,6 +11,7 @@ import com.reservario.contracts.restaurant.v1.TableChanged
 import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.contracts.restaurant.v1.TableUnit
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.reservation.infrastructure.ReplicaWriter
 import com.reservario.reservation.infrastructure.ReservationProtos
@@ -37,7 +38,7 @@ class ReplicaConsumerIT {
     private val world = ReservationWorld("replica_consumer_it")
     private val jdbc = world.jdbc
     private val consumer =
-        RestaurantEventConsumer(ReplicaWriter(jdbc), IdempotentConsumer(jdbc), world.transactions, world.availability)
+        RestaurantEventConsumer(ReplicaWriter(jdbc), EventReader(IdempotentConsumer(jdbc), world.transactions), world.availability)
 
     private val restaurantId = UUID.randomUUID()
 

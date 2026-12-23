@@ -8,6 +8,7 @@ import com.reservario.contracts.reservation.v1.TablesReassigned
 import com.reservario.ordering.application.NewLine
 import com.reservario.ordering.infrastructure.SeatingConsumer
 import com.reservario.ordering.infrastructure.Session
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.messaging.IdempotentConsumer
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
@@ -23,7 +24,7 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 @Tag("integration")
 class SeatingConsumerIT {
     private val till = Till("seating_consumer_it")
-    private val consumer = SeatingConsumer(till.orders, IdempotentConsumer(till.jdbc), till.bills, till.transactions)
+    private val consumer = SeatingConsumer(till.orders, EventReader(IdempotentConsumer(till.jdbc), till.transactions), till.bills)
     private val booking = UUID.randomUUID()
     private val t1 = UUID.randomUUID()
     private val t2 = UUID.randomUUID()

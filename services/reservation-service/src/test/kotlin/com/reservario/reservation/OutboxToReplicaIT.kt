@@ -4,6 +4,7 @@ import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.restaurant.v1.Restaurant
 import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.messaging.KafkaEventPublisher
 import com.reservario.platform.messaging.OutboxPublisher
@@ -60,7 +61,8 @@ class OutboxToReplicaIT {
         )
 
     private val publisher = OutboxPublisher(transactions, outbox, KafkaEventPublisher(kafkaTemplate))
-    private val consumer = RestaurantEventConsumer(ReplicaWriter(jdbc), IdempotentConsumer(jdbc), transactions, world.availability)
+    private val consumer =
+        RestaurantEventConsumer(ReplicaWriter(jdbc), EventReader(IdempotentConsumer(jdbc), transactions), world.availability)
 
     private val restaurantId = UUID.randomUUID()
 

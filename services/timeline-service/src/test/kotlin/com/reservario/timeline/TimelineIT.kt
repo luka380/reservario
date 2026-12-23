@@ -13,6 +13,7 @@ import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.contracts.timeline.v1.GetStreamRequest
 import com.reservario.contracts.timeline.v1.SearchTimelineRequest
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.security.JwtVerifier
@@ -62,7 +63,7 @@ class TimelineIT {
             ).omittingInsignificantWhitespace()
 
     private val repository = TimelineRepository(jdbc, json)
-    private val consumer = TimelineConsumer(repository, IdempotentConsumer(jdbc), transactions, json, printer)
+    private val consumer = TimelineConsumer(repository, EventReader(IdempotentConsumer(jdbc), transactions), json, printer)
 
     private val restaurantId = UUID.randomUUID()
     private val reservationId = UUID.randomUUID()

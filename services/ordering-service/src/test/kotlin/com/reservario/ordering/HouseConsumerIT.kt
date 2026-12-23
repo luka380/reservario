@@ -5,6 +5,7 @@ import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.restaurant.v1.Restaurant
 import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.ordering.infrastructure.HouseConsumer
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.messaging.IdempotentConsumer
 import org.junit.jupiter.api.Tag
 import java.util.UUID
@@ -17,7 +18,7 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 @Tag("integration")
 class HouseConsumerIT {
     private val till = Till("house_consumer_it")
-    private val consumer = HouseConsumer(till.houses, IdempotentConsumer(till.jdbc), till.transactions)
+    private val consumer = HouseConsumer(till.houses, EventReader(IdempotentConsumer(till.jdbc), till.transactions))
     private val restaurant = UUID.randomUUID()
 
     private fun uuid(value: UUID) = ProtoUuid.newBuilder().setValue(value.toString()).build()

@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -117,43 +119,54 @@ class OutboxIT {
     }
 
     @Test
-    fun `a record that keeps failing lands in FAILED with the error recorded`() {
-        val id = event().also(::stash).id
-        val publisher = OutboxPublisher(transactions, repository, Recorder(RuntimeException("broker down")), maxAttempts = 5)
+    fun `an outage loses nothing and lets nothing overtake, however long it lasts`() {
+        val ids = (1..3).map { event("event.$it").also(::stash).id }
+        val away = OutboxPublisher(transactions, repository, Recorder(RuntimeException("broker down")))
 
-        repeat(5) { publisher.drainOnce() }
+        repeat(20) { assertEquals(0, away.drainOnce()) }
 
-        val record = repository.findById(id)!!
-        assertEquals(OutboxStatus.FAILED, record.status)
-        assertEquals(5, record.attempts)
-        assertTrue(record.lastError!!.contains("broker down"))
-        assertNull(record.publishedAt)
+        val first = repository.findById(ids.first())!!
+        assertEquals(OutboxStatus.PENDING, first.status)
+        assertEquals(20, first.attempts)
+        assertTrue(first.lastError!!.contains("broker down"))
+        assertNull(first.publishedAt)
+        assertEquals(0, repository.findById(ids.last())!!.attempts, "the ones behind it wait")
+
+        val back = Recorder()
+        assertEquals(3, OutboxPublisher(transactions, repository, back).drainOnce())
+        assertContentEquals(ids, back.published.toList())
     }
 
     @Test
-    fun `a failing record is retried before it is given up on`() {
-        val id = event().also(::stash).id
-        val publisher = OutboxPublisher(transactions, repository, Recorder(RuntimeException("transient")), maxAttempts = 5)
+    fun `an event the broker will never take is set aside and the rest go on`() {
+        val ids = (1..2).map { event("event.$it").also(::stash).id }
+        val published = mutableListOf<UUID>()
+        val picky =
+            EventPublisher { record ->
+                if (record.id == ids.first()) throw UnpublishableException("too large", null)
+                published += record.id
+            }
 
-        publisher.drainOnce()
+        assertEquals(1, OutboxPublisher(transactions, repository, picky).drainOnce())
 
-        val record = repository.findById(id)!!
-        assertEquals(OutboxStatus.PENDING, record.status)
-        assertEquals(1, record.attempts)
+        assertEquals(OutboxStatus.FAILED, repository.findById(ids.first())!!.status)
+        assertEquals(ids.drop(1), published)
     }
 
     @Test
-    fun `failed records can be requeued by an operator`() {
-        val id = event().also(::stash).id
-        val failing = OutboxPublisher(transactions, repository, Recorder(RuntimeException("broker down")), maxAttempts = 2)
-        repeat(2) { failing.drainOnce() }
-        assertEquals(OutboxStatus.FAILED, repository.findById(id)!!.status)
+    fun `what was published long ago is removed, and nothing else`() {
+        val old = event().also(::stash).id
+        OutboxPublisher(transactions, repository, Recorder()).drainOnce()
+        jdbc.sql("UPDATE outbox_event SET published_at = now() - interval '8 days'").update()
+        val fresh = event().also(::stash).id
+        OutboxPublisher(transactions, repository, Recorder()).drainOnce()
+        val waiting = event().also(::stash).id
 
-        assertEquals(1, repository.requeueFailed())
-        val recorder = Recorder()
-        OutboxPublisher(transactions, repository, recorder).drainOnce()
+        assertEquals(1, repository.deletePublishedBefore(Instant.now().minus(Duration.ofDays(7))))
 
-        assertEquals(listOf(id), recorder.published.toList())
+        assertNull(repository.findById(old))
+        assertNotNull(repository.findById(fresh))
+        assertNotNull(repository.findById(waiting))
     }
 
     @Test

@@ -12,22 +12,39 @@ import com.reservario.contracts.restaurant.v1.ScheduleServiceGrpcKt
 import com.reservario.contracts.restaurant.v1.StaffServiceGrpcKt
 import com.reservario.contracts.timeline.v1.TimelineServiceGrpcKt
 import io.grpc.ManagedChannel
+import io.grpc.ManagedChannelBuilder
+import org.springframework.beans.factory.DisposableBean
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.stereotype.Component
+import java.util.concurrent.ConcurrentHashMap
+
+/** Where each service listens, by its name. */
+@ConfigurationProperties("reservario")
+data class ServiceAddresses(
+    val services: Map<String, Address>,
+) {
+    data class Address(
+        val host: String,
+        val port: Int,
+    )
+}
 
 /**
  * Every downstream stub, in one place.
  *
- * The stubs are coroutine-based, so a controller can await one without tying up a thread —
- * which is the whole reason the gateway is reactive: it spends its life waiting on other
- * services and holding SSE connections open.
+ * They are coroutine stubs, so a controller waits for an answer without holding a thread.
  */
+@Component
 class ServiceClients(
-    identity: ManagedChannel,
-    restaurant: ManagedChannel,
-    reservation: ManagedChannel,
-    ordering: ManagedChannel,
-    timeline: ManagedChannel,
-    notification: ManagedChannel,
-) {
+    private val addresses: ServiceAddresses,
+) : DisposableBean {
+    private val channels = ConcurrentHashMap<String, ManagedChannel>()
+
+    val identity = channelTo("identity")
+    private val restaurant = channelTo("restaurant")
+    private val reservation = channelTo("reservation")
+    private val ordering = channelTo("ordering")
+
     val identityService: IdentityServiceGrpcKt.IdentityServiceCoroutineStub =
         IdentityServiceGrpcKt.IdentityServiceCoroutineStub(identity)
     val restaurantService: RestaurantServiceGrpcKt.RestaurantServiceCoroutineStub =
@@ -47,7 +64,20 @@ class ServiceClients(
     val billingService: BillingServiceGrpcKt.BillingServiceCoroutineStub =
         BillingServiceGrpcKt.BillingServiceCoroutineStub(ordering)
     val timelineService: TimelineServiceGrpcKt.TimelineServiceCoroutineStub =
-        TimelineServiceGrpcKt.TimelineServiceCoroutineStub(timeline)
+        TimelineServiceGrpcKt.TimelineServiceCoroutineStub(channelTo("timeline"))
     val notificationService: NotificationServiceGrpcKt.NotificationServiceCoroutineStub =
-        NotificationServiceGrpcKt.NotificationServiceCoroutineStub(notification)
+        NotificationServiceGrpcKt.NotificationServiceCoroutineStub(channelTo("notification"))
+
+    private fun channelTo(service: String): ManagedChannel =
+        channels.computeIfAbsent(service) {
+            val address = requireNotNull(addresses.services[it]) { "reservario.services.$it is not configured" }
+            ManagedChannelBuilder
+                .forAddress(address.host, address.port)
+                .usePlaintext()
+                // Notices a service that went away before a request has to find out.
+                .keepAliveWithoutCalls(true)
+                .build()
+        }
+
+    override fun destroy() = channels.values.forEach { it.shutdownNow() }
 }

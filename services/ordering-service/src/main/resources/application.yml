@@ -5,19 +5,13 @@ spring:
     import: "classpath:reservario-defaults.yml"
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_ordering
-    username: ${POSTGRES_APP_USER:reservario_app}
-    password: ${POSTGRES_APP_PASSWORD}
-  flyway:
-    enabled: true
   mongodb:
     # The driver refuses to guess how to encode a UUID, and every id in the read model is one.
     uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
-      acks: all
+    consumer:
+      # Sessions follow seatings from now on; replaying old ones would open tables nobody is at.
+      auto-offset-reset: latest
 
 server:
   port: ${HTTP_PORT:8104}
@@ -25,8 +19,5 @@ server:
 reservario:
   grpc:
     port: ${GRPC_PORT:9104}
-  identity:
-    grpc-host: ${IDENTITY_GRPC_HOST:localhost}
-    grpc-port: ${IDENTITY_GRPC_PORT:9101}
   outbox:
-    drain-interval-ms: 500
+    enabled: true

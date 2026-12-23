@@ -1,15 +1,12 @@
 package com.reservario.identity.infrastructure
 
-import com.google.protobuf.InvalidProtocolBufferException
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.restaurant.v1.RestaurantCreated
 import com.reservario.contracts.restaurant.v1.StaffDeactivated
 import com.reservario.identity.application.MembershipService
-import com.reservario.platform.messaging.IdempotentConsumer
-import org.slf4j.LoggerFactory
+import com.reservario.platform.events.EventReader
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
-import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
 /**
@@ -22,25 +19,14 @@ import java.util.UUID
 @Component
 class RestaurantEventConsumer(
     private val membership: MembershipService,
-    private val idempotency: IdempotentConsumer,
-    private val transactions: TransactionTemplate,
+    private val events: EventReader,
 ) {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     @KafkaListener(
         topics = [TOPIC],
         groupId = "identity-service",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
-        val envelope =
-            try {
-                EventEnvelope.parseFrom(payload)
-            } catch (e: InvalidProtocolBufferException) {
-                log.error("discarding unreadable event of {} bytes", payload.size, e)
-                return
-            }
-        handle(envelope)
+        events.decode(payload)?.let(::handle)
     }
 
     /** Exposed so tests can drive the same path without a broker in the way. */
@@ -55,7 +41,7 @@ class RestaurantEventConsumer(
                 }
                 else -> return
             }
-        transactions.execute { idempotency.once(UUID.fromString(envelope.eventId.value), TOPIC, apply) }
+        events.once(envelope, TOPIC, apply)
     }
 
     private fun ownerOf(event: RestaurantCreated) =

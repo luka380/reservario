@@ -1,9 +1,11 @@
 package com.reservario.platform.messaging
 
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.errors.RecordTooLargeException
 import org.apache.kafka.common.header.internals.RecordHeader
 import org.springframework.kafka.core.KafkaTemplate
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ExecutionException
 
 /**
  * Sends drained outbox records to Kafka.
@@ -23,6 +25,10 @@ class KafkaEventPublisher(
                     headers().add(RecordHeader(key, value.toByteArray(StandardCharsets.UTF_8)))
                 }
             }
-        kafka.send(message).get()
+        try {
+            kafka.send(message).get()
+        } catch (e: ExecutionException) {
+            throw if (e.cause is RecordTooLargeException) UnpublishableException("the event is too large", e) else e
+        }
     }
 }

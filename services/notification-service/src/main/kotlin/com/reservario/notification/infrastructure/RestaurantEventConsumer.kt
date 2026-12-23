@@ -2,6 +2,7 @@ package com.reservario.notification.infrastructure
 
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.restaurant.v1.RestaurantChanged
+import com.reservario.platform.events.EventReader
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 
@@ -19,7 +20,6 @@ class RestaurantEventConsumer(
     @KafkaListener(
         topics = [TOPIC],
         groupId = GROUP,
-        containerFactory = "protobufListenerContainerFactory",
         properties = ["auto.offset.reset=earliest"],
     )
     fun onMessage(payload: ByteArray) {

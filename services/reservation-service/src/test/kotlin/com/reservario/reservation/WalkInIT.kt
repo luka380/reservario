@@ -4,6 +4,7 @@ import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.ordering.v1.SessionChanged
 import com.reservario.contracts.ordering.v1.TableSession
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.WalkInParty
@@ -31,7 +32,8 @@ import com.google.protobuf.Any as ProtoAny
 class WalkInIT {
     private val clock = SettableClock()
     private val world = ReservationWorld("walk_in_it", clock)
-    private val consumer = SessionEventConsumer(world.lifecycle, world.availability, IdempotentConsumer(world.jdbc), world.transactions)
+    private val consumer =
+        SessionEventConsumer(world.lifecycle, world.availability, EventReader(IdempotentConsumer(world.jdbc), world.transactions))
     private lateinit var restaurant: TestRestaurant
 
     @BeforeEach

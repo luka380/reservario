@@ -10,18 +10,50 @@ management:
       probes:
         enabled: true
       show-details: when-authorized
+  health:
+    mail:
+      # Messages wait in a queue; a mail server that is down is no reason to restart a service.
+      enabled: false
   metrics:
     tags:
       service: ${spring.application.name}
 
 spring:
+  datasource:
+    username: ${POSTGRES_APP_USER:reservario_app}
+    password: ${POSTGRES_APP_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    # Events are protobuf, compiled from the same contracts at both ends, so no schema
+    # registry is needed to keep them in step.
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      acks: all
+      properties:
+        # The outbox waits for the broker inside a database transaction, and tries again.
+        max.block.ms: 5000
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      # Committed after the handler returns: a crash half way delivers again rather than skips.
+      enable-auto-commit: false
   jackson:
     default-property-inclusion: non_null
   threads:
     virtual:
       enabled: true
   flyway:
+    # Each service owns its schema and does not start against one it does not recognise.
+    enabled: true
     # Shared infrastructure tables (outbox, idempotency, processed events) ship as V0.x
     # migrations inside platform:messaging, so they always sort before a service's own.
     locations: classpath:db/shared,classpath:db/migration
     validate-on-migrate: true
+
+reservario:
+  identity:
+    grpc-host: ${IDENTITY_GRPC_HOST:localhost}
+    grpc-port: ${IDENTITY_GRPC_PORT:9101}

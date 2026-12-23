@@ -9,12 +9,11 @@ import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.contracts.restaurant.v1.TableChanged
 import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.contracts.restaurant.v1.TurnTimesChanged
-import com.reservario.platform.messaging.IdempotentConsumer
+import com.reservario.platform.events.EventReader
 import com.reservario.reservation.application.AvailabilityService
 import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
-import org.springframework.transaction.support.TransactionTemplate
 import java.time.LocalDate
 import java.util.UUID
 
@@ -30,8 +29,7 @@ import java.util.UUID
 @Component
 class RestaurantEventConsumer(
     internal val writer: ReplicaWriter,
-    private val idempotency: IdempotentConsumer,
-    private val transactions: TransactionTemplate,
+    private val events: EventReader,
     private val availability: AvailabilityService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -39,17 +37,14 @@ class RestaurantEventConsumer(
     @KafkaListener(
         topics = [TOPIC],
         groupId = "reservation-service-replica",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
-        val envelope = EventEnvelope.parseFrom(payload)
-        handle(envelope)
+        events.decode(payload)?.let(::handle)
     }
 
     /** Exposed so tests can drive the same path without a broker in the way. */
     fun handle(envelope: EventEnvelope) {
-        val eventId = UUID.fromString(envelope.eventId.value)
-        val applied = transactions.execute { idempotency.once(eventId, TOPIC) { apply(envelope) } }
+        val applied = events.once(envelope, TOPIC) { apply(envelope) }
         if (applied) forgetAvailability(envelope)
     }
 

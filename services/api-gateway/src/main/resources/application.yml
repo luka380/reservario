@@ -13,7 +13,11 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      # Events are only passed on to open screens. Each instance needs all of them, so each is
+      # its own group, and nothing was missed that a page load would not bring.
+      group-id: api-gateway-${random.uuid}
+      auto-offset-reset: latest
   http:
     codecs:
       # A photo is the largest thing the browser sends; a cap keeps a runaway body from

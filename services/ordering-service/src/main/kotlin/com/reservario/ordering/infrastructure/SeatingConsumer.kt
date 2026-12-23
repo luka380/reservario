@@ -1,16 +1,14 @@
 package com.reservario.ordering.infrastructure
 
-import com.google.protobuf.InvalidProtocolBufferException
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.reservation.v1.ReservationChanged
 import com.reservario.contracts.reservation.v1.TablesReassigned
 import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.OrderAppService
-import com.reservario.platform.messaging.IdempotentConsumer
+import com.reservario.platform.events.EventReader
 import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
-import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
 /**
@@ -23,26 +21,17 @@ import java.util.UUID
 @Component
 class SeatingConsumer(
     private val orders: OrderAppService,
-    private val idempotency: IdempotentConsumer,
+    private val events: EventReader,
     private val bills: BillingAppService,
-    private val transactions: TransactionTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @KafkaListener(
         topics = [TOPIC],
         groupId = "ordering-service",
-        containerFactory = "protobufListenerContainerFactory",
     )
     fun onMessage(payload: ByteArray) {
-        val envelope =
-            try {
-                EventEnvelope.parseFrom(payload)
-            } catch (e: InvalidProtocolBufferException) {
-                log.error("discarding unreadable event of {} bytes", payload.size, e)
-                return
-            }
-        handle(envelope)
+        events.decode(payload)?.let(::handle)
     }
 
     /** Exposed so tests can drive the same path without a broker in the way. */
@@ -54,8 +43,7 @@ class SeatingConsumer(
                 COMPLETED -> ::close
                 else -> return
             }
-        val eventId = UUID.fromString(envelope.eventId.value)
-        transactions.execute { idempotency.once(eventId, TOPIC) { follow(envelope) } }
+        events.once(envelope, TOPIC) { follow(envelope) }
     }
 
     private fun open(envelope: EventEnvelope) {

@@ -16,7 +16,6 @@ import com.reservario.notification.application.EmailDispatcher
 import com.reservario.notification.application.NotificationService
 import com.reservario.notification.application.ReminderJob
 import com.reservario.notification.infrastructure.EmailRepository
-import com.reservario.notification.infrastructure.EventReader
 import com.reservario.notification.infrastructure.NotificationRepository
 import com.reservario.notification.infrastructure.OrderingEventConsumer
 import com.reservario.notification.infrastructure.ReservationEventConsumer
@@ -25,6 +24,7 @@ import com.reservario.notification.infrastructure.RestaurantNames
 import com.reservario.notification.infrastructure.StaffEventConsumer
 import com.reservario.notification.infrastructure.UpcomingRepository
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.testing.Containers
 import jakarta.mail.internet.MimeMessage
