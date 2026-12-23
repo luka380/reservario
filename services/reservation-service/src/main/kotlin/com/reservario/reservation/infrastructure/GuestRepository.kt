@@ -158,6 +158,14 @@ class GuestRepository(
             .update()
     }
 
+    /** It turned out that they came. */
+    fun forgiveNoShow(guestId: UUID) {
+        jdbc
+            .sql("UPDATE guest SET no_show_count = greatest(no_show_count - 1, 0) WHERE id = :id")
+            .param("id", guestId)
+            .update()
+    }
+
     private fun byUser(
         restaurantId: UUID,
         userId: UUID,

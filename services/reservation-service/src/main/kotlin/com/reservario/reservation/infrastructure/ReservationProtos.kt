@@ -93,5 +93,7 @@ object ReservationProtos {
             // that may since have been retired.
             .addAllTableLabels(reservation.tables.map { it.label() })
             .setVersion(reservation.version)
+            .setLanguage(reservation.language)
+            .apply { reservation.tableReadyAt?.let { setTableReadyAt(timestamp(it)) } }
             .build()
 }

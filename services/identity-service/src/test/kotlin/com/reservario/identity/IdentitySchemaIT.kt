@@ -153,7 +153,7 @@ class IdentitySchemaIT {
         val permissions = jdbc.sql("SELECT count(*) FROM permission").query(Int::class.java).single()
         val roles = jdbc.sql("SELECT count(*) FROM role").query(Int::class.java).single()
 
-        assertEquals(34, permissions, "33 permissions plus the ADMIN wildcard")
+        assertEquals(35, permissions, "34 permissions plus the ADMIN wildcard")
         assertEquals(7, roles)
     }
 
@@ -172,32 +172,23 @@ class IdentitySchemaIT {
             .filterNotNull()
             .toSet()
 
-    @Test
-    fun `a customer can book but cannot void an order`() {
-        val customer = permissionsOf("CUSTOMER")
-
-        assertTrue("reservation:create" in customer)
-        assertTrue("order:void" !in customer)
-        assertTrue("schedule:write:template" !in customer)
-    }
-
     /**
-     * The one grant a customer must never hold.
-     *
      * CUSTOMER is assigned at GLOBAL scope — a guest books wherever they like rather than
-     * belonging to one restaurant — and a global role applies at every restaurant. So a
-     * permission granted to CUSTOMER is granted at every restaurant in the system, and
-     * `reservation:read` guards the evening's book: names, phone numbers, who is sitting
-     * where. Nothing a guest legitimately does needs it; their own bookings are reached by
-     * ownership, which is checked before any permission.
+     * belonging to one restaurant — and a global role applies at every restaurant. So whatever
+     * CUSTOMER is granted, it is granted at every restaurant in the system. It may look at what
+     * is public, and that is all: a guest's own bookings are reached by ownership.
      */
     @Test
-    fun `a customer cannot read a restaurant's book`() {
-        val customer = permissionsOf("CUSTOMER")
+    fun `a customer holds nothing that would work on somebody else's booking`() {
+        assertEquals(setOf("restaurant:read", "schedule:read", "menu:read"), permissionsOf("CUSTOMER"))
+    }
 
-        assertTrue("reservation:read" !in customer, "a global grant here exposes every restaurant's guest list")
-        assertTrue("reservation:create" in customer, "but they must still be able to book")
-        assertTrue("reservation:cancel" in customer, "and cancel, which the row's owner check authorises")
+    @Test
+    fun `whoever runs the restaurant can move its tables, and a waiter can split a bill`() {
+        assertTrue("floorplan:manage" in permissionsOf("MANAGER"))
+        assertTrue("payment:refund" in permissionsOf("MANAGER"))
+        assertTrue("bill:split" in permissionsOf("SERVER"))
+        assertTrue("payment:refund" !in permissionsOf("SERVER"))
     }
 
     @Test

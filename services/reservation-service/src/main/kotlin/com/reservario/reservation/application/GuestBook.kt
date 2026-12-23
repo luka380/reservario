@@ -64,6 +64,8 @@ class GuestBook(
 
     private fun validate(details: GuestDetails) {
         if (details.fullName.isBlank()) throw DomainError.Invalid("fullName", "Ime je obavezno")
+        BookingText.phone(details.phone)
+        BookingText.email(details.email)
         if (details.fullName.length > MAX_NAME) throw DomainError.Invalid("fullName", "Ime je predugačko")
         if (details.note.orEmpty().length > MAX_NOTE) throw DomainError.Invalid("note", "Beleška je predugačka")
         if (details.tags.size > MAX_TAGS || details.tags.any { it.length > MAX_TAG }) {

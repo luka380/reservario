@@ -103,6 +103,7 @@ class OrderAppService(
             requireField(guestCount in 1..MAX_GUESTS, "guestCount", "Broj gostiju mora biti od 1 do $MAX_GUESTS")
             requireField(tables.isNotEmpty(), "tableUnitIds", "Izaberite bar jedan sto")
             sessions.lockFloor(restaurantId)
+            reservationId?.let { sessions.findByReservation(restaurantId, it) }?.let { return@execute it }
             val here = houses.tables(restaurantId, tables.map { it.unitId }, tables.map { it.label })
             requireFree(restaurantId, here, exceptSession = null)
             open(restaurantId, reservationId, here, guestCount, caller.subject)
@@ -144,6 +145,19 @@ class OrderAppService(
             events.sessionChanged(moved, "moved")
             moved
         }
+
+    /** The bill goes where the booking went. Nothing to do for a party that has no bill yet. */
+    fun followReservation(
+        restaurantId: UUID,
+        reservationId: UUID,
+        tables: List<SessionTable>,
+    ) {
+        val found = sessions.findByReservation(restaurantId, reservationId)?.takeIf { it.status == "OPEN" } ?: return
+        val session = sessions.requireOpen(found.id)
+        if (session.tables.map { it.unitId }.toSet() == tables.map { it.unitId }.toSet()) return
+        sessions.replaceTables(session.id, tables)
+        events.sessionChanged(sessions.require(session.id), "moved")
+    }
 
     /** The guests want to pay. The floor shows it until they have, or until it is taken back. */
     fun setBillRequested(

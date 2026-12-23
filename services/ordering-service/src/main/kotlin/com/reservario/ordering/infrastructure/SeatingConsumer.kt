@@ -3,6 +3,8 @@ package com.reservario.ordering.infrastructure
 import com.google.protobuf.InvalidProtocolBufferException
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.reservation.v1.ReservationChanged
+import com.reservario.contracts.reservation.v1.TablesReassigned
+import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.OrderAppService
 import com.reservario.platform.messaging.IdempotentConsumer
 import org.slf4j.LoggerFactory
@@ -22,6 +24,7 @@ import java.util.UUID
 class SeatingConsumer(
     private val orders: OrderAppService,
     private val idempotency: IdempotentConsumer,
+    private val bills: BillingAppService,
     private val transactions: TransactionTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -44,9 +47,15 @@ class SeatingConsumer(
 
     /** Exposed so tests can drive the same path without a broker in the way. */
     fun handle(envelope: EventEnvelope) {
-        if (envelope.eventType != SEATED) return
+        val follow: (EventEnvelope) -> Unit =
+            when (envelope.eventType) {
+                SEATED -> ::open
+                in REASSIGNED -> ::move
+                COMPLETED -> ::close
+                else -> return
+            }
         val eventId = UUID.fromString(envelope.eventId.value)
-        transactions.execute { idempotency.once(eventId, TOPIC) { open(envelope) } }
+        transactions.execute { idempotency.once(eventId, TOPIC) { follow(envelope) } }
     }
 
     private fun open(envelope: EventEnvelope) {
@@ -76,9 +85,29 @@ class SeatingConsumer(
         )
     }
 
+    private fun move(envelope: EventEnvelope) {
+        val event = envelope.payload.unpack(TablesReassigned::class.java)
+        orders.followReservation(
+            restaurantId = UUID.fromString(event.restaurantId.value),
+            reservationId = UUID.fromString(event.reservationId.value),
+            tables =
+                event.newTableUnitIdsList.mapIndexed { index, unitId ->
+                    SessionTable(UUID.fromString(unitId.value), event.newLabelsList.getOrElse(index) { "?" })
+                },
+        )
+    }
+
+    /** The host has let the party go. A bill that still has something on it stays open, in plain sight. */
+    private fun close(envelope: EventEnvelope) {
+        val event = envelope.payload.unpack(ReservationChanged::class.java)
+        bills.closeIfPaid(UUID.fromString(event.restaurantId.value), UUID.fromString(event.reservation.id.value))
+    }
+
     companion object {
         const val TOPIC = "reservario.reservation.events.v1"
         private const val SEATED = "reservation.seated"
+        private const val COMPLETED = "reservation.completed"
+        private val REASSIGNED = setOf("reservation.tables.assigned", "tables.merged", "table.divided")
         private val SYSTEM = UUID.fromString("00000000-0000-0000-0000-000000000000")
     }
 }

@@ -18,13 +18,15 @@ import kotlin.test.assertTrue
 /** Changing a booking has to end in one that could have been made that way. */
 @Tag("integration")
 class ModifyReservationIT {
-    private val world = ReservationWorld("modify_reservation_it")
+    private val clock = SettableClock()
+    private val world = ReservationWorld("modify_reservation_it", clock)
     private lateinit var restaurant: TestRestaurant
 
     @BeforeEach
     fun seed() {
         world.clean()
         restaurant = world.restaurant()
+        clock.now = restaurant.seatingAt.minus(Duration.ofDays(1))
     }
 
     private fun change(
@@ -143,12 +145,14 @@ class ModifyReservationIT {
     @Test
     fun `a guest who joins a seated party does not move everybody`() {
         val reservation = world.book(restaurant, party = 2)
+        clock.now = restaurant.seatingAt
         val seated = world.lifecycle.seat(reservation.id)
 
         val three = change(seated, ReservationChange(partySize = 3), byStaff = true)
 
         assertEquals("T1", three.tables.single().label())
         assertEquals(3, three.partySize)
+        assertEquals(1, world.activeOccupancies())
         assertFailsWith<DomainError.Conflict> {
             change(three, ReservationChange(seatingAt = restaurant.seatingAt.plus(Duration.ofHours(1))), byStaff = true)
         }

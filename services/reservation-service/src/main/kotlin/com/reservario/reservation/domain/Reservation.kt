@@ -15,6 +15,18 @@ enum class ReservationStatus {
     NO_SHOW,
     ;
 
+    /** As it is said to a person. */
+    val label: String
+        get() =
+            when (this) {
+                REQUESTED -> "na čekanju"
+                CONFIRMED -> "potvrđena"
+                SEATED -> "u toku"
+                COMPLETED -> "završena"
+                CANCELLED -> "otkazana"
+                NO_SHOW -> "označena kao nedolazak"
+            }
+
     val isOpen: Boolean get() = this == REQUESTED || this == CONFIRMED || this == SEATED
 
     /**
@@ -28,12 +40,14 @@ enum class ReservationStatus {
             REQUESTED -> next in setOf(CONFIRMED, CANCELLED, SEATED, NO_SHOW)
             CONFIRMED -> next in setOf(SEATED, CANCELLED, NO_SHOW)
             SEATED -> next in setOf(COMPLETED, CANCELLED)
-            COMPLETED, CANCELLED, NO_SHOW -> false
+            // They came after all, or somebody pressed the wrong button.
+            NO_SHOW -> next == CONFIRMED
+            COMPLETED, CANCELLED -> false
         }
 
     fun require(next: ReservationStatus) {
         if (!canTransitionTo(next)) {
-            throw DomainError.Conflict("Rezervacija je ${this.name}; ne može preći u ${next.name}")
+            throw DomainError.Conflict("Rezervacija je $label")
         }
     }
 }
@@ -78,6 +92,9 @@ data class Reservation(
     val staffNote: String? = null,
     val tables: List<ReservationTable> = emptyList(),
     val version: Int = 0,
+    val language: String = "sr",
+    /** When the guest was told that their table is ready. */
+    val tableReadyAt: Instant? = null,
 ) {
     /**
      * Whether [contact] is this booking's email, or enough of its phone number.

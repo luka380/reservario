@@ -5,24 +5,24 @@ import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.ordering.v1.SessionChanged
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.reservation.application.AvailabilityService
-import com.reservario.reservation.application.WalkInParty
-import com.reservario.reservation.application.WalkInTables
+import com.reservario.reservation.application.ReservationLifecycleService
+import com.reservario.reservation.domain.Reservation
+import com.reservario.reservation.infrastructure.ReservationProtos.toUuidOrNull
 import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
-import java.time.Instant
 import java.util.UUID
 
 /**
- * Follows the sessions ordering-service opens, for the sake of the ones with no booking.
+ * Lets a party go when their bill is closed.
  *
- * A party with a booking already holds its table through the booking, and is moved and released
- * with it, so those sessions are left alone.
+ * The till closes in one step and this follows, however late, so a browser that loses its
+ * connection half way cannot leave a table taken by people who have gone home.
  */
 @Component
 class SessionEventConsumer(
-    private val walkIns: WalkInTables,
+    private val lifecycle: ReservationLifecycleService,
     private val availability: AvailabilityService,
     private val idempotency: IdempotentConsumer,
     private val transactions: TransactionTemplate,
@@ -47,34 +47,21 @@ class SessionEventConsumer(
 
     /** Exposed so tests can drive the same path without a broker in the way. */
     fun handle(envelope: EventEnvelope) {
-        if (envelope.eventType !in TYPES) return
+        if (envelope.eventType != CLOSED) return
         val session = envelope.payload.unpack(SessionChanged::class.java).session
-        if (session.reservationId.value.isNotBlank() || session.tableUnitIdsCount == 0) return
-
-        val occurredAt = Instant.ofEpochSecond(envelope.occurredAt.seconds, envelope.occurredAt.nanos.toLong())
-        val party =
-            WalkInParty(
-                sessionId = UUID.fromString(session.id.value),
-                restaurantId = UUID.fromString(envelope.restaurantId.value),
-                unitIds = session.tableUnitIdsList.map { UUID.fromString(it.value) },
-                guests = session.guestCount,
-                from = occurredAt,
-            )
-        val handled =
-            transactions.execute {
-                idempotency.once(UUID.fromString(envelope.eventId.value), TOPIC) {
-                    // Moving is leaving one table and sitting down at another.
-                    walkIns.release(party.sessionId, occurredAt)
-                    if (envelope.eventType != CLOSED) walkIns.claim(party)
-                }
+        val reservationId = session.reservationId.toUuidOrNull() ?: return
+        var changed: Reservation? = null
+        transactions.executeWithoutResult {
+            idempotency.once(UUID.fromString(envelope.eventId.value), TOPIC) {
+                changed = lifecycle.followClosedBill(reservationId)
             }
+        }
         // After the commit, so that nobody rebuilds the day from what it was before.
-        if (handled) availability.forgetPeriod(party.restaurantId, occurredAt, occurredAt)
+        changed?.let { availability.forgetDay(it.restaurantId, it.businessDate) }
     }
 
     companion object {
         const val TOPIC = "reservario.ordering.events.v1"
         private const val CLOSED = "session.closed"
-        private val TYPES = setOf("session.opened", "session.moved", CLOSED)
     }
 }

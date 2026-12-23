@@ -27,7 +27,6 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import tools.jackson.module.kotlin.jacksonObjectMapper
-import java.time.Clock
 import java.time.Duration
 import java.util.UUID
 import kotlin.test.assertEquals
@@ -46,7 +45,7 @@ class AvailabilityIT {
     private val dataSource = Containers.migrated("availability_it", "classpath:db/shared", "classpath:db/migration")
     private val jdbc = JdbcClient.create(dataSource)
     private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
-    private val clock = Clock.systemUTC()
+    private val clock = SettableClock()
 
     private val json =
         jacksonObjectMapper()
@@ -87,6 +86,7 @@ class AvailabilityIT {
         mongo.getCollection("availability_day").drop()
         redis.connectionFactory?.connection?.use { it.serverCommands().flushAll() }
         restaurant = TestRestaurant(jdbc).also { it.seed() }
+        clock.now = restaurant.seatingAt.minus(Duration.ofDays(1))
     }
 
     private fun search(
@@ -156,6 +156,7 @@ class AvailabilityIT {
                 seatingAt = restaurant.seatingAt,
                 partySize = 2,
                 requestedUnitIds = listOf(restaurant.unit("T1")),
+                contactPhone = "060123456",
                 contactName = "Marko",
             ),
         )
@@ -176,6 +177,7 @@ class AvailabilityIT {
                 seatingAt = restaurant.seatingAt,
                 partySize = 2,
                 requestedUnitIds = listOf(restaurant.unit("T1")),
+                contactPhone = "060123456",
                 contactName = "Marko",
             ),
         )

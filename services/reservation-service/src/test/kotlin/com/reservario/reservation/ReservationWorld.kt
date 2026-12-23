@@ -1,20 +1,33 @@
 package com.reservario.reservation
 
+import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.messaging.OutboxRepository
+import com.reservario.platform.security.JwtVerifier
+import com.reservario.platform.security.PermissionCatalog
+import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.platform.testing.Containers
+import com.reservario.platform.testing.TestTokens
+import com.reservario.reservation.api.CallerResolver
+import com.reservario.reservation.api.ReservationGrpcService
 import com.reservario.reservation.application.AvailabilityService
+import com.reservario.reservation.application.BookingLookup
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.GuestBook
+import com.reservario.reservation.application.Overstays
 import com.reservario.reservation.application.ReservationLifecycleService
-import com.reservario.reservation.application.WalkInTables
+import com.reservario.reservation.application.WalkIns
 import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.infrastructure.AvailabilityProjector
 import com.reservario.reservation.infrastructure.GuestRepository
 import com.reservario.reservation.infrastructure.HoldStore
+import com.reservario.reservation.infrastructure.LookupAttemptRepository
 import com.reservario.reservation.infrastructure.ReplicaRepository
 import com.reservario.reservation.infrastructure.ReservationEventPublisher
 import com.reservario.reservation.infrastructure.ReservationEvents
 import com.reservario.reservation.infrastructure.ReservationRepository
+import io.grpc.Context
+import kotlinx.coroutines.runBlocking
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration
@@ -59,7 +72,40 @@ class ReservationWorld(
     val availability = AvailabilityService(projector, holds, replica, clock)
     val booking = BookingService(replica, reservations, guests, events, transactions, clock)
     val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, transactions, clock)
-    val walkIns = WalkInTables(replica, reservations, clock)
+    val walkIns = WalkIns(replica, reservations, events, transactions, clock)
+    val overstays = Overstays(reservations, clock)
+
+    /** Over the wire, with real tokens. The roles are identity-service's. */
+    val service by lazy {
+        val catalog =
+            PermissionCatalog { role ->
+                when (role) {
+                    "MANAGER" -> setOf("*")
+                    "HOST" ->
+                        setOf("read", "create", "modify", "cancel", "seat", "assign").map { "reservation:$it" }.toSet() + "table:manage"
+                    "CUSTOMER" -> setOf("restaurant:read", "schedule:read", "menu:read")
+                    else -> emptySet()
+                }
+            }
+        ReservationGrpcService(
+            booking,
+            lifecycle,
+            walkIns,
+            availability,
+            reservations,
+            guests,
+            GuestBook(guests, events, transactions),
+            BookingLookup(reservations, LookupAttemptRepository(jdbc), clock),
+            PermissionEvaluator(catalog),
+            CallerResolver(JwtVerifier(TestTokens.jwkSource)),
+            holds,
+        )
+    }
+
+    fun <T> asking(
+        token: String?,
+        call: suspend (ReservationGrpcService) -> T,
+    ): T = Context.current().withValue(CallContext.TOKEN, token).call { runBlocking { call(service) } }
 
     fun restaurant(): TestRestaurant = TestRestaurant(jdbc).also { it.seed() }
 

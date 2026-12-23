@@ -21,11 +21,11 @@ import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
-import java.time.Clock
 import java.time.Duration
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @Tag("integration")
@@ -33,7 +33,7 @@ class ReservationLifecycleIT {
     private val dataSource = Containers.migrated("reservation_lifecycle_it", "classpath:db/shared", "classpath:db/migration")
     private val jdbc = JdbcClient.create(dataSource)
     private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
-    private val clock = Clock.systemUTC()
+    private val clock = SettableClock()
 
     private val replica = ReplicaRepository(jdbc)
     private val reservations = ReservationRepository(jdbc)
@@ -48,6 +48,7 @@ class ReservationLifecycleIT {
     fun seed() {
         TestRestaurant.truncate(jdbc)
         restaurant = TestRestaurant(jdbc).also { it.seed() }
+        clock.now = restaurant.seatingAt.minus(Duration.ofHours(3))
     }
 
     private fun book(
@@ -129,7 +130,7 @@ class ReservationLifecycleIT {
 
         val failure = assertFailsWith<DomainError.Conflict> { lifecycle.seat(reservation.id) }
 
-        assertTrue(failure.message.contains("CANCELLED"))
+        assertTrue(failure.message.contains("otkazana"))
     }
 
     @Test
@@ -157,6 +158,7 @@ class ReservationLifecycleIT {
     fun `a no-show frees the table and is remembered against the guest`() {
         val reservation = book()
 
+        clock.now = restaurant.seatingAt.plus(Duration.ofMinutes(15))
         lifecycle.markNoShow(reservation.id)
 
         assertEquals(0, activeOccupancies())
@@ -324,4 +326,17 @@ class ReservationLifecycleIT {
             .sql("SELECT count(*) FROM table_occupancy WHERE state = 'ACTIVE'")
             .query(Int::class.java)
             .single()
+
+    @Test
+    fun `a guest who can be reached is told that their table is ready`() {
+        val reservation = book(account = UUID.randomUUID())
+
+        val told = lifecycle.tableReady(reservation.id)
+
+        assertNotNull(told.tableReadyAt)
+        assertEquals(reservation.version + 1, told.version)
+        assertFailsWith<DomainError.Conflict>("nobody to tell") { lifecycle.tableReady(book().id) }
+        lifecycle.seat(reservation.id)
+        assertFailsWith<DomainError.Conflict>("already sitting") { lifecycle.tableReady(reservation.id) }
+    }
 }

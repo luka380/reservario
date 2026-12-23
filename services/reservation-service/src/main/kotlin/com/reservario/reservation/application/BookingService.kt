@@ -32,7 +32,21 @@ data class BookingRequest(
     val guestNote: String? = null,
     val source: String = "WEB",
     val guestUserId: UUID? = null,
-)
+    val language: String = "sr",
+) {
+    fun validate() {
+        if (contactName.isBlank()) throw DomainError.Invalid("contactName", "Ime je obavezno")
+        BookingText.name(contactName)
+        BookingText.phone(contactPhone)
+        BookingText.email(contactEmail)
+        BookingText.occasion(occasion)
+        BookingText.note("guestNote", guestNote)
+        // A guest who books for themselves has to be reachable, and to be able to get back to it.
+        if (source == "WEB" && contactPhone.isNullOrBlank() && contactEmail.isNullOrBlank()) {
+            throw DomainError.Invalid("contactPhone", "Ostavite telefon ili email")
+        }
+    }
+}
 
 /**
  * Turns a request for a table into a booking, or explains why it cannot.
@@ -61,12 +75,14 @@ class BookingService(
      * that connection. Suggesting other times therefore has to happen *after* the failed
      * transaction has ended, which an annotation on this method could not express.
      */
-    fun book(request: BookingRequest): Reservation =
-        try {
+    fun book(request: BookingRequest): Reservation {
+        request.validate()
+        return try {
             transactions.execute { create(request) }
         } catch (taken: DomainError.SlotTaken) {
             throw DomainError.SlotTaken(transactions.execute { planner.alternatives(request.toSeating()) }).apply { initCause(taken) }
         }
+    }
 
     /** Everything that must commit or roll back together. */
     private fun create(request: BookingRequest): Reservation {
@@ -86,7 +102,7 @@ class BookingService(
                     unitId = unitId,
                     from = request.seatingAt,
                     to = seating.endsAt,
-                    kind = if (request.source == "WALK_IN") "WALK_IN" else "RESERVATION",
+                    kind = "RESERVATION",
                     reservationId = reservation.id,
                 ),
             )
@@ -136,6 +152,7 @@ class BookingService(
             contactEmail = request.contactEmail,
             occasion = request.occasion,
             guestNote = request.guestNote,
+            language = request.language,
             tables =
                 seating.unitIds.map { unitId ->
                     val (tableLabel, unitLabel) = labels[unitId] ?: ("?" to "whole")

@@ -14,9 +14,12 @@ import com.reservario.contracts.reservation.v1.ListReservationsResponse
 import com.reservario.contracts.reservation.v1.LookupReservationRequest
 import com.reservario.contracts.reservation.v1.MarkNoShowRequest
 import com.reservario.contracts.reservation.v1.ModifyReservationRequest
+import com.reservario.contracts.reservation.v1.NotifyTableReadyRequest
+import com.reservario.contracts.reservation.v1.ReinstateReservationRequest
 import com.reservario.contracts.reservation.v1.ReleaseBlockRequest
 import com.reservario.contracts.reservation.v1.ReservationServiceGrpcKt
 import com.reservario.contracts.reservation.v1.SeatReservationRequest
+import com.reservario.contracts.reservation.v1.SeatWalkInRequest
 import com.reservario.contracts.reservation.v1.UpsertGuestRequest
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.mapDomainErrors
@@ -30,6 +33,8 @@ import com.reservario.reservation.application.GuestBook
 import com.reservario.reservation.application.GuestDetails
 import com.reservario.reservation.application.ReservationChange
 import com.reservario.reservation.application.ReservationLifecycleService
+import com.reservario.reservation.application.WalkInParty
+import com.reservario.reservation.application.WalkIns
 import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.infrastructure.GuestRepository
@@ -48,6 +53,7 @@ import com.reservario.contracts.reservation.v1.Reservation as ProtoReservation
 class ReservationGrpcService(
     private val booking: BookingService,
     private val lifecycle: ReservationLifecycleService,
+    private val walkIns: WalkIns,
     private val availability: AvailabilityService,
     private val reservations: ReservationRepository,
     private val guests: GuestRepository,
@@ -65,7 +71,9 @@ class ReservationGrpcService(
 
             // Staff bookings and walk-ins are a different act from a guest booking for
             // themselves, and need the permission that says so.
-            if (request.source in STAFF_SOURCES) {
+            val source = request.source.ifBlank { "WEB" }
+            if (source != "WEB" && source !in STAFF_SOURCES) throw DomainError.Invalid("source", "Nepoznat izvor: $source")
+            if (source in STAFF_SOURCES) {
                 permissions.require(caller.require(), "reservation:create", restaurantId)
             }
             // Naming tables is only an *assignment* when the caller chose them. A guest who
@@ -94,7 +102,8 @@ class ReservationGrpcService(
                         contactEmail = request.contactEmail.ifBlank { null },
                         occasion = request.occasion.ifBlank { null },
                         guestNote = request.guestNote.ifBlank { null },
-                        source = request.source.ifBlank { "WEB" },
+                        source = source,
+                        language = languageOf(request.language),
                         // A host taking a call is not the guest, and must not end up owning the booking.
                         guestUserId = actor?.subject.takeIf { request.source !in STAFF_SOURCES },
                     ),
@@ -185,6 +194,32 @@ class ReservationGrpcService(
             toProto(seated)
         }
 
+    override suspend fun seatWalkIn(request: SeatWalkInRequest): ProtoReservation =
+        mapDomainErrors {
+            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            permissions.require(caller.require(), "reservation:seat", restaurantId)
+            val seated =
+                walkIns.seat(
+                    WalkInParty(
+                        restaurantId = restaurantId,
+                        unitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
+                        guests = request.partySize,
+                        name = request.name.ifBlank { null },
+                    ),
+                )
+            refresh(seated)
+            toProto(seated)
+        }
+
+    override suspend fun reinstateReservation(request: ReinstateReservationRequest): ProtoReservation =
+        mapDomainErrors {
+            val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
+            permissions.require(caller.require(), "reservation:modify", existing.restaurantId)
+            val back = lifecycle.reinstate(existing.id)
+            refresh(back)
+            toProto(back)
+        }
+
     override suspend fun completeReservation(request: CompleteReservationRequest): ProtoReservation =
         mapDomainErrors {
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
@@ -201,6 +236,21 @@ class ReservationGrpcService(
             val noShow = lifecycle.markNoShow(existing.id)
             refresh(noShow)
             toProto(noShow)
+        }
+
+    override suspend fun notifyTableReady(request: NotifyTableReadyRequest): ProtoReservation =
+        mapDomainErrors {
+            val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
+            permissions.require(caller.require(), "reservation:seat", existing.restaurantId)
+            toProto(lifecycle.tableReady(existing.id))
+        }
+
+    /** Anything but the two languages there are texts in is a mistake in the request. */
+    private fun languageOf(raw: String): String =
+        when (val language = raw.lowercase().substringBefore('-')) {
+            "" -> "sr"
+            "sr", "en" -> language
+            else -> throw DomainError.Invalid("language", "Jezik može biti sr ili en")
         }
 
     override suspend fun assignTables(request: AssignTablesRequest): ProtoReservation =
@@ -289,7 +339,8 @@ class ReservationGrpcService(
      * Whether the caller may change this booking, and whether they do so as staff.
      *
      * Its owner may, somebody without an account who can say how the restaurant would reach
-     * them may, and staff with [permission] may. The first two are held to a guest's rules.
+     * them may, and staff of this restaurant with [permission] may. The first two are held to a
+     * guest's rules. A guest's account has no permission at any restaurant, only its own bookings.
      */
     private fun authorise(
         reservation: Reservation,
@@ -348,6 +399,6 @@ class ReservationGrpcService(
 
     private companion object {
         const val PAGE_SIZE = 100
-        val STAFF_SOURCES = setOf("PHONE", "WALK_IN", "STAFF")
+        val STAFF_SOURCES = setOf("PHONE", "STAFF")
     }
 }

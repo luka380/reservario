@@ -428,11 +428,28 @@ class BillingAppService(
             if (outstanding.isNotEmpty()) {
                 throw DomainError.Conflict("Na stolu ima neplaćenih računa (${outstanding.size})")
             }
-            sessions.close(sessionId, Instant.now(clock))
-            val closed = sessions.require(sessionId)
-            events.sessionChanged(closed, "closed")
-            closed
+            finish(sessionId)
         }
+
+    private fun finish(sessionId: UUID): Session {
+        sessions.close(sessionId, Instant.now(clock))
+        val closed = sessions.require(sessionId)
+        events.sessionChanged(closed, "closed")
+        return closed
+    }
+
+    /** Closes the bill of a booking the host has finished, unless somebody still owes something on it. */
+    fun closeIfPaid(
+        restaurantId: UUID,
+        reservationId: UUID,
+    ) {
+        transactions.executeWithoutResult {
+            val found = sessions.findByReservation(restaurantId, reservationId)
+            if (found?.status != "OPEN") return@executeWithoutResult
+            val session = sessions.requireOpen(found.id)
+            if (broughtUpToDate(session).none { it.outstanding().signum() > 0 }) finish(session.id)
+        }
+    }
 
     // ---- the house ---------------------------------------------------------
 

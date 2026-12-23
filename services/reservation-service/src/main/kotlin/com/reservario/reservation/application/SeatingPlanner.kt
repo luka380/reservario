@@ -94,7 +94,19 @@ class SeatingPlanner(
         }
     }
 
-    private fun openRestaurant(id: UUID): ReplicaRestaurant {
+    /** The evening a moment belongs to: a service still running from the day before, or the day itself. */
+    fun serviceDate(
+        restaurantId: UUID,
+        at: Instant,
+        zone: ZoneId,
+    ): LocalDate {
+        val today = at.atZone(zone).toLocalDate()
+        val yesterday = replica.day(restaurantId, today.minusDays(1))
+        val stillServing = yesterday?.windows.orEmpty().any { it.toService().seatsAt(at) }
+        return if (yesterday?.status == "OPEN" && stillServing) today.minusDays(1) else today
+    }
+
+    fun openRestaurant(id: UUID): ReplicaRestaurant {
         val restaurant = replica.restaurant(id) ?: throw DomainError.NotFound("restaurant", id.toString())
         if (restaurant.status != "ACTIVE") throw DomainError.Conflict("Restoran trenutno ne prima rezervacije")
         return restaurant

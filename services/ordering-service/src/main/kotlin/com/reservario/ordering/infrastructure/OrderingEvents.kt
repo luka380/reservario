@@ -266,6 +266,7 @@ class OrderingEventPublisher(
                 .setReceiptNumber(number)
                 .setTotal(money(bill.totals.total, bill.currency))
                 .setReprintCount(reprintCount)
+                .apply { session.reservationId?.let { setReservationId(uuid(it)) } }
                 .build(),
     )
 

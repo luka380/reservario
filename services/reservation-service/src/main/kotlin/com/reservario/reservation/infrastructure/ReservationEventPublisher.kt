@@ -81,6 +81,7 @@ class ReservationEventPublisher(
                     .addAllNewLabels(reservation.tables.map { it.label() })
                     .setMerged(merged)
                     .setDivided(divided)
+                    .addAllNewTableUnitIds(reservation.tables.map { ReservationProtos.uuid(it.unitId) })
                     .build(),
         )
     }

@@ -26,8 +26,12 @@ service ReservationService {
   rpc ModifyReservation (ModifyReservationRequest) returns (Reservation);
   rpc CancelReservation (CancelReservationRequest) returns (Reservation);
   rpc SeatReservation (SeatReservationRequest) returns (Reservation);
+  // A party without a booking, at tables that are free right now.
+  rpc SeatWalkIn (SeatWalkInRequest) returns (Reservation);
   rpc CompleteReservation (CompleteReservationRequest) returns (Reservation);
   rpc MarkNoShow (MarkNoShowRequest) returns (Reservation);
+  // Undoes MarkNoShow, as long as the table is still free.
+  rpc ReinstateReservation (ReinstateReservationRequest) returns (Reservation);
   // Tells a guest who is waiting that they can come in.
   rpc NotifyTableReady (NotifyTableReadyRequest) returns (Reservation);
 
@@ -168,7 +172,7 @@ message CreateReservationRequest {
   string contact_email = 8;
   string occasion = 9;
   string guest_note = 10;
-  string source = 11;                                       // WEB | PHONE | WALK_IN | STAFF
+  string source = 11;                                       // WEB | PHONE | STAFF; for people at the door see SeatWalkIn
   string hold_token = 12;
   string language = 13;                                     // sr | en; sr when left out
 }
@@ -215,6 +219,13 @@ message CancelReservationRequest {
 message SeatReservationRequest { reservario.common.v1.Uuid id = 1; }
 message CompleteReservationRequest { reservario.common.v1.Uuid id = 1; }
 message MarkNoShowRequest { reservario.common.v1.Uuid id = 1; }
+message SeatWalkInRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  repeated reservario.common.v1.Uuid table_unit_ids = 2;
+  int32 party_size = 3;
+  string name = 4;                             // optional
+}
+message ReinstateReservationRequest { reservario.common.v1.Uuid id = 1; }
 message NotifyTableReadyRequest { reservario.common.v1.Uuid id = 1; }
 
 message AssignTablesRequest {

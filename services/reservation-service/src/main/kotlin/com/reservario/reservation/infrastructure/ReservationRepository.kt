@@ -31,7 +31,6 @@ data class Occupancy(
     val to: Instant,
     val kind: String,
     val reservationId: UUID? = null,
-    val sessionId: UUID? = null,
     val reason: String? = null,
     val createdBy: UUID? = null,
     val id: UUID = Uuid7.generate(),
@@ -49,16 +48,27 @@ data class Stay(
 class ReservationRepository(
     private val jdbc: JdbcClient,
 ) {
+    fun markTableReady(
+        id: UUID,
+        at: Instant,
+    ) {
+        jdbc
+            .sql("UPDATE reservation SET table_ready_at = :at, version = version + 1 WHERE id = :id")
+            .param("id", id)
+            .param("at", Timestamp.from(at))
+            .update()
+    }
+
     fun insert(reservation: Reservation) {
         jdbc
             .sql(
                 """
                 INSERT INTO reservation (id, restaurant_id, code, business_date, period, party_size, turn_minutes,
                                          status, source, guest_id, contact_name, contact_phone, contact_email,
-                                         occasion, guest_note, staff_note, created_by_user_id, confirmed_at)
+                                         occasion, guest_note, staff_note, created_by_user_id, confirmed_at, language)
                 VALUES (:id, :restaurant, :code, :date, tstzrange(:from, :to, '[)'), :party, :turn,
                         :status, :source, :guest, :name, :phone, :email, :occasion, :guestNote, :staffNote,
-                        :createdBy, :confirmedAt)
+                        :createdBy, :confirmedAt, :language)
                 """.trimIndent(),
             ).param("id", reservation.id)
             .param("restaurant", reservation.restaurantId)
@@ -78,6 +88,7 @@ class ReservationRepository(
             .param("guestNote", reservation.guestNote)
             .param("staffNote", reservation.staffNote)
             .param("createdBy", null as UUID?)
+            .param("language", reservation.language)
             .param(
                 "confirmedAt",
                 if (reservation.status == ReservationStatus.CONFIRMED) Timestamp.from(Instant.now()) else null,
@@ -112,9 +123,8 @@ class ReservationRepository(
                 .sql(
                     """
                     INSERT INTO table_occupancy (id, restaurant_id, table_unit_id, period, kind, reservation_id,
-                                                 reason, created_by, session_id)
-                    VALUES (:id, :restaurant, :unit, tstzrange(:from, :to, '[)'), :kind, :reservation, :reason, :by,
-                            :session)
+                                                 reason, created_by)
+                    VALUES (:id, :restaurant, :unit, tstzrange(:from, :to, '[)'), :kind, :reservation, :reason, :by)
                     """.trimIndent(),
                 ).param("id", claim.id)
                 .param("restaurant", claim.restaurantId)
@@ -125,7 +135,6 @@ class ReservationRepository(
                 .param("reservation", claim.reservationId)
                 .param("reason", claim.reason)
                 .param("by", claim.createdBy)
-                .param("session", claim.sessionId)
                 .update()
         } catch (e: DataIntegrityViolationException) {
             if (isExclusionViolation(e)) throw DomainError.SlotTaken() else throw e
@@ -181,19 +190,31 @@ class ReservationRepository(
             }.optional()
             .orElse(null)
 
-    fun releaseSession(
-        sessionId: UUID,
-        at: Instant,
-    ): Int =
-        jdbc
-            .sql(
-                """
-                UPDATE table_occupancy SET state = 'RELEASED', released_at = :at
-                WHERE session_id = :session AND state = 'ACTIVE'
-                """.trimIndent(),
-            ).param("session", sessionId)
-            .param("at", Timestamp.from(at))
-            .update()
+    /**
+     * Gives a party the tables of its booking for another period, starting now.
+     *
+     * Refused by the same constraint when somebody is still sitting there.
+     */
+    fun takeEarly(
+        reservationId: UUID,
+        from: Instant,
+        to: Instant,
+    ) {
+        try {
+            jdbc
+                .sql(
+                    """
+                    UPDATE table_occupancy SET period = tstzrange(:from, :to, '[)')
+                    WHERE reservation_id = :id AND state = 'ACTIVE'
+                    """.trimIndent(),
+                ).param("id", reservationId)
+                .param("from", Timestamp.from(from))
+                .param("to", Timestamp.from(to))
+                .update()
+        } catch (e: DataIntegrityViolationException) {
+            if (isExclusionViolation(e)) throw DomainError.SlotTaken() else throw e
+        }
+    }
 
     /**
      * When a table is next taken, looking from [from] as far as [until]. Null when it is free
@@ -218,6 +239,16 @@ class ReservationRepository(
             .optional()
             .orElse(null)
 
+    /** Until when a booking's tables are its own, which moves when the party comes early or stays late. */
+    fun heldUntil(reservationId: UUID): Instant? =
+        jdbc
+            .sql("SELECT max(upper(period)) AS until_at FROM table_occupancy WHERE reservation_id = :id AND state = 'ACTIVE'")
+            .param("id", reservationId)
+            .query { rs, _ -> rs.getTimestamp("until_at") }
+            .list()
+            .firstOrNull()
+            ?.toInstant()
+
     /** Tables people are sitting at whose time is up by [endingBy]. */
     fun overstaying(
         endingBy: Instant,
@@ -228,9 +259,9 @@ class ReservationRepository(
                 """
                 SELECT o.id, o.restaurant_id, o.table_unit_id, upper(o.period) AS until_at
                 FROM table_occupancy o
-                LEFT JOIN reservation r ON r.id = o.reservation_id
+                JOIN reservation r ON r.id = o.reservation_id
                 WHERE o.state = 'ACTIVE'
-                  AND (o.session_id IS NOT NULL OR r.status = 'SEATED')
+                  AND r.status = 'SEATED'
                   AND upper(o.period) <= :endingBy AND lower(o.period) > :satDownAfter
                 """.trimIndent(),
             ).param("endingBy", Timestamp.from(endingBy))
@@ -391,7 +422,7 @@ class ReservationRepository(
                 SET status = :status,
                     seated_at = CASE WHEN :status = 'SEATED' THEN :at ELSE seated_at END,
                     completed_at = CASE WHEN :status = 'COMPLETED' THEN :at ELSE completed_at END,
-                    cancelled_at = CASE WHEN :status IN ('CANCELLED', 'NO_SHOW') THEN :at ELSE cancelled_at END,
+                    cancelled_at = CASE WHEN :status IN ('CANCELLED', 'NO_SHOW') THEN CAST(:at AS timestamptz) END,
                     cancel_reason = coalesce(:reason, cancel_reason),
                     cancelled_by = coalesce(:by, cancelled_by),
                     updated_at = now(), version = version + 1
@@ -495,6 +526,8 @@ class ReservationRepository(
         guestNote = rs.getString("guest_note"),
         staffNote = rs.getString("staff_note"),
         version = rs.getInt("version"),
+        language = rs.getString("language"),
+        tableReadyAt = rs.getTimestamp("table_ready_at")?.toInstant(),
     )
 
     private companion object {
