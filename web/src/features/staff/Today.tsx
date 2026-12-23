@@ -33,7 +33,7 @@ function DayPanels({ day, date }: { day: BusinessDay | undefined; date: IsoDate 
   const [editing, setEditing] = useState(false)
   const [closing, setClosing] = useState(false)
   const open = day?.status === 'OPEN'
-  const reopen = useAction(() => schedules.editToday(id, { status: 'OPEN' }), { stale: DAY })
+  const reopen = useAction(() => schedules.editToday(id, { status: 'OPEN', note: '' }), { stale: DAY })
 
   return (
     <>
@@ -97,7 +97,7 @@ function HoursSheet({ day, onClose }: { day: BusinessDay | undefined; onClose: (
         }}
       >
         <WindowsEditor windows={windows} areas={plan.data?.areas ?? []} onChange={setWindows} />
-        <Field label={t('today.note')}>
+        <Field label={t('today.note')} hint={t('hours.noteHint')}>
           <input className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <p className="dim flush">{t('today.bookingsStay')}</p>

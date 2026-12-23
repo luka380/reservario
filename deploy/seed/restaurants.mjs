@@ -81,12 +81,11 @@ export const KAFANA = {
   ],
   // Fixed sittings on weekdays, any quarter of an hour at the weekend, one sitting on New Year's Eve.
   rules: [
-    { recurrence: 'WEEKLY', weekdayMask: 0b0011111, priority: 10, windows: [lunch('FIXED', 30), dinner('FIXED', 30, '23:30')] },
-    { recurrence: 'WEEKLY', weekdayMask: 0b1100000, priority: 10, windows: [lunch('FLEXIBLE', 15), dinner('FLEXIBLE', 15, '01:00')] },
+    { recurrence: 'WEEKLY', weekdayMask: 0b0011111, windows: [lunch('FIXED', 30), dinner('FIXED', 30, '23:30')] },
+    { recurrence: 'WEEKLY', weekdayMask: 0b1100000, windows: [lunch('FLEXIBLE', 15), dinner('FLEXIBLE', 15, '01:00')] },
     {
       recurrence: 'DATE',
       newYearsEve: true,
-      priority: 100,
       note: 'Doček Nove godine, jedan termin u 20:00',
       windows: [
         { name: 'Doček', opensAt: '20:00', closesAt: '03:00', crossesMidnight: true, slotMode: 'FIXED', slotIntervalMinutes: 240, lastSeatingMinutesBeforeClose: 360, displayOrder: 1 },
@@ -175,7 +174,7 @@ export const BISTRO = {
     { minParty: 5, maxParty: 6, minutes: 120 },
   ],
   rules: [
-    { recurrence: 'WEEKLY', weekdayMask: 0b1111110, priority: 10, windows: [{ name: 'Ceo dan', opensAt: '09:00', closesAt: '22:00', slotMode: 'FLEXIBLE', slotIntervalMinutes: 30, lastSeatingMinutesBeforeClose: 60, displayOrder: 1 }] },
+    { recurrence: 'WEEKLY', weekdayMask: 0b1111110, windows: [{ name: 'Ceo dan', opensAt: '09:00', closesAt: '22:00', slotMode: 'FLEXIBLE', slotIntervalMinutes: 30, lastSeatingMinutesBeforeClose: 60, displayOrder: 1 }] },
   ],
   menu: {
     name: 'Jelovnik',

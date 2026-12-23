@@ -712,7 +712,9 @@
     "minParty": "Guests from",
     "maxParty": "Guests to",
     "minutes": "Minutes",
-    "addBand": "Add a row"
+    "addBand": "Add a row",
+    "stillBooked": "There are bookings on days that are about to close. They stay confirmed until somebody cancels them:",
+    "noteHint": "Guests who choose that day see it too."
   },
   "plan": {
     "subtitle": "The tables as staff see them during service",

@@ -105,7 +105,7 @@ function DaySheet({ day, onClose }: { day: BusinessDay; onClose: () => void }) {
           </div>
         )}
         <WindowsEditor windows={windows} areas={areas} onChange={setWindows} />
-        <Field label={t('hours.note')}>
+        <Field label={t('hours.note')} hint={t('hours.noteHint')}>
           <input className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <ErrorNotice error={save.error ?? reset.error} />

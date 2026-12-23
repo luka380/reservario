@@ -45,7 +45,8 @@ export function RuleSheet({ plan, rule, onClose }: { plan: SchedulePlan; rule: S
     specificDate: form.recurrence === 'DATE' && form.date ? toBusinessDate(form.date) : undefined,
     rangeFrom: form.recurrence === 'DATE_RANGE' && form.from ? toBusinessDate(form.from) : undefined,
     rangeTo: form.recurrence === 'DATE_RANGE' && form.to ? toBusinessDate(form.to) : undefined,
-    priority: rule?.priority ?? 0,
+    // Never below the others: a holiday has to win against the working week, and does so by being one date.
+    priority: rule?.priority ?? Math.max(0, ...plan.rules.map((other) => other.priority)),
     isClosed: form.closed,
     note: form.note.trim(),
     windows: form.closed ? [] : toRequest(windows),
@@ -103,7 +104,7 @@ export function RuleSheet({ plan, rule, onClose }: { plan: SchedulePlan; rule: S
         )}
         <Check label={t('hours.closedThen')} checked={form.closed} onChange={(closed) => setForm({ ...form, closed })} />
         {!form.closed && <WindowsEditor windows={windows} areas={areas} onChange={setWindows} />}
-        <Field label={t('hours.note')}>
+        <Field label={t('hours.note')} hint={t('hours.noteHint')}>
           <input className="input" maxLength={500} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </Field>
         {complete && <Difference change={{ case: 'rule', value: request }} />}

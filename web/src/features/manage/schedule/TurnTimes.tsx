@@ -17,21 +17,26 @@ export function TurnTimes() {
   const { t } = useTranslation()
   const { id } = useHere()
   const turnTimes = useQuery({ queryKey: ['turn-times', id], queryFn: () => schedules.turnTimes(id) })
+  const save = useAction((bands: Band[]) => schedules.saveTurnTimes(id, bands), { stale: ['turn-times', 'day-grid'] })
   return (
     <Panel title={t('hours.turnTimes')}>
       <p className="dim">{t('hours.turnTimesHint')}</p>
       <Loaded query={turnTimes}>
-        {({ bands }) => <Bands key={JSON.stringify(bands.map((b) => [b.minParty, b.maxParty, b.minutes]))} stored={bands} />}
+        {({ bands }) => <Bands key={JSON.stringify(bands.map((b) => [b.minParty, b.maxParty, b.minutes]))} stored={bands} busy={save.isPending} onSave={save.mutate} />}
       </Loaded>
+      <ErrorNotice error={save.error} />
+      {save.isSuccess && (
+        <p role="status" className="ok flush">
+          {t('app.saved')}
+        </p>
+      )}
     </Panel>
   )
 }
 
-function Bands({ stored }: { stored: Band[] }) {
+function Bands({ stored, busy, onSave }: { stored: Band[]; busy: boolean; onSave: (bands: Band[]) => void }) {
   const { t } = useTranslation()
-  const { id } = useHere()
   const [bands, setBands] = useState<Band[]>(() => stored.map(({ minParty, maxParty, minutes }) => ({ minParty, maxParty, minutes })))
-  const save = useAction(() => schedules.saveTurnTimes(id, bands), { stale: ['turn-times', 'day-grid'] })
   const change = (index: number, part: Partial<Band>) => setBands(bands.map((band, i) => (i === index ? { ...band, ...part } : band)))
   const last = bands.at(-1)
 
@@ -40,7 +45,7 @@ function Bands({ stored }: { stored: Band[] }) {
       className="stack"
       onSubmit={(event) => {
         event.preventDefault()
-        save.mutate()
+        onSave(bands)
       }}
     >
       {bands.length === 0 && <p className="dim flush">{t('hours.defaultTurn')}</p>}
@@ -60,17 +65,11 @@ function Bands({ stored }: { stored: Band[] }) {
           </Button>
         </div>
       ))}
-      <ErrorNotice error={save.error} />
-      {save.isSuccess && (
-        <p role="status" className="ok flush">
-          {t('app.saved')}
-        </p>
-      )}
       <div className="row">
         <Button onClick={() => setBands([...bands, { minParty: (last?.maxParty ?? 0) + 1, maxParty: (last?.maxParty ?? 0) + 2, minutes: (last?.minutes ?? 75) + 15 }])}>
           {t('hours.addBand')}
         </Button>
-        <Button type="submit" variant="primary" disabled={save.isPending}>
+        <Button type="submit" variant="primary" disabled={busy}>
           {t('app.save')}
         </Button>
       </div>

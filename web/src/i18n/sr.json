@@ -712,7 +712,9 @@
     "minParty": "Gostiju od",
     "maxParty": "Gostiju do",
     "minutes": "Minuta",
-    "addBand": "Dodaj red"
+    "addBand": "Dodaj red",
+    "stillBooked": "Za dane koji postaju neradni već ima rezervacija. Ostaju potvrđene dok ih neko ne otkaže:",
+    "noteHint": "Vide je i gosti kada biraju taj dan."
   },
   "plan": {
     "subtitle": "Raspored stolova kakav osoblje vidi u toku rada",
