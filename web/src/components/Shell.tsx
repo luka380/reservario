@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { auth } from '@/api/client'
 import { useSession } from '@/auth/session'
 import { chooseTheme, readChoice, useTheme } from '@/styles/useTheme'
+import { StaffLinks } from './StaffLinks'
 import { Button } from './ui'
 
 /** The frame every screen sits in: who you are, and the way back out. */
@@ -52,6 +53,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <ThemeToggle />
           {profile ? (
             <>
+              <StaffLinks />
               <Link to="/moje-rezervacije" style={{ color: 'var(--c-text-dim)' }}>
                 {t('nav.myReservations')}
               </Link>

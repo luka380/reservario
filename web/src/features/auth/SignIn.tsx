@@ -3,8 +3,28 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { auth } from '@/api/client'
 import { toApiError } from '@/api/problem'
+import { restaurants } from '@/api/endpoints'
 import { useSession } from '@/auth/session'
+import { homeAreaOf, workplaceOf } from '@/auth/workplace'
 import { Button, ErrorNotice, Field, Panel, inputStyle } from '@/components/ui'
+import type { UserProfile } from '@/api/gen/reservario/identity/v1/identity_service_pb.js'
+
+/**
+ * The first screen of a shift for somebody who works here, the landing page for a guest.
+ *
+ * Failing to look the restaurant up is not failing to sign in, so it falls back to the
+ * landing page, where the header offers the same links.
+ */
+async function homeOf(profile: UserProfile): Promise<string> {
+  const restaurantId = workplaceOf(profile)
+  const area = restaurantId ? homeAreaOf(profile, restaurantId) : null
+  if (!restaurantId || !area) return '/'
+  try {
+    return `/${area}/${(await restaurants.get(restaurantId)).slug}`
+  } catch {
+    return '/'
+  }
+}
 
 export default function SignIn() {
   const { t } = useTranslation()
@@ -24,7 +44,9 @@ export default function SignIn() {
       const session = await auth.login({ email, password })
       signedIn(session.accessToken, session.profile)
       const from = (location.state as { from?: string } | null)?.from
-      void navigate(from && from !== '/prijava' ? from : '/', { replace: true })
+      // Signing in from the landing page is not a request to go back to it.
+      const askedFor = from && from !== '/prijava' && from !== '/' ? from : null
+      void navigate(askedFor ?? (await homeOf(session.profile)), { replace: true })
     } catch (failure) {
       setError(toApiError(failure))
     } finally {
