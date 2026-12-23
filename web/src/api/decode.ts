@@ -15,11 +15,3 @@ import type { JsonValue } from '@bufbuild/protobuf'
 export function decode<Desc extends DescMessage>(schema: Desc, json: unknown): MessageShape<Desc> {
   return fromJson(schema, (json ?? {}) as JsonValue, { ignoreUnknownFields: true })
 }
-
-/** The same, for a response the caller expects to be absent (a 204). */
-export function decodeOrNull<Desc extends DescMessage>(
-  schema: Desc,
-  json: unknown,
-): MessageShape<Desc> | null {
-  return json == null || json === '' ? null : decode(schema, json)
-}

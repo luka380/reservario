@@ -68,6 +68,28 @@ describe('the header', () => {
   })
 })
 
+describe('the reminder to confirm an address', () => {
+  it('goes away by itself once that was done in another browser', async () => {
+    const profile = { id: { value: 'u1' }, email: 'ana@example.com', displayName: 'Ana' }
+    signInAs({ roles: ['CUSTOMER'] })
+    const { accessToken, profile: mine } = useSession.getState()
+    useSession.setState({ profile: { ...mine!, emailVerified: false } })
+    let confirmed = false
+    fakeApi({
+      'GET /notifications/unread-count': () => ({ count: 0 }),
+      'GET /auth/me': () => ({ ...profile, emailVerified: confirmed }),
+      'POST /auth/refresh': () => ({ accessToken, profile: { ...profile, emailVerified: true } }),
+    })
+    renderAt('/', <Shell>stranica</Shell>)
+    expect(await screen.findByRole('button', { name: 'Pošalji link ponovo' })).toBeVisible()
+
+    confirmed = true
+    act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Pošalji link ponovo' })).toBeNull())
+  })
+})
+
 describe('the language switch', () => {
   beforeEach(() => useSession.setState({ accessToken: null, profile: null }))
   afterEach(() => act(() => chooseLanguage('sr')))

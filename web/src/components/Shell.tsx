@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Link, useLocation, matchPath } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { auth } from '@/api/client'
+import { auth, renewToken } from '@/api/client'
 import { restaurants } from '@/api/restaurants'
 import { useSession } from '@/auth/session'
 import { homeAt, worksSomewhere } from '@/auth/workplace'
@@ -113,6 +113,13 @@ function SignOut() {
 function VerifyReminder() {
   const { t } = useTranslation()
   const sendLink = useMutation({ mutationFn: auth.sendVerification })
+  // The link often opens in another browser, so coming back here is the moment to ask.
+  const me = useQuery({ queryKey: ['me'], queryFn: auth.me, staleTime: 0, refetchOnWindowFocus: 'always' })
+  const verified = me.data?.emailVerified
+  useEffect(() => {
+    // Whether an address is confirmed is written in the token.
+    if (verified) void renewToken().catch(() => undefined)
+  }, [verified])
   return (
     <div className="page no-print">
       <div className="notice notice--warn">
