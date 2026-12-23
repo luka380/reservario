@@ -1,39 +1,38 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const PORT = process.env['WEB_PORT'] ?? '5173'
+
 /**
- * Two flows, against the real stack.
+ * The main flows, in a browser, against the running stack with its demo data.
  *
- * Not mocked. The point of these is to catch what unit and integration tests cannot: the
- * gateway, the services, the contracts and the browser disagreeing with one another. Every
- * bug this phase found in the services was found this way.
+ * Nothing is mocked: these are here for what only shows when the browser, the gateway, the
+ * services and Kafka are together. One worker, because the tests share one dining room.
  */
 export default defineConfig({
   testDir: './e2e',
-  // The screenshot generator is opt-in: `--grep @screenshots`.
-  grepInvert: process.env['SCREENSHOTS'] ? undefined : /@screenshots/,
+  // Pictures for the README are made on request: SCREENSHOTS=1 npx playwright test screenshots
+  testIgnore: process.env['SCREENSHOTS'] ? [] : ['**/screenshots.spec.ts'],
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  // Generous, because signing in can legitimately wait out the five-a-minute limit on
-  // /auth/login once per run rather than fail on it.
-  timeout: 150_000,
+  // Signing in is limited to five a minute, and a test may have to wait for that.
+  timeout: 180_000,
   expect: { timeout: 15_000 },
   globalSetup: './e2e/global-setup.ts',
   reporter: [['list']],
   use: {
-    baseURL: process.env['E2E_BASE_URL'] ?? 'http://localhost:5173',
+    ...devices['Desktop Chrome'],
+    baseURL: `http://localhost:${PORT}`,
+    viewport: { width: 1280, height: 800 },
+    actionTimeout: 15_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    locale: 'sr-RS',
+    locale: 'sr-Latn-RS',
     timezoneId: 'Europe/Belgrade',
   },
-  projects: [
-    // Tablet-first, because that is what the staff screens are designed against.
-    { name: 'staff', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
-  ],
   webServer: {
     command: 'npm run dev',
-    url: 'http://localhost:5173',
+    url: `http://localhost:${PORT}`,
     reuseExistingServer: true,
     timeout: 120_000,
   },

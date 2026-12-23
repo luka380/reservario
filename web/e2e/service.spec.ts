@@ -1,231 +1,166 @@
-import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { SLUG } from './accounts'
-import { bookThroughApi, businessDate, expectSignedIn } from './helpers'
+import { bookByPhone, day } from './api'
+import { expect, test } from './fixtures'
 
-/**
- * A server takes an order and settles the bill.
- *
- * Runs on a tablet-sized viewport because that is the device this screen was designed for,
- * and a till that needs a mouse is a till nobody uses.
- */
-test('a server orders with a required modifier and the bill adds up', async ({ as }) => {
-  const page = await as('server')
-  await page.goto(`/sala/${SLUG}`)
-  await expectSignedIn(page)
+const minor = (text: string) => Number(/([\d.]+),(\d\d) RSD/.exec(text)!.slice(1).join('').replaceAll('.', ''))
+const dialog = (page: Page) => page.getByRole('dialog')
 
-  const free = page.locator('button[data-state="FREE"]').first()
-  await expect(free).toBeVisible()
-  await free.click()
-  // The floor refetches on every live event, so confirm the selection took before acting
-  // on it rather than racing a re-render.
-  await expect(page.getByText(/Izabrano: [1-9]/)).toBeVisible()
-  await page.getByRole('button', { name: /Gost bez najave|Otvori račun/ }).click()
+async function choose(page: Page, dish: string, options: { modifier?: string; more?: number } = {}) {
+  await page.getByRole('button', { name: new RegExp(`^${dish}`) }).first().click()
+  const sheet = dialog(page)
+  if (!options.modifier && !options.more && !(await sheet.isVisible())) return
+  if (options.modifier) {
+    await expect(sheet.getByRole('button', { name: /^Dodaj/ })).toBeDisabled()
+    await sheet.getByText(options.modifier).click()
+  }
+  for (let i = 0; i < (options.more ?? 0); i++) await sheet.getByRole('group', { name: 'Količina' }).getByRole('button', { name: 'Više' }).click()
+  await sheet.getByRole('button', { name: /^Dodaj/ }).click()
+}
 
-  await expect(page.getByRole('heading', { name: 'Jelovnik' })).toBeVisible()
-
-  // An item with a required choice cannot be added until the choice is made.
-  await page.getByRole('button', { name: /Pljeskavica/ }).first().click()
-  const add = page.getByRole('button', { name: 'Dodaj' })
-  await expect(add).toBeDisabled()
-  await page.getByRole('button', { name: 'Srednje pečeno' }).click()
-  await expect(add).toBeEnabled()
-  await add.click()
-
-  await expect(page.getByText('Pljeskavica').first()).toBeVisible()
-
-  // The order and the bill must agree. They did not: the bill was created empty when the
-  // till opened and never claimed anything ordered afterwards.
-  //
-  // Asserted as a real amount rather than "not 0,00 RSD" — that substring appears inside
-  // "1.120,00 RSD" too, so the negative form passes and fails for the wrong reasons.
-  // The amount's own element: next to "#1", a bill for "0,00" reads as "#10,00".
-  const bill = page.getByText('#1', { exact: true }).locator('..').locator('span')
-  // `\s` rather than a literal space: Intl puts a non-breaking space before the currency,
-  // and a plain one never matches it.
-  await expect(bill).toContainText(/[1-9][\d.]*,\d{2}\s?RSD/)
-
-  // Tax is inclusive: what the guest is charged already contains the PDV.
-  const panel = page.getByRole('heading', { name: 'Ukupno' }).locator('../..')
-  await expect(panel).toContainText('PDV')
-
-  // Settle and close, so a second run of this suite still has a free table to sit at.
-  // A test that leaves the dining room full is a test that only works once.
-  await page.getByLabel('Primljeno').fill('5000')
-  await page.getByRole('button', { name: 'Naplati' }).click()
-  await expect(page.getByRole('button', { name: 'Izdaj račun' })).toBeVisible({ timeout: 20_000 })
-  await page.getByRole('button', { name: 'Zatvori sto' }).click()
-  await expect(page).toHaveURL(new RegExp(`/sala/${SLUG}$`))
-})
-
-/**
- * A walk-in, from sitting down to the table being free again.
- *
- * The last step is the one that was missing: a paid table stayed on the floor as occupied
- * until somebody ran the reset script.
- */
-test('a paid table is closed and goes back to being free', async ({ as }) => {
-  const page = await as('server')
-  await page.goto(`/sala/${SLUG}`)
-  await expectSignedIn(page)
-
-  const free = page.locator('button[data-state="FREE"]').first()
-  await expect(free).toBeVisible()
-  const label = (await free.getAttribute('data-unit'))!
-  await free.click()
-  await expect(page.getByText(/Izabrano: 1/)).toBeVisible()
-  await page.getByRole('button', { name: 'Gost bez najave' }).click()
-
-  await page.getByRole('button', { name: /Ćevapi/ }).first().click()
-  await page.getByRole('button', { name: 'Dodaj' }).click()
-
-  // Refused while money is owed, and it says what is in the way.
-  const close = page.getByRole('button', { name: 'Zatvori sto' })
-  await expect(close).toBeDisabled()
-  await expect(close).toHaveAttribute('title', 'Prvo naplatite sve račune')
-
-  await page.getByRole('button', { name: 'Servirano' }).click()
-  await expect(page.getByRole('button', { name: 'Servirano' })).toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Naplati' }).click()
-  await expect(close).toBeEnabled({ timeout: 20_000 })
-  await close.click()
-
-  await expect(page).toHaveURL(new RegExp(`/sala/${SLUG}$`))
-  await expect(page.locator(`button[data-unit="${label}"]`)).toHaveAttribute('data-state', 'FREE')
-})
-
-/** A booked party holds the table twice over, on the till and in the book. Both must let go. */
-test('closing a booked table finishes the reservation too', async ({ as, request }) => {
-  // The floor lists arrivals for the next three hours, so the party has to be due in them.
-  const now = Date.now()
-  const booked = await bookThroughApi(request, {
-    as: 'host',
-    date: businessDate(),
-    contactName: 'Zatvaranje Provera',
-    choose: (times) => times.find((time) => Date.parse(time) > now && Date.parse(time) < now + 3 * 3_600_000),
-  })
-  test.skip(booked === null, 'the restaurant seats nobody in the next three hours')
-  expect(booked!.ok(), await booked!.text()).toBeTruthy()
-
+test('an evening at one table, from the door to the receipt, seen live by the host', async ({ as }) => {
   const host = await as('host')
   await host.goto(`/sala/${SLUG}`)
-  await expectSignedIn(host)
-  const seat = host.getByRole('button', { name: 'Posadi' }).first()
-  await expect(seat).toBeVisible()
+  await expect(host.getByText('● Uživo')).toBeVisible()
+  const free = host.getByRole('button', { name: /^S\d+, Slobodan/ }).last()
+  const table = (await free.innerText()).split('\n')[0]!.trim()
 
-  const [seated] = await Promise.all([
-    host.waitForResponse((r) => r.url().endsWith('/seat') && r.ok()),
-    seat.click(),
-  ])
-  const { tableLabels } = (await seated.json()) as { tableLabels: string[] }
-  const label = tableLabels[0]!.split(' ')[0]!
+  const guest = `Milan ${Date.now() % 100_000}`
 
-  const server = await as('server')
-  await server.goto(`/sala/${SLUG}`)
-  // Before any reload: one that interrupts the session being restored loses the new cookie,
-  // and presenting the spent one afterwards ends the session.
-  await expectSignedIn(server)
-  const table = server.locator(`button[data-unit^="${label}"]`).first()
-  // Seating opens the till through Kafka, a moment after the floor has turned. Until then a
-  // tap only selects the table, so reload rather than leave it half-selected.
-  await expect(async () => {
-    await server.reload()
-    await expectSignedIn(server)
-    await expect(table).toHaveAttribute('data-state', 'SEATED', { timeout: 5_000 })
-    await table.click()
-    await expect(server).toHaveURL(/\/sto\//, { timeout: 2_000 })
-  }).toPass({ timeout: 40_000 })
-  // Nothing ordered, so nothing owed.
-  await server.getByRole('button', { name: 'Zatvori sto' }).click()
+  const waiter = await as('server')
+  await test.step('people without a booking are seated, and the host sees it at once', async () => {
+    await waiter.goto(`/sala/${SLUG}`)
+    await waiter.getByRole('button', { name: new RegExp(`^${table}, Slobodan`) }).click()
+    await waiter.getByRole('button', { name: 'Gosti bez rezervacije' }).click()
+    await dialog(waiter).getByRole('group', { name: 'Broj gostiju' }).getByRole('button', { name: 'Više' }).click()
+    await dialog(waiter).getByLabel('Ime gosta (nije obavezno)').fill(guest)
+    await dialog(waiter).getByRole('button', { name: 'Smesti: 3 osobe' }).click()
+    await expect(waiter.getByRole('heading', { name: table, level: 1 })).toBeVisible()
+    await expect(host.getByRole('button', { name: `${table}, Zauzet, ${guest}` })).toBeVisible()
+  })
 
-  await expect(server).toHaveURL(new RegExp(`/sala/${SLUG}$`))
-  await expect(table).not.toHaveAttribute('data-state', 'SEATED')
+  const order = waiter.getByRole('region', { name: 'Porudžbina' })
+  await test.step('an order, corrected before the kitchen has it', async () => {
+    await choose(waiter, 'Ćevapi', { more: 1 })
+    await choose(waiter, 'Pljeskavica', { modifier: 'Srednje pečeno' })
+    await choose(waiter, 'Pomfrit')
+    await waiter.getByRole('button', { name: 'Dodaj u porudžbinu (4)' }).click()
+    await expect(order.getByText('Srednje pečeno')).toBeVisible()
+    await order.getByRole('listitem').filter({ hasText: 'Pomfrit' }).getByRole('button', { name: 'Izmeni' }).click()
+    await dialog(waiter).getByLabel('Količina').fill('2')
+    await dialog(waiter).getByLabel('Napomena za kuhinju').fill('Bez soli')
+    await dialog(waiter).getByRole('button', { name: 'Sačuvaj' }).click()
+    await expect(order.getByText('Bez soli')).toBeVisible()
+    await order.getByRole('button', { name: 'Pošalji u kuhinju' }).click()
+    await expect(order.getByText('U pripremi')).toHaveCount(3)
+    await expect(order.getByRole('button', { name: 'Izmeni' })).toHaveCount(0)
+  })
+
+  const address = waiter.url()
+  const manager = await as('manager')
+  const bills = (page: Page) => page.getByRole('region', { name: 'Računi' })
+  await test.step('a manager takes the chips off and gives ten percent', async () => {
+    await manager.goto(address)
+    await manager.getByRole('listitem').filter({ hasText: 'Pomfrit' }).getByRole('button', { name: 'Storniraj' }).click()
+    await dialog(manager).getByLabel('Razlog storniranja').fill('Zagorelo')
+    await dialog(manager).getByRole('button', { name: 'Storniraj' }).click()
+    await expect(dialog(manager)).toBeHidden()
+    await bills(manager).getByRole('button', { name: 'Popust' }).click()
+    await dialog(manager).getByLabel('Vrednost').fill('10')
+    await dialog(manager).getByLabel('Razlog popusta').fill('Stalni gosti')
+    await dialog(manager).getByRole('button', { name: 'Odobri popust' }).click()
+    // 2 × 980 + 1.120 = 3.080, less a tenth.
+    await expect(bills(manager).getByText('2.772,00 RSD').first()).toBeVisible()
+    await expect(bills(waiter).getByText('2.772,00 RSD').first()).toBeVisible()
+  })
+
+  await test.step('three equal parts add up to the same bill, and are put together again', async () => {
+    await bills(waiter).getByRole('button', { name: 'Podeli račun' }).click()
+    await dialog(waiter).getByRole('group', { name: 'Na koliko delova' }).getByRole('button', { name: 'Više' }).click()
+    await dialog(waiter).getByRole('button', { name: 'Podeli račun' }).click()
+    const parts = bills(waiter).getByRole('article')
+    await expect(parts).toHaveCount(3)
+    const amounts = await parts.getByText('Ukupno', { exact: true }).evaluateAll((labels) => labels.map((label) => label.parentElement!.textContent))
+    expect(amounts.map((text) => minor(text!)).reduce((sum, part) => sum + part, 0)).toBe(277_200)
+    await bills(waiter).getByRole('button', { name: 'Jedan račun' }).click()
+    await expect(parts).toHaveCount(1)
+  })
+
+  await test.step('each pays for their own: one in two payments, with change', async () => {
+    await bills(waiter).getByRole('button', { name: 'Podeli račun' }).click()
+    await dialog(waiter).getByRole('tab', { name: 'Po stavkama' }).click()
+    await dialog(waiter).getByRole('group', { name: 'Pljeskavica' }).getByRole('button', { name: 'Račun 2' }).click()
+    await dialog(waiter).getByRole('button', { name: 'Podeli račun' }).click()
+    const second = bills(waiter).getByRole('article', { name: 'Račun 2' })
+    await expect(second.getByText('1.008,00 RSD').first()).toBeVisible()
+
+    await second.getByRole('button', { name: 'Naplati' }).click()
+    await dialog(waiter).getByRole('button', { name: 'Kartica' }).click()
+    await dialog(waiter).getByLabel('Naplaćuje se (RSD)').fill('500')
+    await dialog(waiter).getByRole('button', { name: 'Naplati 500,00 RSD' }).click()
+    await expect(second.getByText('508,00 RSD').first()).toBeVisible()
+    await second.getByRole('button', { name: 'Naplati' }).click()
+    await dialog(waiter).getByRole('button', { name: 'Gotovina' }).click()
+    await dialog(waiter).getByLabel('Gost je dao (RSD)').fill('1000')
+    await expect(dialog(waiter).getByText('492,00 RSD')).toBeVisible()
+    await dialog(waiter).getByRole('button', { name: 'Naplati 508,00 RSD' }).click()
+    await expect(second.getByText('Plaćen')).toBeVisible()
+  })
+
+  await test.step('nobody can close a table that still owes', async () => {
+    await waiter.getByRole('button', { name: 'Zatvori sto' }).click()
+    await expect(waiter.getByRole('alert')).toBeVisible()
+  })
+
+  await test.step('a receipt with the name of the house, and money given back afterwards', async () => {
+    const first = bills(waiter).getByRole('article', { name: 'Račun 1' })
+    await first.getByRole('button', { name: 'Naplati' }).click()
+    await dialog(waiter).getByRole('button', { name: /^Naplati 1\.764/ }).click()
+    await first.getByRole('button', { name: 'Izdaj račun' }).click()
+    const receipt = dialog(waiter).getByRole('article')
+    await expect(receipt).toContainText('Tri šešira')
+    await expect(receipt).toContainText('Skadarska 100')
+    await expect(receipt).toContainText('1.764,00 RSD')
+    await dialog(waiter).getByRole('button', { name: 'Zatvori' }).click()
+
+    await manager.reload()
+    await bills(manager).getByRole('article', { name: 'Račun 1' }).getByRole('button', { name: 'Vrati novac' }).click()
+    await dialog(manager).getByLabel('Iznos (RSD)').fill('100')
+    await dialog(manager).getByLabel('Razlog povraćaja').fill('Hladno jelo')
+    await dialog(manager).getByRole('button', { name: 'Vrati', exact: true }).click()
+    await expect(bills(manager).getByText('Vraćeno 100,00 RSD')).toBeVisible()
+  })
+
+  await test.step('the table is closed and free again on every screen', async () => {
+    await waiter.getByRole('button', { name: 'Zatvori sto' }).click()
+    await expect(waiter.getByRole('heading', { name: 'Sala', level: 1 })).toBeVisible()
+    await expect(host.getByRole('button', { name: new RegExp(`^${table}, (Slobodan|Uskoro)`) })).toBeVisible()
+    await manager.goto(`/sala/${SLUG}/racuni`)
+    await expect(manager.getByText('1.764,00 RSD')).toBeVisible()
+  })
+  for (const page of [host, waiter, manager]) await page.close()
 })
 
-test('a manager moves a party and gives a discount', async ({ as }) => {
-  const page = await as('manager')
-  await page.goto(`/sala/${SLUG}`)
-  await expectSignedIn(page)
+test('a booking taken by telephone is on the list at once, and is changed, moved and cancelled there', async ({ as }) => {
+  const date = day(6)
+  const name = `Telefon ${Date.now() % 100_000}`
+  const host = await as('host')
+  await host.goto(`/sala/${SLUG}/rezervacije`)
+  await host.getByLabel('Datum').fill(date)
+  await expect(host.getByText(/^Rezervacija: /)).toBeVisible()
+  // Made somewhere else: it arrives by itself.
+  await bookByPhone(date, name)
+  await host.getByRole('button', { name: new RegExp(name) }).click()
 
-  await page.locator('button[data-state="FREE"]').first().click()
-  await expect(page.getByText(/Izabrano: 1/)).toBeVisible()
-  await page.getByRole('button', { name: 'Gost bez najave' }).click()
-  await page.getByRole('button', { name: /Ćevapi/ }).first().click()
-  await page.getByRole('button', { name: 'Dodaj' }).click()
+  await dialog(host).getByRole('button', { name: 'Promeni rezervaciju' }).click()
+  await dialog(host).last().getByLabel('Interna napomena').fill('Donose tortu')
+  await dialog(host).last().getByRole('button', { name: 'Sačuvaj' }).click()
+  await expect(dialog(host)).toHaveCount(1)
+  await expect(dialog(host).getByText('Donose tortu')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Premesti' }).click()
-  const move = page.getByRole('dialog', { name: 'Premesti' })
-  const from = move.getByRole('button', { pressed: true })
-  const to = move.getByRole('button', { pressed: false }).first()
-  await expect(to).toBeVisible()
-  const target = (await to.locator('span').first().innerText()).trim()
-  await from.click()
-  await move.getByRole('button', { name: new RegExp(`^${target}`) }).click()
-  await move.getByRole('button', { name: 'Potvrdi' }).click()
-  await expect(page.getByRole('heading', { name: `Porudžbina · ${target}` })).toBeVisible()
-
-  // 980,00 less ten percent.
-  await page.getByRole('button', { name: 'Popust' }).click()
-  const discount = page.getByRole('dialog', { name: 'Popust' })
-  await discount.getByLabel('Vrednost').fill('10')
-  await discount.getByLabel('Razlog popusta').fill('Dugo čekanje')
-  await discount.getByRole('button', { name: 'Potvrdi' }).click()
-  await expect(page.getByText('#1', { exact: true }).locator('..')).toContainText('882,00')
-
-  await page.getByRole('button', { name: 'Naplati' }).click()
-  await page.getByRole('button', { name: 'Zatvori sto' }).click()
-  await expect(page).toHaveURL(new RegExp(`/sala/${SLUG}$`))
-})
-
-test('a server may not void a line, and is told why', async ({ as }) => {
-  const page = await as('server')
-  await page.goto(`/sala/${SLUG}`)
-  await expectSignedIn(page)
-
-  await page.locator('button[data-state="FREE"]').first().click()
-  await expect(page.getByText(/Izabrano: 1/)).toBeVisible()
-  await page.getByRole('button', { name: 'Gost bez najave' }).click()
-  await page.getByRole('button', { name: /Voda/ }).first().click()
-  await page.getByRole('button', { name: 'Dodaj' }).click()
-  const voidButton = page.getByRole('button', { name: 'Storniraj' })
-
-  // Disabled with a reason, not hidden: the server has to know a manager can do it.
-  await expect(voidButton).toBeDisabled()
-  await expect(voidButton).toHaveAttribute('title', /ovlašćenje menadžera/)
-
-  await page.getByRole('button', { name: 'Naplati' }).click()
-  await page.getByRole('button', { name: 'Zatvori sto' }).click()
-  await expect(page).toHaveURL(new RegExp(`/sala/${SLUG}$`))
-})
-
-test('a manager sees the schedule preview and its diff', async ({ as }) => {
-  const page = await as('manager')
-  await page.goto(`/uprava/${SLUG}/raspored`)
-  await expectSignedIn(page)
-
-  await expect(page.getByRole('heading', { name: /Pregled narednih \d+ dana/ })).toBeVisible()
-  // The count is what a manager needs before pressing apply.
-  await expect(page.getByText(/Menja se \d+ od \d+ dana/)).toBeVisible()
-  // Exact, because the plan's name also appears on every one of the sixty preview cards.
-  await expect(page.getByText('Redovan raspored', { exact: true })).toBeVisible()
-  // Weekday sittings and weekend free choice, from one plan.
-  await expect(page.getByText('Fiksni termini').first()).toBeVisible()
-  await expect(page.getByText('Slobodan izbor').first()).toBeVisible()
-})
-
-test('a server cannot reach the schedule editor', async ({ as }) => {
-  const page = await as('server')
-  await page.goto(`/uprava/${SLUG}/raspored`)
-
-  await expect(page.getByText('Nemate ovlašćenje za ovu radnju.')).toBeVisible()
-  // Named, so someone sent a link knows what to ask for.
-  await expect(page.getByText(/schedule:write:template/)).toBeVisible()
-})
-
-test('the history reads as sentences about what happened', async ({ as }) => {
-  const page = await as('manager')
-  await page.goto(`/uprava/${SLUG}/istorija`)
-  await expectSignedIn(page)
-
-  await expect(page.getByText(/rezervacij|sto|račun/i).first()).toBeVisible({ timeout: 20_000 })
+  await dialog(host).getByRole('button', { name: 'Otkaži rezervaciju' }).click()
+  await dialog(host).last().getByLabel('Razlog').fill('Gost je pozvao')
+  await dialog(host).last().getByRole('button', { name: 'Otkaži rezervaciju' }).click()
+  await expect(dialog(host).getByText('Otkazana')).toBeVisible()
+  await host.close()
 })

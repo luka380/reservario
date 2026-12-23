@@ -1,10 +1,15 @@
-/** The accounts `deploy/seed/seed.mjs` creates. */
-export const ACCOUNTS = {
-  owner: { email: 'vlasnik@reservario.rs', password: 'Vlasnik-lozinka-2026' },
-  manager: { email: 'menadzer@reservario.rs', password: 'Menadzer-lozinka-2026' },
-  host: { email: 'domacin@reservario.rs', password: 'Domacin-lozinka-2026' },
-  server: { email: 'konobar@reservario.rs', password: 'Konobar-lozinka-2026' },
-  guest: { email: 'gost@example.com', password: 'Gost-lozinka-2026' },
-} as const
+import { randomUUID } from 'node:crypto'
+import { PEOPLE } from '../../deploy/seed/lib.mjs'
+
+/** The people the seed creates. */
+export const ACCOUNTS = PEOPLE
+
+export type Role = keyof typeof ACCOUNTS
 
 export const SLUG = 'tri-sesira'
+
+/** Somebody nobody has seen before, so that a test can run any number of times. */
+export function stranger(name: string) {
+  const unique = randomUUID().slice(0, 8)
+  return { displayName: name, email: `${unique}@example.com`, password: `Lozinka-${unique}-1`, unique }
+}

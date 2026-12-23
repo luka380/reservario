@@ -8,12 +8,12 @@ export default defineConfig({
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   server: {
-    port: 5173,
-    // The gateway sets an httpOnly cookie scoped to /api/auth. Proxying in development
-    // keeps the browser on one origin, so that cookie behaves exactly as it will in
-    // production instead of being dropped as third-party.
+    port: Number(process.env['WEB_PORT'] ?? 5173),
+    strictPort: true,
+    // One origin for the page and the API, as in production, or the browser would treat the
+    // cookie with the refresh token as somebody else's.
     proxy: {
-      '/api': { target: 'http://localhost:8080', changeOrigin: true },
+      '/api': { target: process.env['GATEWAY_URL'] ?? 'http://localhost:8080', changeOrigin: true },
     },
   },
   test: {
