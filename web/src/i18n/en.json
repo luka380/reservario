@@ -25,6 +25,11 @@
     "myReservations": "My reservations",
     "notifications": "Notifications"
   },
+  "notifications": {
+    "unread": "Notifications, {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "empty": "You have no notifications."
+  },
   "auth": {
     "signIn": "Sign in",
     "signUp": "Create an account",
@@ -149,6 +154,14 @@
     "splitByItem": "By item",
     "ways": "How many ways",
     "discount": "Discount",
+    "discountNeedsPermission": "A discount needs a manager's permission",
+    "discountKindLabel": "Kind",
+    "discountKind": {
+      "PERCENT": "Percent",
+      "AMOUNT": "Amount"
+    },
+    "discountValue": "Value",
+    "discountReason": "Reason for the discount",
     "pay": "Take payment",
     "method": {
       "CASH": "Cash",
@@ -163,6 +176,9 @@
     "reprintNotice": "COPY",
     "closeSession": "Close table",
     "closeNeedsPayment": "Settle every bill first",
+    "move": "Move",
+    "moveHint": "Choose the tables the party will sit at. The bill goes with them.",
+    "moveNoneFree": "No table is free right now.",
     "emptyOrder": "Nothing ordered yet.",
     "methodLabel": "Payment method",
     "courseLabel": "Course",

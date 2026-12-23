@@ -7,7 +7,7 @@ import { useActionKey } from '@/api/idempotency'
 import { useCan } from '@/auth/permissions'
 import { formatMoney } from '@/lib/format'
 import { MoneySchema } from '@/api/gen/reservario/common/v1/common_pb.js'
-import { Button, ErrorNotice, Field, Panel, Spinner, inputStyle } from '@/components/ui'
+import { Button, ErrorNotice, Field, Panel, Sheet, Spinner, inputStyle } from '@/components/ui'
 import { outstandingOf } from './bills'
 import { ReceiptView } from './Receipt'
 import type { Bill, Receipt } from '@/api/gen/reservario/ordering/v1/billing_service_pb.js'
@@ -32,6 +32,7 @@ export function BillPanel({
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const canSplit = useCan('bill:split', restaurantId)
   const canPay = useCan('payment:take', restaurantId)
+  const canDiscount = useCan('discount:apply', restaurantId)
   const canIssue = useCan('receipt:issue', restaurantId)
 
   const bills = useQuery({
@@ -67,7 +68,9 @@ export function BillPanel({
           key={bill.id?.value}
           bill={bill}
           restaurantId={restaurantId}
+          sessionId={sessionId}
           canPay={canPay}
+          canDiscount={canDiscount}
           canIssue={canIssue}
           onSettled={() => {
             void bills.refetch()
@@ -120,14 +123,18 @@ function SplitControl({
 function BillRow({
   bill,
   restaurantId,
+  sessionId,
   canPay,
+  canDiscount,
   canIssue,
   onSettled,
   onReceipt,
 }: {
   bill: Bill
   restaurantId: string
+  sessionId: string
   canPay: boolean
+  canDiscount: boolean
   canIssue: boolean
   onSettled: () => void
   onReceipt: (receipt: Receipt) => void
@@ -135,6 +142,7 @@ function BillRow({
   const { t } = useTranslation()
   const [method, setMethod] = useState('CASH')
   const [tendered, setTendered] = useState('')
+  const [discounting, setDiscounting] = useState(false)
   const payKey = useActionKey()
   const receiptKey = useActionKey()
 
@@ -176,6 +184,14 @@ function BillRow({
   const reprint = useMutation({
     mutationFn: () => pos.reprint(restaurantId, bill.id!.value),
     onSuccess: onReceipt,
+  })
+
+  const discount = useMutation({
+    mutationFn: (body: DiscountInput) => pos.discount(restaurantId, sessionId, bill.id!.value, body),
+    onSuccess: () => {
+      setDiscounting(false)
+      onSettled()
+    },
   })
 
   const settled = bill.status === 'SETTLED'
@@ -251,12 +267,101 @@ function BillRow({
           >
             {t('pos.pay')}
           </Button>
+          <Button
+            disabled={outstanding <= 0}
+            disabledReason={canDiscount ? undefined : t('pos.discountNeedsPermission')}
+            onClick={() => setDiscounting(true)}
+          >
+            {t('pos.discount')}
+          </Button>
         </div>
+      )}
+
+      {discounting && (
+        <DiscountSheet
+          busy={discount.isPending}
+          error={discount.error}
+          onCancel={() => {
+            discount.reset()
+            setDiscounting(false)
+          }}
+          onConfirm={(body) => discount.mutate(body)}
+        />
       )}
 
       {(pay.error != null || issue.error != null || reprint.error != null) && (
         <ErrorNotice error={pay.error ?? issue.error ?? reprint.error} />
       )}
     </div>
+  )
+}
+
+interface DiscountInput {
+  kind: 'PERCENT' | 'AMOUNT'
+  value: string
+  reason: string
+}
+
+/**
+ * A discount, with the reason the timeline will repeat.
+ *
+ * The value stays the text that was typed. The server does the arithmetic in decimals, and a
+ * trip through a JavaScript number on the way is how a dinar goes missing.
+ */
+function DiscountSheet({
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  busy: boolean
+  error: unknown
+  onCancel: () => void
+  onConfirm: (body: DiscountInput) => void
+}) {
+  const { t } = useTranslation()
+  const [kind, setKind] = useState<DiscountInput['kind']>('PERCENT')
+  const [value, setValue] = useState('')
+  const [reason, setReason] = useState('')
+  const valid = Number(value) > 0 && (kind === 'AMOUNT' || Number(value) <= 100) && reason.trim().length > 0
+
+  return (
+    <Sheet label={t('pos.discount')}>
+      <h2 style={{ marginTop: 0 }}>{t('pos.discount')}</h2>
+      <div style={{ display: 'flex', gap: 'var(--sp-3)' }}>
+        <Field label={t('pos.discountKindLabel')}>
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as DiscountInput['kind'])}
+            style={{ ...inputStyle, width: 130 }}
+          >
+            <option value="PERCENT">{t('pos.discountKind.PERCENT')}</option>
+            <option value="AMOUNT">{t('pos.discountKind.AMOUNT')}</option>
+          </select>
+        </Field>
+        <Field label={t('pos.discountValue')}>
+          <input
+            type="number"
+            min={0}
+            max={kind === 'PERCENT' ? 100 : undefined}
+            step="0.01"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            style={{ ...inputStyle, width: 130 }}
+            autoFocus
+          />
+        </Field>
+      </div>
+      <Field label={t('pos.discountReason')}>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} style={inputStyle} />
+      </Field>
+      {error != null && <ErrorNotice error={error} />}
+      <div style={{ display: 'flex', gap: 'var(--sp-2)', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>{t('app.cancel')}</Button>
+        <Button variant="primary" disabled={busy || !valid} onClick={() => onConfirm({ kind, value, reason: reason.trim() })}>
+          {t('app.confirm')}
+        </Button>
+      </div>
+    </Sheet>
   )
 }

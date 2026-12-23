@@ -25,6 +25,11 @@
     "myReservations": "Moje rezervacije",
     "notifications": "Obaveštenja"
   },
+  "notifications": {
+    "unread": "Obaveštenja, nepročitano: {{count}}",
+    "markAllRead": "Označi sve kao pročitano",
+    "empty": "Nemate obaveštenja."
+  },
   "auth": {
     "signIn": "Prijavite se",
     "signUp": "Napravite nalog",
@@ -149,6 +154,14 @@
     "splitByItem": "Po stavkama",
     "ways": "Na koliko delova",
     "discount": "Popust",
+    "discountNeedsPermission": "Za popust je potrebno ovlašćenje menadžera",
+    "discountKindLabel": "Vrsta",
+    "discountKind": {
+      "PERCENT": "Procenat",
+      "AMOUNT": "Iznos"
+    },
+    "discountValue": "Vrednost",
+    "discountReason": "Razlog popusta",
     "pay": "Naplati",
     "method": {
       "CASH": "Gotovina",
@@ -163,6 +176,9 @@
     "reprintNotice": "KOPIJA",
     "closeSession": "Zatvori sto",
     "closeNeedsPayment": "Prvo naplatite sve račune",
+    "move": "Premesti",
+    "moveHint": "Izaberite stolove za kojima će gosti sedeti. Račun ide sa njima.",
+    "moveNoneFree": "Trenutno nema slobodnih stolova.",
     "emptyOrder": "Porudžbina je prazna.",
     "methodLabel": "Način plaćanja",
     "courseLabel": "Sled",

@@ -166,6 +166,41 @@ export function Field({ label, error, children }: { label: string; error?: strin
   )
 }
 
+/** A dialog over the till: one question, answered or cancelled before anything else happens. */
+export function Sheet({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgb(0 0 0 / 35%)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 'var(--sp-4)',
+        zIndex: 10,
+      }}
+    >
+      <div
+        style={{
+          background: 'var(--c-bg)',
+          borderRadius: 'var(--radius-lg)',
+          padding: 'var(--sp-5)',
+          width: 'min(560px, 100%)',
+          maxHeight: '90vh',
+          overflow: 'auto',
+          boxShadow: 'var(--shadow)',
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export const inputStyle = {
   width: '100%',
   minHeight: 'var(--tap)',

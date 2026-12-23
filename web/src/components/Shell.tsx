@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { auth } from '@/api/client'
 import { useSession } from '@/auth/session'
 import { chooseTheme, readChoice, useTheme } from '@/styles/useTheme'
+import { NotificationBell } from './NotificationBell'
 import { StaffLinks } from './StaffLinks'
 import { Button } from './ui'
 
@@ -57,6 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Link to="/moje-rezervacije" style={{ color: 'var(--c-text-dim)' }}>
                 {t('nav.myReservations')}
               </Link>
+              <NotificationBell />
               <span style={{ color: 'var(--c-text-dim)' }}>{profile.displayName}</span>
               <Button onClick={() => void signOut()}>{t('nav.signOut')}</Button>
             </>

@@ -10,12 +10,8 @@ import { formatTime, instantOf, isoToday, people } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 import { Button, ErrorNotice, Spinner } from '@/components/ui'
 import type { Table } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
-import type { UnitOccupancy } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 import type { Reservation } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
-
-type UnitState = 'FREE' | 'HELD' | 'RESERVED_SOON' | 'SEATED' | 'NEEDS_BILL' | 'BLOCKED'
-
-const SOON_MINUTES = 45
+import { labelOf, occupancyState, type UnitState } from './units'
 
 export default function Floor() {
   const { slug = '' } = useParams()
@@ -226,35 +222,6 @@ export default function Floor() {
       />
     </div>
   )
-}
-
-function occupancyState(unit: UnitOccupancy, now: number): { state: UnitState; until?: Date; reservationId?: string } {
-  for (const busy of unit.busy) {
-    const from = instantOf(busy.from)?.getTime() ?? 0
-    const to = instantOf(busy.to)?.getTime() ?? 0
-    const reservationId = busy.reservationId?.value
-
-    if (now >= from && now < to) {
-      if (busy.kind === 'BLOCK' || busy.kind === 'MAINTENANCE') return { state: 'BLOCKED' }
-      return { state: 'SEATED', until: new Date(to), reservationId }
-    }
-    // A table whose party arrives within the hour is not free to give away.
-    if (from > now && from - now < SOON_MINUTES * 60_000) {
-      return { state: 'RESERVED_SOON', until: new Date(from), reservationId }
-    }
-  }
-  return { state: 'FREE' }
-}
-
-function labelOf(tables: Table[], unitId: string): string {
-  for (const table of tables) {
-    for (const unit of table.units) {
-      if (unit.id?.value === unitId) {
-        return unit.label && unit.label !== 'whole' ? `${table.label}${unit.label}` : table.label
-      }
-    }
-  }
-  return '?'
 }
 
 function byArrival(a: Reservation, b: Reservation) {

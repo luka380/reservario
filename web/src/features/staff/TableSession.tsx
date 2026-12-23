@@ -7,11 +7,12 @@ import { useActionKey } from '@/api/idempotency'
 import { useCan } from '@/auth/permissions'
 import { useEventStream } from '@/lib/useEventStream'
 import { formatMoney, formatQuantity } from '@/lib/format'
-import { Button, ErrorNotice, Field, Panel, Spinner, inputStyle } from '@/components/ui'
+import { Button, ErrorNotice, Field, Panel, Sheet, Spinner, inputStyle } from '@/components/ui'
 import type { MenuItem, ModifierGroup } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
 import type { OrderLine } from '@/api/gen/reservario/ordering/v1/order_service_pb.js'
 import { BillPanel } from './BillPanel'
 import { CloseTable } from './CloseTable'
+import { MoveTable } from './MoveTable'
 
 export default function TableSession() {
   const { slug = '', sessionId = '' } = useParams()
@@ -23,6 +24,7 @@ export default function TableSession() {
   const restaurant = useQuery({ queryKey: ['restaurant', slug], queryFn: () => restaurants.get(slug) })
   const restaurantId = restaurant.data?.id?.value
   const canVoid = useCan('order:void', restaurantId)
+  const canServe = useCan('order:modify', restaurantId)
   useEventStream(restaurantId)
 
   const session = useQuery({
@@ -63,6 +65,11 @@ export default function TableSession() {
 
   const fire = useMutation({
     mutationFn: (courseNo: number) => pos.fireCourse(restaurantId!, sessionId, courseNo),
+    onSuccess: invalidate,
+  })
+
+  const serve = useMutation({
+    mutationFn: (lineId: string) => pos.serveLine(restaurantId!, sessionId, lineId),
     onSuccess: invalidate,
   })
 
@@ -125,19 +132,24 @@ export default function TableSession() {
                     key={line.id?.value}
                     line={line}
                     canVoid={canVoid}
+                    canServe={canServe && !serve.isPending}
                     onVoid={() => setVoidingLine(line)}
+                    onServe={() => serve.mutate(line.id!.value)}
                   />
                 ))}
             </div>
           ))}
 
-          {(addLines.error != null || voidLine.error != null || fire.error != null) && (
-            <ErrorNotice error={addLines.error ?? voidLine.error ?? fire.error} />
+          {(addLines.error != null || voidLine.error != null || fire.error != null || serve.error != null) && (
+            <ErrorNotice error={addLines.error ?? voidLine.error ?? fire.error ?? serve.error} />
           )}
         </Panel>
 
         <BillPanel restaurantId={restaurantId!} sessionId={sessionId} onChanged={invalidate} />
-        <CloseTable slug={slug} restaurantId={restaurantId!} session={open} />
+        <div style={{ display: 'grid', gap: 'var(--sp-2)', gridTemplateColumns: '1fr 1fr', alignItems: 'start' }}>
+          <MoveTable restaurantId={restaurantId!} session={open} />
+          <CloseTable slug={slug} restaurantId={restaurantId!} session={open} />
+        </div>
       </div>
 
       {sheetItem && (
@@ -161,7 +173,19 @@ export default function TableSession() {
   )
 }
 
-function OrderRow({ line, canVoid, onVoid }: { line: OrderLine; canVoid: boolean; onVoid: () => void }) {
+function OrderRow({
+  line,
+  canVoid,
+  canServe,
+  onVoid,
+  onServe,
+}: {
+  line: OrderLine
+  canVoid: boolean
+  canServe: boolean
+  onVoid: () => void
+  onServe: () => void
+}) {
   const { t } = useTranslation()
   const voided = line.status === 'VOID'
 
@@ -188,6 +212,14 @@ function OrderRow({ line, canVoid, onVoid }: { line: OrderLine; canVoid: boolean
         {line.note && <span style={{ color: 'var(--c-text-dim)', fontSize: 'var(--fs-sm)' }}> · {line.note}</span>}
       </span>
       <span>{formatMoney(line.lineTotal)}</span>
+      {line.status === 'SERVED' && (
+        <span style={{ color: 'var(--c-text-dim)', fontSize: 'var(--fs-sm)' }}>{t('pos.serve')}</span>
+      )}
+      {!voided && line.status !== 'SERVED' && (
+        <Button onClick={onServe} disabled={!canServe} style={{ minHeight: 32, padding: '0 var(--sp-2)' }}>
+          {t('pos.serve')}
+        </Button>
+      )}
       {!voided && (
         // Disabled with a reason rather than hidden: a server needs to know the action
         // exists and that a manager can do it, not wonder whether the app is broken.
@@ -245,71 +277,69 @@ function ModifierSheet({
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={item.name} style={sheetBackdrop}>
-      <div style={sheetBody}>
-        <h2 style={{ marginTop: 0 }}>{item.name}</h2>
+    <Sheet label={item.name}>
+      <h2 style={{ marginTop: 0 }}>{item.name}</h2>
 
-        {relevant.map((group) => (
-          <fieldset key={group.id?.value} style={{ border: 'none', padding: 0, marginBottom: 'var(--sp-3)' }}>
-            <legend style={{ fontSize: 'var(--fs-sm)', color: 'var(--c-text-dim)' }}>
-              {group.name}
-              {group.minSelect > 0 && ` · ${t('pos.chooseAtLeast', { count: group.minSelect })}`}
-              {group.maxSelect > 0 && ` · ${t('pos.chooseAtMost', { count: group.maxSelect })}`}
-            </legend>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-2)' }}>
-              {group.options.map((option) => {
-                const active = (chosen[group.id!.value] ?? []).includes(option.id!.value)
-                return (
-                  <Button
-                    key={option.id?.value}
-                    variant={active ? 'primary' : 'ghost'}
-                    aria-pressed={active}
-                    onClick={() => toggle(group, option.id!.value)}
-                  >
-                    {option.name}
-                    {option.priceDelta && Number(option.priceDelta.amountMinor) !== 0 && (
-                      <span style={{ marginLeft: 'var(--sp-1)' }}>{formatMoney(option.priceDelta)}</span>
-                    )}
-                  </Button>
-                )
-              })}
-            </div>
-          </fieldset>
-        ))}
+      {relevant.map((group) => (
+        <fieldset key={group.id?.value} style={{ border: 'none', padding: 0, marginBottom: 'var(--sp-3)' }}>
+          <legend style={{ fontSize: 'var(--fs-sm)', color: 'var(--c-text-dim)' }}>
+            {group.name}
+            {group.minSelect > 0 && ` · ${t('pos.chooseAtLeast', { count: group.minSelect })}`}
+            {group.maxSelect > 0 && ` · ${t('pos.chooseAtMost', { count: group.maxSelect })}`}
+          </legend>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-2)' }}>
+            {group.options.map((option) => {
+              const active = (chosen[group.id!.value] ?? []).includes(option.id!.value)
+              return (
+                <Button
+                  key={option.id?.value}
+                  variant={active ? 'primary' : 'ghost'}
+                  aria-pressed={active}
+                  onClick={() => toggle(group, option.id!.value)}
+                >
+                  {option.name}
+                  {option.priceDelta && Number(option.priceDelta.amountMinor) !== 0 && (
+                    <span style={{ marginLeft: 'var(--sp-1)' }}>{formatMoney(option.priceDelta)}</span>
+                  )}
+                </Button>
+              )
+            })}
+          </div>
+        </fieldset>
+      ))}
 
-        <div style={{ display: 'flex', gap: 'var(--sp-3)' }}>
-          <Field label={t('pos.quantity')}>
-            <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(+e.target.value)} style={inputStyle} />
-          </Field>
-          <Field label={t('pos.courseLabel')}>
-            <input type="number" min={1} value={courseNo} onChange={(e) => setCourseNo(+e.target.value)} style={inputStyle} />
-          </Field>
-        </div>
-        <Field label={t('booking.note')}>
-          <input value={note} onChange={(e) => setNote(e.target.value)} style={inputStyle} />
+      <div style={{ display: 'flex', gap: 'var(--sp-3)' }}>
+        <Field label={t('pos.quantity')}>
+          <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(+e.target.value)} style={inputStyle} />
         </Field>
-
-        <div style={{ display: 'flex', gap: 'var(--sp-2)', justifyContent: 'flex-end' }}>
-          <Button onClick={onCancel}>{t('app.cancel')}</Button>
-          <Button
-            variant="primary"
-            disabled={busy}
-            disabledReason={unmet.length > 0 ? t('pos.chooseAtLeast', { count: unmet[0]!.minSelect }) : undefined}
-            onClick={() =>
-              onAdd({
-                menuItemId: { value: item.id!.value },
-                quantity: String(quantity),
-                courseNo,
-                note,
-                modifierOptionIds: Object.values(chosen).flat().map((value) => ({ value })),
-              })
-            }
-          >
-            {t('pos.add')}
-          </Button>
-        </div>
+        <Field label={t('pos.courseLabel')}>
+          <input type="number" min={1} value={courseNo} onChange={(e) => setCourseNo(+e.target.value)} style={inputStyle} />
+        </Field>
       </div>
-    </div>
+      <Field label={t('booking.note')}>
+        <input value={note} onChange={(e) => setNote(e.target.value)} style={inputStyle} />
+      </Field>
+
+      <div style={{ display: 'flex', gap: 'var(--sp-2)', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>{t('app.cancel')}</Button>
+        <Button
+          variant="primary"
+          disabled={busy}
+          disabledReason={unmet.length > 0 ? t('pos.chooseAtLeast', { count: unmet[0]!.minSelect }) : undefined}
+          onClick={() =>
+            onAdd({
+              menuItemId: { value: item.id!.value },
+              quantity: String(quantity),
+              courseNo,
+              note,
+              modifierOptionIds: Object.values(chosen).flat().map((value) => ({ value })),
+            })
+          }
+        >
+          {t('pos.add')}
+        </Button>
+      </div>
+    </Sheet>
   )
 }
 
@@ -328,42 +358,19 @@ function VoidSheet({
   const [reason, setReason] = useState('')
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('pos.void')} style={sheetBackdrop}>
-      <div style={sheetBody}>
-        <h2 style={{ marginTop: 0 }}>
-          {t('pos.void')}: {line.itemName}
-        </h2>
-        <Field label={t('pos.voidReason')}>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} style={inputStyle} autoFocus />
-        </Field>
-        <div style={{ display: 'flex', gap: 'var(--sp-2)', justifyContent: 'flex-end' }}>
-          <Button onClick={onCancel}>{t('app.cancel')}</Button>
-          <Button variant="danger" disabled={busy || reason.trim().length === 0} onClick={() => onConfirm(reason)}>
-            {t('app.confirm')}
-          </Button>
-        </div>
+    <Sheet label={t('pos.void')}>
+      <h2 style={{ marginTop: 0 }}>
+        {t('pos.void')}: {line.itemName}
+      </h2>
+      <Field label={t('pos.voidReason')}>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} style={inputStyle} autoFocus />
+      </Field>
+      <div style={{ display: 'flex', gap: 'var(--sp-2)', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>{t('app.cancel')}</Button>
+        <Button variant="danger" disabled={busy || reason.trim().length === 0} onClick={() => onConfirm(reason)}>
+          {t('app.confirm')}
+        </Button>
       </div>
-    </div>
+    </Sheet>
   )
-}
-
-const sheetBackdrop: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  background: 'rgb(0 0 0 / 35%)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 'var(--sp-4)',
-  zIndex: 10,
-}
-
-const sheetBody: React.CSSProperties = {
-  background: 'var(--c-bg)',
-  borderRadius: 'var(--radius-lg)',
-  padding: 'var(--sp-5)',
-  width: 'min(560px, 100%)',
-  maxHeight: '90vh',
-  overflow: 'auto',
-  boxShadow: 'var(--shadow)',
 }
