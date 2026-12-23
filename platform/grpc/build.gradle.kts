@@ -13,7 +13,7 @@ dependencies {
     implementation(libs.slf4j.api)
     implementation(libs.coroutines.core)
 
-    testImplementation(project(":contracts"))
+    testImplementation(testFixtures(project(":contracts")))
     testImplementation(libs.grpc.inprocess)
     testImplementation(libs.logback.classic)
 }

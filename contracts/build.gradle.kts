@@ -1,5 +1,6 @@
 plugins {
     id("reservario.kotlin-base")
+    `java-test-fixtures`
     alias(libs.plugins.protobuf)
 }
 

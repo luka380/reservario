@@ -6,7 +6,6 @@ option java_multiple_files = true;
 option java_package = "com.reservario.contracts.ordering.v1";
 
 import "reservario/common/v1/common.proto";
-import "reservario/ordering/v1/billing_service.proto";
 import "reservario/ordering/v1/order_service.proto";
 
 // Published to reservario.ordering.events.v1, keyed by restaurant id.
