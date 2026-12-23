@@ -81,6 +81,7 @@ class JwtVerifier(
             displayName = claims.getStringClaim("name").orEmpty(),
             permVersion = (claims.getClaim("perm_ver") as? Number)?.toInt() ?: 0,
             scopes = readScopes(claims.getClaim("scopes")),
+            emailVerified = claims.getClaim("email_verified") == true,
         )
 
     private fun readScopes(raw: Any?): List<RestaurantScope> {

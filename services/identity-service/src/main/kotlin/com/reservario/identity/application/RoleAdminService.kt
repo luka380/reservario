@@ -1,7 +1,5 @@
 package com.reservario.identity.application
 
-import com.reservario.contracts.identity.v1.RoleAssigned
-import com.reservario.contracts.identity.v1.RoleRevoked
 import com.reservario.identity.domain.ScopeType
 import com.reservario.identity.infrastructure.IdentityEvents
 import com.reservario.identity.infrastructure.RoleRepository
@@ -35,20 +33,7 @@ class RoleAdminService(
         val target = users.findById(userId) ?: throw DomainError.NotFound("user", userId.toString())
 
         roles.assign(userId, roleKey, scopeType, scopeId, grantedBy = caller.subject, expiresAt = expiresAt)
-        events.publish(
-            eventType = "role.assigned",
-            streamId = userId,
-            payload =
-                RoleAssigned
-                    .newBuilder()
-                    .setUserId(protoUuid(userId))
-                    .setUserDisplayName(target.displayName)
-                    .setRoleKey(roleKey)
-                    .setScopeType(scopeType.name)
-                    .apply { scopeId?.let { setScopeId(protoUuid(it)) } }
-                    .build(),
-            actorName = caller.displayName,
-        )
+        events.roleAssigned(target, roleKey, scopeType, scopeId, caller.displayName)
     }
 
     @Transactional
@@ -62,23 +47,11 @@ class RoleAdminService(
         authorise(caller, scopeType, scopeId)
         val target = users.findById(userId) ?: throw DomainError.NotFound("user", userId.toString())
 
+        if (roleKey == OWNER_ROLE && scopeId != null) requireAnotherOwner(scopeId, userId)
         val removed = roles.revoke(userId, roleKey, scopeType, scopeId)
         if (removed == 0) return
 
-        events.publish(
-            eventType = "role.revoked",
-            streamId = userId,
-            payload =
-                RoleRevoked
-                    .newBuilder()
-                    .setUserId(protoUuid(userId))
-                    .setUserDisplayName(target.displayName)
-                    .setRoleKey(roleKey)
-                    .setScopeType(scopeType.name)
-                    .apply { scopeId?.let { setScopeId(protoUuid(it)) } }
-                    .build(),
-            actorName = caller.displayName,
-        )
+        events.roleRevoked(target, roleKey, scopeType, scopeId, caller.displayName)
     }
 
     /**
@@ -110,13 +83,19 @@ class RoleAdminService(
         }
     }
 
-    private fun protoUuid(value: UUID) =
-        com.reservario.contracts.common.v1.Uuid
-            .newBuilder()
-            .setValue(value.toString())
-            .build()
+    /** A restaurant nobody owns is one nobody can hand to anybody. */
+    private fun requireAnotherOwner(
+        restaurantId: UUID,
+        leaving: UUID,
+    ) {
+        val owners = roles.lockHolders(OWNER_ROLE, restaurantId)
+        if (leaving in owners && owners.size == 1) {
+            throw DomainError.Conflict("Restoran mora imati bar jednog vlasnika. Prvo dodajte drugog.")
+        }
+    }
 
     private companion object {
         const val ADMIN_ROLE = "ADMIN"
+        const val OWNER_ROLE = "OWNER"
     }
 }

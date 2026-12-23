@@ -52,6 +52,72 @@ class UserRepository(
             .optional()
             .orElse(null)
 
+    fun findAll(ids: Collection<UUID>): List<UserAccount> =
+        if (ids.isEmpty()) {
+            emptyList()
+        } else {
+            jdbc
+                .sql("SELECT * FROM user_account WHERE id IN (:ids) ORDER BY display_name")
+                .param("ids", ids)
+                .query(::mapUser)
+                .list()
+        }
+
+    /** Makes requests about one account take turns, for as long as this transaction lasts. */
+    fun lock(id: UUID) {
+        jdbc
+            .sql("SELECT id FROM user_account WHERE id = :id FOR UPDATE")
+            .param("id", id)
+            .query(UUID::class.java)
+            .optional()
+    }
+
+    /** Also lifts a lockout: whoever just chose a new password should be able to use it. */
+    fun setPassword(
+        userId: UUID,
+        passwordHash: String,
+    ) {
+        jdbc
+            .sql(
+                """
+                UPDATE credential SET algorithm = :algorithm, password_hash = :hash, updated_at = now()
+                WHERE user_id = :id
+                """.trimIndent(),
+            ).param("id", userId)
+            .param("algorithm", PasswordHasher.ALGORITHM)
+            .param("hash", passwordHash)
+            .update()
+        jdbc
+            .sql("UPDATE user_account SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = :id")
+            .param("id", userId)
+            .update()
+    }
+
+    fun markEmailVerified(userId: UUID) {
+        jdbc
+            .sql("UPDATE user_account SET email_verified = true, updated_at = now() WHERE id = :id")
+            .param("id", userId)
+            .update()
+    }
+
+    /** Failures at an address since a moment, whether or not it has an account. */
+    fun failuresSince(
+        email: String,
+        since: Instant,
+    ): Int =
+        jdbc
+            .sql("SELECT count(*) FROM login_attempt WHERE email = :email AND NOT succeeded AND attempted_at > :since")
+            .param("email", email)
+            .param("since", java.sql.Timestamp.from(since))
+            .query(Int::class.java)
+            .single()
+
+    fun deleteAttempts(before: Instant): Int =
+        jdbc
+            .sql("DELETE FROM login_attempt WHERE attempted_at < :before")
+            .param("before", java.sql.Timestamp.from(before))
+            .update()
+
     fun passwordHashOf(userId: UUID): String? =
         jdbc
             .sql("SELECT password_hash FROM credential WHERE user_id = :id")

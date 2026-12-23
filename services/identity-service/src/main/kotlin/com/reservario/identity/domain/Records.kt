@@ -42,7 +42,12 @@ data class RefreshTokenRecord(
     val expiresAt: Instant,
     val usedAt: Instant? = null,
     val revokedAt: Instant? = null,
-)
+    val replacedBy: UUID? = null,
+    /** Hash of the id the client gave the refresh that spent this token, in hex. */
+    val attemptHash: String? = null,
+) {
+    fun wasSpentBy(attempt: String): Boolean = usedAt != null && revokedAt == null && attemptHash == attempt
+}
 
 data class SigningKeyRecord(
     val kid: String,
@@ -50,6 +55,7 @@ data class SigningKeyRecord(
     val privateKeyEncrypted: ByteArray,
     val active: Boolean,
     val retiresAt: Instant? = null,
+    val createdAt: Instant? = null,
 ) {
     override fun equals(other: Any?): Boolean = other is SigningKeyRecord && other.kid == kid
 

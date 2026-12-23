@@ -4,6 +4,10 @@ import com.google.protobuf.Message
 import com.google.protobuf.Timestamp
 import com.reservario.contracts.common.v1.ActorRef
 import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.contracts.identity.v1.RoleAssigned
+import com.reservario.contracts.identity.v1.RoleRevoked
+import com.reservario.identity.domain.ScopeType
+import com.reservario.identity.domain.UserAccount
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.messaging.OutboxRecord
@@ -18,15 +22,55 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 /**
  * Publishes identity events through the outbox, never directly.
  *
- * Nothing consumes these yet — timeline-service arrives in Phase 5 — but emitting them now
- * means the history of who was granted what exists from the first user onwards rather than
- * starting halfway through the project.
+ * timeline-service keeps them, which is how the history of who was granted what comes about.
  */
 @Component
 class IdentityEvents(
     private val outbox: OutboxRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    fun roleAssigned(
+        user: UserAccount,
+        roleKey: String,
+        scopeType: ScopeType,
+        scopeId: UUID?,
+        actorName: String? = null,
+    ) = publish(
+        eventType = "role.assigned",
+        streamId = user.id,
+        payload =
+            RoleAssigned
+                .newBuilder()
+                .setUserId(protoUuid(user.id))
+                .setUserDisplayName(user.displayName)
+                .setRoleKey(roleKey)
+                .setScopeType(scopeType.name)
+                .apply { scopeId?.let { setScopeId(protoUuid(it)) } }
+                .build(),
+        actorName = actorName,
+    )
+
+    fun roleRevoked(
+        user: UserAccount,
+        roleKey: String,
+        scopeType: ScopeType,
+        scopeId: UUID?,
+        actorName: String? = null,
+    ) = publish(
+        eventType = "role.revoked",
+        streamId = user.id,
+        payload =
+            RoleRevoked
+                .newBuilder()
+                .setUserId(protoUuid(user.id))
+                .setUserDisplayName(user.displayName)
+                .setRoleKey(roleKey)
+                .setScopeType(scopeType.name)
+                .apply { scopeId?.let { setScopeId(protoUuid(it)) } }
+                .build(),
+        actorName = actorName,
+    )
+
     fun publish(
         eventType: String,
         streamId: UUID,

@@ -44,6 +44,7 @@ class TokenIssuer(
                 .claim("sid", sessionId.toString())
                 .claim("name", user.displayName)
                 .claim("perm_ver", permVersion)
+                .claim("email_verified", user.emailVerified)
                 .claim("scopes", scopeClaims(assignments, now))
                 .issuer(ISSUER)
                 .issueTime(Date.from(now))

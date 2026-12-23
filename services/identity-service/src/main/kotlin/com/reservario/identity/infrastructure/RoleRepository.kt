@@ -88,6 +88,19 @@ class RoleRepository(
             .param("scopeId", scopeId)
             .update()
 
+    /** Who holds [roleKey] at a restaurant, locked so that two of them cannot both be removed at once. */
+    fun lockHolders(
+        roleKey: String,
+        restaurantId: UUID,
+    ): List<UUID> =
+        jdbc
+            .sql("SELECT user_id FROM user_role_assignment WHERE role_id = :role AND scope_id = :scope FOR UPDATE")
+            .param("role", roleIdOf(roleKey))
+            .param("scope", restaurantId)
+            .query(UUID::class.java)
+            .list()
+            .filterNotNull()
+
     /** role key to its permission keys, for the catalogue every other service caches. */
     fun permissionCatalog(): Map<String, Set<String>> =
         jdbc
@@ -106,13 +119,21 @@ class RoleRepository(
 
     fun permissionVersion(): Int = jdbc.sql("SELECT version FROM permission_version WHERE id = true").query(Int::class.java).single()
 
-    fun usersWithRoleAt(restaurantId: UUID): List<UUID> =
+    /** Everybody with a role at a restaurant, and every role they hold anywhere, in one query. */
+    fun assignmentsOfUsersAt(restaurantId: UUID): Map<UUID, List<RoleAssignment>> =
         jdbc
-            .sql("SELECT DISTINCT user_id FROM user_role_assignment WHERE scope_id = :id")
-            .param("id", restaurantId)
-            .query(UUID::class.java)
+            .sql(
+                """
+                SELECT a.user_id, r.key AS role_key, a.scope_type, a.scope_id, a.expires_at
+                FROM user_role_assignment a
+                JOIN role r ON r.id = a.role_id
+                WHERE a.user_id IN (SELECT user_id FROM user_role_assignment WHERE scope_id = :id)
+                ORDER BY r.key
+                """.trimIndent(),
+            ).param("id", restaurantId)
+            .query { rs, row -> rs.getObject("user_id", UUID::class.java) to mapAssignment(rs, row) }
             .list()
-            .filterNotNull()
+            .groupBy({ it.first }, { it.second })
 
     @Suppress("UNUSED_PARAMETER")
     private fun mapAssignment(

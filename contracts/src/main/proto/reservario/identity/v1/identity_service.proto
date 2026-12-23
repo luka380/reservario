@@ -19,6 +19,17 @@ service IdentityService {
   rpc GetPermissionCatalog (CatalogRequest) returns (PermissionCatalog);
 
   rpc GetMe (google.protobuf.Empty) returns (UserProfile);
+
+  // These two answer the same whether or not the address has an account.
+  rpc RequestPasswordReset (RequestPasswordResetRequest) returns (google.protobuf.Empty);
+  rpc ResetPassword (ResetPasswordRequest) returns (google.protobuf.Empty);
+  rpc ChangePassword (ChangePasswordRequest) returns (google.protobuf.Empty);
+  // Sends the caller a new link. Registering sends the first one.
+  rpc SendVerificationEmail (google.protobuf.Empty) returns (google.protobuf.Empty);
+  rpc VerifyEmail (VerifyEmailRequest) returns (google.protobuf.Empty);
+
+  // One person by their exact address, for adding them to a restaurant's staff.
+  rpc FindUser (FindUserRequest) returns (UserSummary);
   rpc ListUsers (ListUsersRequest) returns (ListUsersResponse);
   rpc AssignRole (AssignRoleRequest) returns (google.protobuf.Empty);
   rpc RevokeRole (RevokeRoleRequest) returns (google.protobuf.Empty);
@@ -44,6 +55,9 @@ message RefreshRequest {
   string refresh_token = 1;
   string user_agent = 2;
   string ip = 3;
+  // Made up by the client before it asks, and repeated if it has to ask again because the page
+  // was reloaded before the answer arrived. Tells a lost answer from a stolen token.
+  string attempt_id = 4;
 }
 
 message RevokeRequest {
@@ -100,6 +114,25 @@ message RevokeRoleRequest {
   string role_key = 2;
   string scope_type = 3;
   reservario.common.v1.Uuid scope_id = 4;
+}
+
+message RequestPasswordResetRequest { string email = 1; }
+message ResetPasswordRequest {
+  string token = 1;
+  string new_password = 2;
+}
+message ChangePasswordRequest {
+  string current_password = 1;
+  string new_password = 2;
+}
+message VerifyEmailRequest { string token = 1; }
+message FindUserRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;   // where the caller manages staff
+  string email = 2;
+}
+message UserSummary {
+  reservario.common.v1.Uuid id = 1;
+  string display_name = 2;
 }
 
 // ---- Keys and permissions -------------------------------------------------

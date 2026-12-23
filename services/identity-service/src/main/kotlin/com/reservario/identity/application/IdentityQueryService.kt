@@ -2,6 +2,7 @@ package com.reservario.identity.application
 
 import com.reservario.identity.domain.RoleAssignment
 import com.reservario.identity.domain.UserAccount
+import com.reservario.identity.domain.UserStatus
 import com.reservario.identity.infrastructure.RoleRepository
 import com.reservario.identity.infrastructure.SigningKeys
 import com.reservario.identity.infrastructure.UserRepository
@@ -44,10 +45,21 @@ class IdentityQueryService(
 
     fun usersAt(restaurantId: UUID): List<Profile> {
         val permVersion = roles.permissionVersion()
-        return roles.usersWithRoleAt(restaurantId).mapNotNull { id ->
-            users.findById(id)?.let { Profile(it, roles.assignmentsOf(id), permVersion) }
-        }
+        val assignments = roles.assignmentsOfUsersAt(restaurantId)
+        return users.findAll(assignments.keys).map { Profile(it, assignments.getValue(it.id), permVersion) }
     }
+
+    /**
+     * Somebody a manager wants to add to their staff, by the exact address that person gave them.
+     *
+     * An address nobody has confirmed is answered like one that is not here: anybody could have
+     * registered with it, and would be handed the job in place of its owner.
+     */
+    fun findConfirmed(email: String): UserAccount =
+        users
+            .findByEmail(email.trim().lowercase())
+            ?.takeIf { it.emailVerified && it.status != UserStatus.DISABLED }
+            ?: throw DomainError.NotFound("user", "")
 
     /**
      * A caller that is already current gets `unchanged` and no payload, so services can poll

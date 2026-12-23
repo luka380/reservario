@@ -17,6 +17,18 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
       acks: all
 
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
 server:
   # No HTTP surface beyond actuator: everything functional is gRPC.
   port: ${HTTP_PORT:8101}
@@ -29,3 +41,10 @@ reservario:
     key-encryption-secret: ${KEY_ENCRYPTION_SECRET:}
     access-token-ttl-seconds: ${ACCESS_TOKEN_TTL_SECONDS:600}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
+    reset-link-ttl: ${RESET_LINK_TTL:30m}
+    verification-link-ttl: ${VERIFICATION_LINK_TTL:48h}
+    signing-key-max-age: ${SIGNING_KEY_MAX_AGE:90d}
+  mail:
+    from: ${MAIL_FROM:rezervacije@reservario.local}
+  # Where the links in account emails point.
+  web-url: ${WEB_URL:http://localhost:5173}

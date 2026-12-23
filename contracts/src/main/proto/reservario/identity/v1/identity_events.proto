@@ -31,6 +31,15 @@ message RoleRevoked {
   reservario.common.v1.Uuid scope_id = 5;
 }
 
+// A password was changed, or reset through an email link. Never the password, nor any part of it.
+message PasswordChanged {
+  reservario.common.v1.Uuid user_id = 1;
+  bool by_reset = 2;
+}
+message EmailVerified {
+  reservario.common.v1.Uuid user_id = 1;
+}
+
 message PermissionCatalogChanged {
   int32 perm_version = 1;
 }

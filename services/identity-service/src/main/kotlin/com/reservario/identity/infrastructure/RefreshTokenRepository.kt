@@ -10,8 +10,8 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
-/** Generates opaque refresh tokens and the hash under which they are stored. */
-object RefreshTokens {
+/** Random values handed to people, and the hash under which they are stored. */
+object OpaqueTokens {
     private val random = SecureRandom()
     private const val TOKEN_BYTES = 32
 
@@ -47,7 +47,7 @@ class RefreshTokenRepository(
             ).param("id", id)
             .param("user", userId)
             .param("family", familyId)
-            .param("hash", RefreshTokens.hash(rawToken))
+            .param("hash", OpaqueTokens.hash(rawToken))
             .param("expiresAt", java.sql.Timestamp.from(expiresAt))
             .param("userAgent", userAgent)
             .param("ip", ip)
@@ -57,7 +57,15 @@ class RefreshTokenRepository(
     fun findByRawToken(rawToken: String): RefreshTokenRecord? =
         jdbc
             .sql("SELECT * FROM refresh_token WHERE token_hash = :hash")
-            .param("hash", RefreshTokens.hash(rawToken))
+            .param("hash", OpaqueTokens.hash(rawToken))
+            .query(::mapToken)
+            .optional()
+            .orElse(null)
+
+    fun find(id: UUID): RefreshTokenRecord? =
+        jdbc
+            .sql("SELECT * FROM refresh_token WHERE id = :id")
+            .param("id", id)
             .query(::mapToken)
             .optional()
             .orElse(null)
@@ -66,12 +74,18 @@ class RefreshTokenRepository(
     fun markUsed(
         id: UUID,
         successorId: UUID,
+        attemptId: String?,
         at: Instant,
     ): Boolean =
         jdbc
-            .sql("UPDATE refresh_token SET used_at = :at, replaced_by = :successor WHERE id = :id AND used_at IS NULL")
-            .param("id", id)
+            .sql(
+                """
+                UPDATE refresh_token SET used_at = :at, replaced_by = :successor, attempt_hash = :attempt
+                WHERE id = :id AND used_at IS NULL
+                """.trimIndent(),
+            ).param("id", id)
             .param("successor", successorId)
+            .param("attempt", attemptId?.let(OpaqueTokens::hash))
             .param("at", java.sql.Timestamp.from(at))
             .update() == 1
 
@@ -102,15 +116,17 @@ class RefreshTokenRepository(
         userId: UUID,
         reason: String,
         at: Instant,
+        exceptFamily: UUID? = null,
     ): Int =
         jdbc
             .sql(
                 """
                 UPDATE refresh_token
                 SET revoked_at = :at, revoke_reason = :reason
-                WHERE user_id = :user AND revoked_at IS NULL
+                WHERE user_id = :user AND revoked_at IS NULL AND family_id IS DISTINCT FROM CAST(:except AS uuid)
                 """.trimIndent(),
             ).param("user", userId)
+            .param("except", exceptFamily)
             .param("reason", reason)
             .param("at", java.sql.Timestamp.from(at))
             .update()
@@ -132,5 +148,7 @@ class RefreshTokenRepository(
         expiresAt = rs.getTimestamp("expires_at").toInstant(),
         usedAt = rs.getTimestamp("used_at")?.toInstant(),
         revokedAt = rs.getTimestamp("revoked_at")?.toInstant(),
+        replacedBy = rs.getObject("replaced_by", UUID::class.java),
+        attemptHash = rs.getBytes("attempt_hash")?.toHexString(),
     )
 }

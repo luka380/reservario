@@ -264,6 +264,50 @@ class IdentityEndToEndIT {
         }
     }
 
+    // ---- a page reloaded while it refreshes ---------------------------------
+
+    private fun refresh(
+        token: String,
+        attempt: String,
+    ) = runBlocking {
+        client().refresh(refreshRequest(token).toBuilder().setAttemptId(attempt).build())
+    }
+
+    @Test
+    fun `asking again after losing the answer keeps the session`() {
+        val tokens = register()
+        val attempt = UUID.randomUUID().toString()
+        refresh(tokens.refreshToken, attempt)
+
+        // Reloaded twice before anything came back.
+        refresh(tokens.refreshToken, attempt)
+        val answer = refresh(tokens.refreshToken, attempt)
+
+        assertEquals(tokens.profile.id, refresh(answer.refreshToken).profile.id)
+    }
+
+    @Test
+    fun `a stolen token is still caught when the thief cannot name the attempt`() {
+        val tokens = register()
+        val answer = refresh(tokens.refreshToken, UUID.randomUUID().toString())
+
+        assertFailsWith<StatusException> { refresh(tokens.refreshToken, UUID.randomUUID().toString()) }
+
+        assertFailsWith<StatusException>("the family is revoked") { refresh(answer.refreshToken) }
+    }
+
+    @Test
+    fun `an answer that was used cannot be asked for again`() {
+        val tokens = register()
+        val attempt = UUID.randomUUID().toString()
+        val answer = refresh(tokens.refreshToken, attempt)
+        val next = refresh(answer.refreshToken, UUID.randomUUID().toString())
+
+        assertFailsWith<StatusException> { refresh(tokens.refreshToken, attempt) }
+
+        assertFailsWith<StatusException>("the family is revoked") { refresh(next.refreshToken) }
+    }
+
     @Test
     fun `an unknown refresh token is refused`() {
         val failure = assertFailsWith<StatusException> { refresh("not-a-real-token") }

@@ -6,6 +6,8 @@ import com.reservario.contracts.identity.v1.AssignRoleRequest
 import com.reservario.contracts.identity.v1.AuthTokens
 import com.reservario.contracts.identity.v1.AuthenticateRequest
 import com.reservario.contracts.identity.v1.CatalogRequest
+import com.reservario.contracts.identity.v1.ChangePasswordRequest
+import com.reservario.contracts.identity.v1.FindUserRequest
 import com.reservario.contracts.identity.v1.IdentityServiceGrpcKt
 import com.reservario.contracts.identity.v1.JwkKey
 import com.reservario.contracts.identity.v1.Jwks
@@ -13,11 +15,16 @@ import com.reservario.contracts.identity.v1.ListUsersRequest
 import com.reservario.contracts.identity.v1.ListUsersResponse
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
+import com.reservario.contracts.identity.v1.RequestPasswordResetRequest
+import com.reservario.contracts.identity.v1.ResetPasswordRequest
 import com.reservario.contracts.identity.v1.RestaurantScope
 import com.reservario.contracts.identity.v1.RevokeRequest
 import com.reservario.contracts.identity.v1.RevokeRoleRequest
 import com.reservario.contracts.identity.v1.RoleDefinition
 import com.reservario.contracts.identity.v1.UserProfile
+import com.reservario.contracts.identity.v1.UserSummary
+import com.reservario.contracts.identity.v1.VerifyEmailRequest
+import com.reservario.identity.application.AccountService
 import com.reservario.identity.application.AuthenticatedSession
 import com.reservario.identity.application.AuthenticationService
 import com.reservario.identity.application.ClientContext
@@ -39,18 +46,21 @@ class IdentityGrpcService(
     private val authentication: AuthenticationService,
     private val queries: IdentityQueryService,
     private val roleAdmin: RoleAdminService,
+    private val accounts: AccountService,
     private val caller: CallerResolver,
     private val permissions: PermissionEvaluator,
 ) : IdentityServiceGrpcKt.IdentityServiceCoroutineImplBase() {
     override suspend fun registerCustomer(request: RegisterCustomerRequest): AuthTokens =
         mapDomainErrors {
-            authentication
-                .registerCustomer(
+            val session =
+                authentication.registerCustomer(
                     email = request.email,
                     password = request.password,
                     displayName = request.displayName,
                     phone = request.phone.ifBlank { null },
-                ).toProto()
+                )
+            accounts.sendVerification(session.user.id)
+            session.toProto()
         }
 
     override suspend fun authenticate(request: AuthenticateRequest): AuthTokens =
@@ -69,6 +79,7 @@ class IdentityGrpcService(
                 .refresh(
                     rawToken = request.refreshToken,
                     client = ClientContext(request.userAgent.ifBlank { null }, request.ip.ifBlank { null }),
+                    attemptId = request.attemptId.ifBlank { null },
                 ).toProto()
         }
 
@@ -118,6 +129,50 @@ class IdentityGrpcService(
         }
 
     override suspend fun getMe(request: Empty): UserProfile = mapDomainErrors { queries.profileOf(caller.require().subject).toProto() }
+
+    override suspend fun requestPasswordReset(request: RequestPasswordResetRequest): Empty =
+        mapDomainErrors {
+            accounts.requestPasswordReset(request.email)
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun resetPassword(request: ResetPasswordRequest): Empty =
+        mapDomainErrors {
+            accounts.resetPassword(request.token, request.newPassword)
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun changePassword(request: ChangePasswordRequest): Empty =
+        mapDomainErrors {
+            val token = caller.require()
+            accounts.changePassword(token.subject, token.sessionId, request.currentPassword, request.newPassword)
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun sendVerificationEmail(request: Empty): Empty =
+        mapDomainErrors {
+            accounts.sendVerification(caller.require().subject)
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun verifyEmail(request: VerifyEmailRequest): Empty =
+        mapDomainErrors {
+            accounts.verifyEmail(request.token)
+            Empty.getDefaultInstance()
+        }
+
+    /** An id and a name, for one address the caller already knows. There is no listing everybody. */
+    override suspend fun findUser(request: FindUserRequest): UserSummary =
+        mapDomainErrors {
+            val restaurantId = request.restaurantId.toUuid() ?: throw DomainError.Invalid("restaurantId", "Obavezan")
+            permissions.require(caller.require(), "staff:manage", restaurantId)
+            val user = queries.findConfirmed(request.email)
+            UserSummary
+                .newBuilder()
+                .setId(protoUuid(user.id))
+                .setDisplayName(user.displayName)
+                .build()
+        }
 
     override suspend fun listUsers(request: ListUsersRequest): ListUsersResponse =
         mapDomainErrors {

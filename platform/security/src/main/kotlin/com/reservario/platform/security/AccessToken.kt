@@ -26,6 +26,8 @@ data class AccessToken(
     val displayName: String,
     val scopes: List<RestaurantScope>,
     val permVersion: Int,
+    /** Whether they have shown that their email address is theirs. */
+    val emailVerified: Boolean = false,
 ) {
     /** Roles that apply at [restaurantId], including any held globally. */
     fun rolesAt(restaurantId: UUID?): Set<String> =

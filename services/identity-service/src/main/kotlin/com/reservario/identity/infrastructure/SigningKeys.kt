@@ -13,6 +13,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.sql.ResultSet
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -68,6 +69,7 @@ class SigningKeyRepository(
         privateKeyEncrypted = rs.getBytes("private_key_enc"),
         active = rs.getBoolean("active"),
         retiresAt = rs.getTimestamp("retires_at")?.toInstant(),
+        createdAt = rs.getTimestamp("created_at").toInstant(),
     )
 }
 
@@ -119,8 +121,19 @@ class SigningKeys(
     fun publishable(): List<Pair<String, RSAPublicKey>> =
         repository.publishableKeys(Instant.now(clock)).map { it.kid to readPublic(it.publicKeyPem) }
 
+    /** Rotates when the active key has served its time. Returns whether it did. */
+    fun rotateIfOlderThan(
+        maxAge: Duration,
+        overlap: Duration,
+    ): Boolean {
+        val createdAt = repository.activeKey()?.createdAt ?: return false
+        if (createdAt.plus(maxAge).isAfter(Instant.now(clock))) return false
+        rotate(overlap)
+        return true
+    }
+
     /** Mints a new key and retires the current one after [overlap]. */
-    fun rotate(overlap: java.time.Duration): ActiveSigningKey {
+    fun rotate(overlap: Duration): ActiveSigningKey {
         repository.deactivateAll(Instant.now(clock).plus(overlap))
         log.info("signing key rotated, previous key remains publishable for {}", overlap)
         return unseal(createKey())

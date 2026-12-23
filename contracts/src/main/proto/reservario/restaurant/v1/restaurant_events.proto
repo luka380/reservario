@@ -17,6 +17,20 @@ message RestaurantChanged {
   Restaurant restaurant = 1;
 }
 
+// Somebody opened a restaurant here; identity-service makes them its owner.
+message RestaurantCreated {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  string name = 2;
+  reservario.common.v1.Uuid owner_user_id = 3;
+}
+
+// Somebody stopped working here; identity-service takes their roles at this restaurant away.
+message StaffDeactivated {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid user_id = 2;
+  string display_name = 3;
+}
+
 message AreaChanged {
   reservario.common.v1.Uuid restaurant_id = 1;
   Area area = 2;
