@@ -1,6 +1,7 @@
 package com.reservario.reservation.config
 
 import com.reservario.platform.grpc.GrpcServerRunner
+import com.reservario.platform.identity.IdentityClient
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.messaging.KafkaEventPublisher
 import com.reservario.platform.messaging.OutboxDrainJob
@@ -10,7 +11,6 @@ import com.reservario.platform.security.JwkSource
 import com.reservario.platform.security.JwtVerifier
 import com.reservario.platform.security.PermissionCatalog
 import com.reservario.platform.security.PermissionEvaluator
-import com.reservario.reservation.infrastructure.IdentityClient
 import io.grpc.BindableService
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder

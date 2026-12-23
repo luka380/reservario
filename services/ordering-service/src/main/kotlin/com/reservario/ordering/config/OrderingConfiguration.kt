@@ -1,7 +1,7 @@
 package com.reservario.ordering.config
 
-import com.reservario.ordering.infrastructure.IdentityClient
 import com.reservario.platform.grpc.GrpcServerRunner
+import com.reservario.platform.identity.IdentityClient
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.messaging.KafkaEventPublisher
 import com.reservario.platform.messaging.OutboxDrainJob

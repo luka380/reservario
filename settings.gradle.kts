@@ -11,6 +11,7 @@ include(
     ":platform:core",
     ":platform:grpc",
     ":platform:security",
+    ":platform:identity-client",
     ":platform:messaging",
     ":platform:testing",
     ":services:identity-service",

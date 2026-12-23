@@ -7,12 +7,12 @@ import com.reservario.contracts.ordering.v1.OrderingEvents
 import com.reservario.contracts.reservation.v1.ReservationEvents
 import com.reservario.contracts.restaurant.v1.RestaurantEvents
 import com.reservario.platform.grpc.GrpcServerRunner
+import com.reservario.platform.identity.IdentityClient
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.security.JwkSource
 import com.reservario.platform.security.JwtVerifier
 import com.reservario.platform.security.PermissionCatalog
 import com.reservario.platform.security.PermissionEvaluator
-import com.reservario.timeline.infrastructure.IdentityClient
 import io.grpc.BindableService
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder

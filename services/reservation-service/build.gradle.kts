@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":platform:core"))
     implementation(project(":platform:grpc"))
     implementation(project(":platform:security"))
+    implementation(project(":platform:identity-client"))
     implementation(project(":platform:messaging"))
 
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
