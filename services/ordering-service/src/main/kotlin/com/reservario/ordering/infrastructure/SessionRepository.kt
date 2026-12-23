@@ -82,14 +82,18 @@ class SessionRepository(
         }
     }
 
-    fun findByReservation(reservationId: UUID): Session? =
+    fun findByReservation(
+        restaurantId: UUID,
+        reservationId: UUID,
+    ): Session? =
         jdbc
-            .sql("SELECT * FROM table_session WHERE reservation_id = :id")
+            .sql("SELECT * FROM table_session WHERE restaurant_id = :restaurant AND reservation_id = :id")
+            .param("restaurant", restaurantId)
             .param("id", reservationId)
             .query(::mapSession)
             .optional()
             .orElse(null)
-            ?.let(::hydrate)
+            ?.let { hydrate(listOf(it)).single() }
 
     fun find(id: UUID): Session? =
         jdbc
@@ -98,7 +102,7 @@ class SessionRepository(
             .query(::mapSession)
             .optional()
             .orElse(null)
-            ?.let(::hydrate)
+            ?.let { hydrate(listOf(it)).single() }
 
     fun require(id: UUID): Session = find(id) ?: throw DomainError.NotFound("session", id.toString())
 
@@ -114,7 +118,7 @@ class SessionRepository(
             .param("restaurant", restaurantId)
             .query(::mapSession)
             .list()
-            .map(::hydrate)
+            .let(::hydrate)
 
     fun close(
         id: UUID,
@@ -288,27 +292,45 @@ class SessionRepository(
             .query(Int::class.java)
             .single() > 0
 
-    /** Fills a session out with its tables and the orders placed at it. */
-    private fun hydrate(session: Session): Session = session.copy(tables = tablesOf(session.id), orders = ordersOf(session.id))
+    /**
+     * Fills sessions out with their tables and the orders placed at them.
+     *
+     * All of them at once, so the floor's list costs the same handful of queries on a quiet
+     * afternoon and on a Saturday night.
+     */
+    private fun hydrate(sessions: List<Session>): List<Session> {
+        if (sessions.isEmpty()) return emptyList()
+        val ids = sessions.joinToString(prefix = "{", postfix = "}") { it.id.toString() }
+        val tables = tablesOf(ids)
+        val orders = ordersOf(ids)
+        return sessions.map { it.copy(tables = tables[it.id].orEmpty(), orders = orders[it.id].orEmpty()) }
+    }
 
-    private fun tablesOf(sessionId: UUID): List<SessionTable> =
+    private fun tablesOf(sessionIds: String): Map<UUID, List<SessionTable>> =
         jdbc
-            .sql("SELECT * FROM table_session_unit WHERE session_id = :id ORDER BY table_label")
-            .param("id", sessionId)
+            .sql(
+                """
+                SELECT * FROM table_session_unit
+                WHERE session_id = ANY(CAST(:ids AS uuid[]))
+                ORDER BY table_label
+                """.trimIndent(),
+            ).param("ids", sessionIds)
             .query { rs, _ ->
-                SessionTable(rs.getObject("table_unit_id", UUID::class.java), rs.getString("table_label"))
+                rs.getObject("session_id", UUID::class.java) to
+                    SessionTable(rs.getObject("table_unit_id", UUID::class.java), rs.getString("table_label"))
             }.list()
+            .groupBy({ it.first }, { it.second })
 
-    private fun modifiersOf(sessionId: UUID): Map<UUID, List<LineModifier>> =
+    private fun modifiersOf(sessionIds: String): Map<UUID, List<LineModifier>> =
         jdbc
             .sql(
                 """
                 SELECT m.* FROM order_line_modifier m
                 JOIN order_line l ON l.id = m.order_line_id
                 JOIN pos_order o ON o.id = l.order_id
-                WHERE o.session_id = :id
+                WHERE o.session_id = ANY(CAST(:ids AS uuid[]))
                 """.trimIndent(),
-            ).param("id", sessionId)
+            ).param("ids", sessionIds)
             .query { rs, _ ->
                 rs.getObject("order_line_id", UUID::class.java) to
                     LineModifier(
@@ -319,17 +341,17 @@ class SessionRepository(
             }.list()
             .groupBy({ it.first }, { it.second })
 
-    private fun linesOf(sessionId: UUID): Map<UUID, List<OrderLine>> {
-        val modifiers = modifiersOf(sessionId)
+    private fun linesOf(sessionIds: String): Map<UUID, List<OrderLine>> {
+        val modifiers = modifiersOf(sessionIds)
         return jdbc
             .sql(
                 """
                 SELECT l.* FROM order_line l
                 JOIN pos_order o ON o.id = l.order_id
-                WHERE o.session_id = :id
+                WHERE o.session_id = ANY(CAST(:ids AS uuid[]))
                 ORDER BY l.course_no, l.created_at
                 """.trimIndent(),
-            ).param("id", sessionId)
+            ).param("ids", sessionIds)
             .query { rs, _ ->
                 val id = rs.getObject("id", UUID::class.java)
                 rs.getObject("order_id", UUID::class.java) to
@@ -350,21 +372,23 @@ class SessionRepository(
             .groupBy({ it.first }, { it.second })
     }
 
-    private fun ordersOf(sessionId: UUID): List<SessionOrder> {
-        val lines = linesOf(sessionId)
+    private fun ordersOf(sessionIds: String): Map<UUID, List<SessionOrder>> {
+        val lines = linesOf(sessionIds)
         return jdbc
-            .sql("SELECT * FROM pos_order WHERE session_id = :id ORDER BY order_no")
-            .param("id", sessionId)
+            .sql("SELECT * FROM pos_order WHERE session_id = ANY(CAST(:ids AS uuid[])) ORDER BY order_no")
+            .param("ids", sessionIds)
             .query { rs, _ ->
                 val id = rs.getObject("id", UUID::class.java)
-                SessionOrder(
-                    id = id,
-                    orderNo = rs.getInt("order_no"),
-                    serverName = rs.getString("server_name"),
-                    status = rs.getString("status"),
-                    lines = lines[id].orEmpty(),
-                )
+                rs.getObject("session_id", UUID::class.java) to
+                    SessionOrder(
+                        id = id,
+                        orderNo = rs.getInt("order_no"),
+                        serverName = rs.getString("server_name"),
+                        status = rs.getString("status"),
+                        lines = lines[id].orEmpty(),
+                    )
             }.list()
+            .groupBy({ it.first }, { it.second })
     }
 
     @Suppress("UNUSED_PARAMETER")

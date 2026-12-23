@@ -129,17 +129,42 @@ class MenuRepository(
         return item
     }
 
-    fun modifierOptions(optionIds: Collection<UUID>): List<ModifierOptionRow> =
+    /**
+     * The options picked for an item, checked against the groups that item offers.
+     *
+     * An option is only good on the item it is offered with: taken by id alone, a line could
+     * carry another dish's extra, or another restaurant's, at that one's price.
+     */
+    fun chosenModifiers(
+        itemId: UUID,
+        optionIds: Collection<UUID>,
+    ): List<ModifierOptionRow> {
+        val wanted = optionIds.toSet()
+        val chosen = modifierOptions(itemId, wanted)
+        if (chosen.size < wanted.size) {
+            throw DomainError.Invalid("modifiers", "Izabrani dodatak ne postoji za ovu stavku")
+        }
+        validateModifiers(itemId, chosen)
+        return chosen
+    }
+
+    private fun modifierOptions(
+        itemId: UUID,
+        optionIds: Set<UUID>,
+    ): List<ModifierOptionRow> =
         if (optionIds.isEmpty()) {
             emptyList()
         } else {
             jdbc
                 .sql(
                     """
-                    SELECT id, group_id, name, price_delta FROM modifier_option
-                    WHERE id = ANY(CAST(:ids AS uuid[]))
+                    SELECT o.id, o.group_id, o.name, o.price_delta
+                    FROM modifier_option o
+                    JOIN menu_item_modifier_group m ON m.group_id = o.group_id
+                    WHERE m.menu_item_id = :item AND o.id = ANY(CAST(:ids AS uuid[]))
                     """.trimIndent(),
-                ).param("ids", optionIds.joinToString(prefix = "{", postfix = "}"))
+                ).param("item", itemId)
+                .param("ids", optionIds.joinToString(prefix = "{", postfix = "}"))
                 .query { rs, _ ->
                     ModifierOptionRow(
                         id = rs.getObject("id", UUID::class.java),
@@ -157,7 +182,7 @@ class MenuRepository(
      * be allowed to break by accident, and the kitchen should never receive an order that
      * does not say which base.
      */
-    fun validateModifiers(
+    private fun validateModifiers(
         itemId: UUID,
         chosen: List<ModifierOptionRow>,
     ) {

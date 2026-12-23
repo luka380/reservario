@@ -13,6 +13,7 @@ import com.reservario.ordering.infrastructure.BillingRepository
 import com.reservario.ordering.infrastructure.MenuRepository
 import com.reservario.ordering.infrastructure.OrderingEventPublisher
 import com.reservario.ordering.infrastructure.OrderingEvents
+import com.reservario.ordering.infrastructure.Session
 import com.reservario.ordering.infrastructure.SessionRepository
 import com.reservario.ordering.infrastructure.SessionTable
 import com.reservario.platform.core.error.DomainError
@@ -693,5 +694,72 @@ class PosIT {
 
         bills.takePayment(server, second.id, "CASH", second.totals.total, null, null)
         assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
+    }
+
+    // ---- limits and other restaurants ---------------------------------------
+
+    @Test
+    fun `a bill cannot be split more ways than a party could be`() {
+        val line = order("Pljeskavica", quantity = "60").allLines().single().id
+
+        assertFailsWith<DomainError.Invalid> { bills.split(server, sessionId, "EVENLY", 51, emptyList()) }
+        assertFailsWith<DomainError.Invalid> {
+            val each = (1..51).map { ItemAssignment(it, line, if (it == 51) BigDecimal("10") else BigDecimal.ONE) }
+            bills.split(server, sessionId, "BY_ITEM", 0, each)
+        }
+
+        assertEquals(1, bills.billsFor(server, sessionId).size, "a refused split leaves the bill as it was")
+    }
+
+    /** Kajmak costs 80 at this restaurant; a line must not be able to carry a neighbour's price. */
+    @Test
+    fun `an extra from another item or another restaurant is refused`() {
+        val neighbour = TestMenu(jdbc).also { it.seed() }
+
+        assertFailsWith<DomainError.Invalid> { order("Pljeskavica", modifiers = listOf(neighbour.option("Kajmak"))) }
+        assertFailsWith<DomainError.Invalid> { order("Vino 0.75", modifiers = listOf(menu.option("Kajmak"))) }
+        assertFailsWith<DomainError.Invalid> { order("Pljeskavica", modifiers = listOf(UUID.randomUUID())) }
+
+        assertTrue(orders.get(sessionId).allLines().isEmpty())
+    }
+
+    /**
+     * Opening a till on a reservation returns the session it already has.
+     *
+     * Looked up by the reservation alone, that handed another restaurant's table and its whole
+     * order to anybody who sent the id, and let them take the reservation's one session first.
+     */
+    @Test
+    fun `a reservation's session is only found at its own restaurant`() {
+        val reservationId = UUID.randomUUID()
+        val table = listOf(SessionTable(UUID.randomUUID(), "T1"))
+        val elsewhere = orders.open(UUID.randomUUID(), reservationId, table, 2, UUID.randomUUID())
+
+        val here = orders.open(menu.restaurantId, reservationId, table, 2, UUID.randomUUID())
+
+        assertEquals(menu.restaurantId, here.restaurantId)
+        assertTrue(here.id != elsewhere.id)
+        assertEquals(here.id, orders.open(menu.restaurantId, reservationId, table, 2, UUID.randomUUID()).id)
+    }
+
+    /** The floor asks for this list on every live event, so its cost must not follow the crowd. */
+    @Test
+    fun `listing open tables takes the same number of queries however many there are`() {
+        order("Pljeskavica", modifiers = listOf(menu.option("Kajmak")))
+        val counting = CountingDataSource(dataSource)
+        val counted = SessionRepository(JdbcClient.create(counting))
+        val before = counting.countStatements { counted.openSessions(menu.restaurantId) }
+
+        repeat(5) { index ->
+            val table = listOf(SessionTable(UUID.randomUUID(), "T$index"), SessionTable(UUID.randomUUID(), "U$index"))
+            val id = orders.open(menu.restaurantId, null, table, 2, UUID.randomUUID()).id
+            orders.addLines(server, id, listOf(NewLine(menu.item("Šopska salata"), BigDecimal(index + 1))))
+        }
+        lateinit var listed: List<Session>
+        val after = counting.countStatements { listed = counted.openSessions(menu.restaurantId) }
+
+        assertEquals(before, after)
+        assertEquals(6, listed.size)
+        listed.forEach { assertEquals(orders.get(it.id), it, "a session reads the same from the list as on its own") }
     }
 }

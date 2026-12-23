@@ -53,7 +53,7 @@ class OrderAppService(
         openedBy: UUID,
     ): Session =
         transactions.execute {
-            reservationId?.let { sessions.findByReservation(it) }?.let { return@execute it }
+            reservationId?.let { sessions.findByReservation(restaurantId, it) }?.let { return@execute it }
             if (tables.isEmpty()) throw DomainError.Invalid("tableUnitIds", "Sesija mora imati bar jedan sto")
 
             val session =
@@ -119,8 +119,7 @@ class OrderAppService(
                         throw DomainError.Invalid("quantity", "Količina mora biti veća od nule")
                     }
                     val item = menu.requireOrderable(session.restaurantId, requested.menuItemId, at)
-                    val options = menu.modifierOptions(requested.modifierOptionIds)
-                    menu.validateModifiers(item.id, options)
+                    val options = menu.chosenModifiers(item.id, requested.modifierOptionIds)
 
                     // Price, name and tax are copied onto the line here and never read again:
                     // tomorrow's price change must not alter tonight's bill.

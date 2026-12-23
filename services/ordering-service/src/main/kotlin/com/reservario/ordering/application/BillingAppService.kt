@@ -125,6 +125,7 @@ class BillingAppService(
         ways: Int,
     ) {
         if (ways < 2) throw DomainError.Invalid("ways", "Podela zahteva bar dva računa")
+        requireReasonable("ways", ways)
         val billIds = (1..ways).map { bills.createBill(sessionId, it) }
         lines.forEach { line ->
             // Each bill takes an equal share of every line, so every guest pays the same and
@@ -142,6 +143,7 @@ class BillingAppService(
         assignments: List<ItemAssignment>,
     ) {
         if (assignments.isEmpty()) throw DomainError.Invalid("assignments", "Nema rasporeda stavki")
+        requireReasonable("assignments", assignments.distinctBy { it.billNo }.size)
         val known = lines.associateBy { it.id }
         assignments.forEach {
             if (it.orderLineId !in known) throw DomainError.NotFound("order line", it.orderLineId.toString())
@@ -168,6 +170,14 @@ class BillingAppService(
                 .sorted()
                 .associateWith { bills.createBill(sessionId, it) }
         assignments.forEach { bills.assign(billIds.getValue(it.billNo), it.orderLineId, it.quantityShare) }
+    }
+
+    /** Every bill of a split is written, line by line, in one transaction. */
+    private fun requireReasonable(
+        field: String,
+        count: Int,
+    ) {
+        if (count > MAX_BILLS) throw DomainError.Invalid(field, "Račun može da se podeli na najviše $MAX_BILLS delova")
     }
 
     fun applyDiscount(
@@ -387,6 +397,7 @@ class BillingAppService(
     }
 
     private companion object {
+        const val MAX_BILLS = 50
         val METHODS = setOf("CASH", "CARD", "VOUCHER")
     }
 }
