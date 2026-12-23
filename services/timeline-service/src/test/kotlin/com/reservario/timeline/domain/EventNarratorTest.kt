@@ -128,7 +128,7 @@ class EventNarratorTest {
     @Test
     fun `a fired course says which one`() {
         assertEquals(
-            "Marko Petrović: u kuhinju poslat 2. sled",
+            "Marko Petrović: u kuhinju poslata 2. tura",
             summarise("order.course.fired", marko, node("""{"courseNo":2}""")),
         )
     }

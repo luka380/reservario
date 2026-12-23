@@ -197,7 +197,7 @@ object EventNarrator {
                         { "voided ${it.text("itemName")} — ${it.reason}${it.approval}" }
                 ),
             "order.course.fired" to
-                (sr { "u kuhinju poslat ${it.number("courseNo")}. sled" } or { "sent course ${it.number("courseNo")} to the kitchen" }),
+                (sr { "u kuhinju poslata ${it.number("courseNo")}. tura" } or { "sent course ${it.number("courseNo")} to the kitchen" }),
         )
 
     private val money =
