@@ -589,4 +589,42 @@ class PosIT {
 
         assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
     }
+
+    /** A table opened by mistake has a bill for nothing, which can never be settled by paying it. */
+    @Test
+    fun `a table that ordered nothing can still be closed`() {
+        bills.billsFor(sessionId)
+
+        assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
+    }
+
+    @Test
+    fun `a table cannot be closed on an order nobody has billed yet`() {
+        order("Pljeskavica")
+
+        assertFailsWith<DomainError.Conflict> { bills.closeSession(server, sessionId) }
+    }
+
+    /**
+     * One more coffee after the card has gone through.
+     *
+     * It used to join the bill that was already settled, where no payment could reach it, and
+     * the table closed without anybody being charged for it.
+     */
+    @Test
+    fun `a round ordered after paying goes on a bill of its own`() {
+        order("Pljeskavica")
+        val first = bills.billsFor(sessionId).single()
+        bills.takePayment(server, first.id, "CASH", first.totals.total, null, null)
+
+        order("Šopska salata")
+        val second = bills.billsFor(sessionId).single { it.id != first.id }
+
+        assertEquals("OPEN", second.status)
+        assertTrue(second.outstanding() > Money.ZERO, "the new round must be payable")
+        assertFailsWith<DomainError.Conflict> { bills.closeSession(server, sessionId) }
+
+        bills.takePayment(server, second.id, "CASH", second.totals.total, null, null)
+        assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
+    }
 }

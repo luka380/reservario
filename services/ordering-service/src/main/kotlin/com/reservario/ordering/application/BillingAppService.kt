@@ -57,20 +57,24 @@ class BillingAppService(
      * guess, but it is a visible one the server can move, and it beats the alternative: a
      * round of drinks that silently belongs to nobody and leaves the table settling for less
      * than it ordered.
+     *
+     * When every bill is already settled the line starts a new one. Adding it to a settled
+     * bill would change what a receipt says was paid, and leave the line where no payment can
+     * reach it.
      */
     fun billsFor(sessionId: UUID): List<BillRow> =
         transactions.execute {
             val session = sessions.require(sessionId)
             val existing = bills.billsOf(sessionId)
-            val target =
-                existing.filter { it.status == "OPEN" }.minByOrNull { it.billNo }?.id
-                    ?: existing.minByOrNull { it.billNo }?.id
-                    ?: bills.createBill(sessionId, 1)
-
             val claimed = existing.flatMap { bill -> bill.lines.map { it.orderLineId } }.toSet()
-            chargeableLines(session)
-                .filter { it.id !in claimed }
-                .forEach { bills.assign(target, it.id, it.quantity) }
+            val unclaimed = chargeableLines(session).filter { it.id !in claimed }
+
+            if (existing.isEmpty() || unclaimed.isNotEmpty()) {
+                val target =
+                    existing.filter { it.status == "OPEN" }.minByOrNull { it.billNo }?.id
+                        ?: bills.createBill(sessionId, (existing.maxOfOrNull { it.billNo } ?: 0) + 1)
+                unclaimed.forEach { bills.assign(target, it.id, it.quantity) }
+            }
 
             recalculate(session)
         }!!
@@ -267,6 +271,13 @@ class BillingAppService(
             receipt.copy(reprintCount = receipt.reprintCount + 1)
         }!!
 
+    /**
+     * Closes the table, once nobody at it owes anything.
+     *
+     * Asks what is owed rather than whether each bill is settled: a table that ordered nothing
+     * has an open bill for zero, and there is no payment that would ever settle it. The bills
+     * are brought up to date first, so an order nobody has billed yet counts as owed.
+     */
     fun closeSession(
         caller: AccessToken,
         sessionId: UUID,
@@ -274,7 +285,7 @@ class BillingAppService(
         transactions.execute {
             val session = sessions.requireOpen(sessionId)
             permissions.require(caller, "payment:take", session.restaurantId)
-            val outstanding = bills.billsOf(sessionId).filter { it.status != "SETTLED" }
+            val outstanding = billsFor(sessionId).filter { it.outstanding().signum() > 0 }
             if (outstanding.isNotEmpty()) {
                 throw DomainError.Conflict("Sto ima ${outstanding.size} neplaćen(ih) račun(a)")
             }
