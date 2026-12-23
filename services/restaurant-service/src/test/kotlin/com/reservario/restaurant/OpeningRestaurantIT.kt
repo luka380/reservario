@@ -106,6 +106,32 @@ class OpeningRestaurantIT : RestaurantServiceIT() {
         }
 
     @Test
+    fun `guests find a restaurant by its name or its city, with or without the accents`() =
+        runBlocking<Unit> {
+            val house = world.open(slug = "potraga-${UUID.randomUUID().toString().takeLast(8)}")
+            world.table(house, "T1")
+            world.openEveryEvening(house)
+            val name = "Ćošak ${UUID.randomUUID()}"
+            update(house) {
+                this.name = name
+                city = "Čačak"
+                status = "ACTIVE"
+            }
+
+            suspend fun found(query: String) =
+                world.restaurants
+                    .listRestaurants(ListRestaurantsRequest.newBuilder().setQuery(query).build())
+                    .restaurantsList
+                    .any { it.name == name }
+
+            assertEquals(true, found(name.replace("Ćošak", "cosak")))
+            assertEquals(true, found("čačak"))
+            assertEquals(true, found("CACAK"))
+            assertEquals(false, found("Kragujevac"))
+            assertEquals(false, found("%"))
+        }
+
+    @Test
     fun `a status an owner may not set is refused`() =
         runBlocking<Unit> {
             val house = world.open()

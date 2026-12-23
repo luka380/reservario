@@ -108,6 +108,7 @@ class RestaurantRepository(
 
     fun require(id: UUID): Restaurant = findById(id) ?: throw DomainError.NotFound("restaurant", id.toString())
 
+    /** By name or city, whichever the guest typed, and "cacak" finds Čačak. */
     fun search(
         query: String?,
         city: String?,
@@ -118,10 +119,10 @@ class RestaurantRepository(
                 """
                 SELECT * FROM restaurant
                 WHERE status = 'ACTIVE'
-                  -- Casts are required: PostgreSQL cannot infer the type of a bare
-                  -- parameter used only in an IS NULL test.
-                  AND (CAST(:query AS text) IS NULL OR name ILIKE '%' || CAST(:query AS text) || '%')
-                  AND (CAST(:city AS text) IS NULL OR city ILIKE CAST(:city AS text))
+                  AND (CAST(:query AS text) IS NULL OR strpos(${folded(
+                    "concat_ws(' ', name, city)",
+                )}, ${folded("CAST(:query AS text)")}) > 0)
+                  AND (CAST(:city AS text) IS NULL OR ${folded("city")} = ${folded("CAST(:city AS text)")})
                 ORDER BY name
                 LIMIT :limit
                 """.trimIndent(),
@@ -194,4 +195,6 @@ class RestaurantRepository(
         status = rs.getString("status"),
         version = rs.getInt("version"),
     )
+
+    private fun folded(expression: String) = "translate(lower($expression), 'čćšžđ', 'ccszd')"
 }
