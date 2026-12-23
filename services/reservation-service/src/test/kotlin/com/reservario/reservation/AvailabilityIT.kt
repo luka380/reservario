@@ -130,6 +130,20 @@ class AvailabilityIT {
     }
 
     @Test
+    fun `a rebuild puts right what the cheap copies have wrong`() {
+        search()
+        // Behind the application's back, as a mistake would be.
+        jdbc.sql("UPDATE rep_business_day SET status = 'CLOSED' WHERE restaurant_id = :id").param("id", restaurant.id).update()
+        assertTrue(search().open)
+
+        val days = availability.rebuildAll(restaurant.id)
+
+        assertTrue(days > 1)
+        val result = search()
+        assertEquals(AvailabilitySource.CACHE to false, result.source to result.open)
+    }
+
+    @Test
     fun `all three tiers give the same answer`() {
         val fromDatabase = search()
         val fromCache = search()

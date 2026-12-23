@@ -4,7 +4,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus,metrics
+        # The last is reservation-service's own, and the port is not one the gateway opens.
+        include: health,info,prometheus,metrics,availability
   endpoint:
     health:
       probes:
