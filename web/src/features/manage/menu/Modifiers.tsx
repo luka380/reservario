@@ -5,7 +5,7 @@ import { Button, Empty, ErrorNotice, Field, NumberInput, Panel, Sheet } from '@/
 import { amountText, formatMoney, minorOf, money, parseAmount } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { ModifierGroup } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
-import { MENU } from './stale'
+import { MENU } from './shared'
 
 /** Choices a dish is ordered with, such as how well it is done or what goes on the side. */
 export function Modifiers({ groups }: { groups: ModifierGroup[] }) {

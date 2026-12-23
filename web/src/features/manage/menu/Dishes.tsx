@@ -7,7 +7,7 @@ import { formatMoney } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { Menu, MenuItem, MenuSection, MenuSetup } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
 import { ItemSheet } from './ItemSheet'
-import { MENU } from './stale'
+import { MENU } from './shared'
 
 type Open =
   | { kind: 'menu'; menu: Menu | null }

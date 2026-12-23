@@ -4,7 +4,7 @@ import { menus } from '@/api/menu'
 import { Button, ErrorNotice, Field, Panel } from '@/components/ui'
 import { parseDecimal } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
-import { MENU } from './stale'
+import { MENU } from './shared'
 
 /** The three things a dish cannot be sold without: a menu, a price list and a tax rate. */
 export function FirstMenu() {

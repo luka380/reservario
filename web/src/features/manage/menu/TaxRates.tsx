@@ -5,7 +5,7 @@ import { Badge, Button, Check, ErrorNotice, Field, Panel, Sheet } from '@/compon
 import { formatQuantity, parseDecimal } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { TaxRate } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
-import { MENU } from './stale'
+import { MENU } from './shared'
 
 export function TaxRates({ rates }: { rates: TaxRate[] }) {
   const { t } = useTranslation()

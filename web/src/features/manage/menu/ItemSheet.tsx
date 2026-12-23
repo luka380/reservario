@@ -6,7 +6,7 @@ import { Button, Check, Confirm, ErrorNotice, Field, NumberInput, Sheet } from '
 import { amountText, formatQuantity, money, parseAmount } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { MenuItem, MenuSection, MenuSetup } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
-import { MENU, STATIONS } from './stale'
+import { MENU, STATIONS, regularList } from './shared'
 
 const words = (text: string) =>
   text
@@ -39,8 +39,7 @@ export function ItemSheet({ setup, sections, section, item, onClose }: Props) {
     price: '',
   }))
   const [retiring, setRetiring] = useState(false)
-  // The everyday list, which the others only override now and then.
-  const list = setup.priceLists.filter((each) => each.status === 'ACTIVE').sort((a, b) => a.priority - b.priority)[0]
+  const list = regularList(setup.priceLists)
   const mayPrice = can('price:manage') && list !== undefined
   const price = parseAmount(form.price)
   const askPrice = mayPrice && !item

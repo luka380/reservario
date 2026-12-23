@@ -8,14 +8,14 @@ import { instantAt, instantOf, isoOf, msOf, toBusinessDate, todayIn } from '@/li
 import { amountText, formatDateTime, formatDay, formatMoney, minorOf, money, parseAmount, weekdayName } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { ItemPrice, MenuItem, MenuSetup, PriceList } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
-import { MENU } from './stale'
+import { MENU, regularList } from './shared'
 
 const DAYS = [0, 1, 2, 3, 4, 5, 6]
 
 export function Prices({ setup }: { setup: MenuSetup }) {
   const { t } = useTranslation()
   const { id } = useHere()
-  const [listId, setListId] = useState(() => setup.priceLists[0]?.id?.value)
+  const [listId, setListId] = useState(() => regularList(setup.priceLists)?.id?.value)
   const [open, setOpen] = useState<PriceList | 'new' | null>(null)
   const list = setup.priceLists.find((each) => each.id?.value === listId) ?? setup.priceLists[0]
   const all = useQueries({
