@@ -135,7 +135,8 @@ class AvailabilityService(
      * Refuses to hold a table nobody could book.
      *
      * Holding needs no account, so without this anybody could fill Redis with holds on tables
-     * and dates that do not exist.
+     * and dates that do not exist. A table that has just gone is refused here too, before the
+     * guest has typed anything in.
      */
     fun requireHoldable(
         restaurantId: UUID,
@@ -153,6 +154,18 @@ class AvailabilityService(
         val served =
             days.any { day -> day.windows.any { it.toService().offers(seatingAt) } }
         if (!served || seatingAt.isBefore(Instant.now(clock))) throw DomainError.OutsideServiceHours(seatingAt.toString())
+
+        // How many are coming is not known yet, so this asks about the shortest visit there is.
+        val shortest = replica.turnTimeBands(restaurantId).minOfOrNull { it.minutes } ?: TurnTime.DEFAULT_MINUTES
+        val opened = days.flatMap { it.openedTables }.toSet()
+        val free =
+            replica.availableUnits(
+                restaurantId,
+                seatingAt,
+                seatingAt.plus(Duration.ofMinutes(shortest.toLong())),
+                openedTableIds = opened,
+            )
+        if (!free.map { it.unitId }.containsAll(unitIds)) throw DomainError.SlotTaken()
     }
 
     fun invalidate(

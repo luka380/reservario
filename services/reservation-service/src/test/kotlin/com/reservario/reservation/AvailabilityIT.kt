@@ -308,6 +308,19 @@ class AvailabilityIT {
         assertFailsWith<DomainError.OutsideServiceHours> {
             availability.requireHoldable(restaurant.id, t1, restaurant.seatingAt.plus(Duration.ofDays(300)))
         }
+
+        booking.book(
+            BookingRequest(
+                restaurantId = restaurant.id,
+                date = restaurant.date,
+                seatingAt = restaurant.seatingAt,
+                partySize = 2,
+                requestedUnitIds = t1,
+                contactPhone = "060123456",
+                contactName = "Marko",
+            ),
+        )
+        assertFailsWith<DomainError.SlotTaken> { availability.requireHoldable(restaurant.id, t1, restaurant.seatingAt) }
     }
 
     @Test
