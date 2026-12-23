@@ -110,7 +110,7 @@ class BusinessDayRepository(
         if (existing != null && existing.source.isHumanEdit) return null
 
         val id = existing?.id ?: Uuid7.generate()
-        writeDay(DayRow(id, restaurantId, day.date, DaySource.MATERIALIZED, day.status, day.resolvedRuleId))
+        writeDay(DayRow(id, restaurantId, day.date, DaySource.MATERIALIZED, day.status, day.resolvedRuleId, day.note))
         replaceWindows(id, day.windows)
         return require(restaurantId, day.date)
     }

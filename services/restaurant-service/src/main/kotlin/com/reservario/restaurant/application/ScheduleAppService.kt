@@ -450,7 +450,7 @@ class ScheduleAppService(
         stored: StoredDay,
         resolved: ResolvedDay,
     ): Boolean {
-        if (stored.status != resolved.status) return true
+        if (stored.status != resolved.status || stored.note.orEmpty() != resolved.note.orEmpty()) return true
         if (stored.windows.size != resolved.windows.size) return true
         return stored.windows.sortedBy { it.displayOrder }.zip(resolved.windows.sortedBy { it.displayOrder }).any { (a, b) ->
             a.name != b.name ||

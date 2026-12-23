@@ -10,6 +10,7 @@ import com.reservario.contracts.restaurant.v1.SetTurnTimesRequest
 import com.reservario.contracts.restaurant.v1.TableException
 import com.reservario.contracts.restaurant.v1.TurnTimeBand
 import com.reservario.contracts.restaurant.v1.UpsertPlanRequest
+import com.reservario.contracts.restaurant.v1.UpsertRuleRequest
 import com.reservario.platform.grpc.GrpcErrorMapping
 import com.reservario.restaurant.RestaurantWorld.Companion.auth
 import com.reservario.restaurant.RestaurantWorld.Companion.proto
@@ -312,5 +313,32 @@ class OpeningHoursIT : RestaurantServiceIT() {
             val result = world.materialize(house, days = 3)
 
             assertEquals(3, result.updated)
+        }
+
+    @Test
+    fun `a holiday beats the working week and says why`() =
+        runBlocking<Unit> {
+            val house = world.open()
+            val everyEvening = world.openEveryEvening(house, days = 3)
+            val holiday = today().plusDays(1)
+            world.schedules.upsertRule(
+                UpsertRuleRequest
+                    .newBuilder()
+                    .setRestaurantId(house.proto)
+                    .setPlanId(everyEvening.planId)
+                    .setRecurrence("DATE")
+                    .setSpecificDate(proto(holiday))
+                    .setIsClosed(true)
+                    .setNote("Renoviranje")
+                    .build(),
+                auth(house.token),
+            )
+
+            val result = world.materialize(house, days = 3)
+
+            assertEquals(1, result.updated)
+            val day = businessDays.require(house.id, holiday)
+            assertEquals(DayStatus.CLOSED to "Renoviranje", day.status to day.note)
+            assertEquals(0, world.materialize(house, days = 3).updated, "nothing changed since")
         }
 }

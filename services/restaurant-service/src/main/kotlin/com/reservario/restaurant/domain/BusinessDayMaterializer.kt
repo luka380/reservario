@@ -26,6 +26,7 @@ data class ResolvedDay(
     val resolvedRuleId: UUID?,
     val resolvedFrom: String,
     val windows: List<ResolvedWindow>,
+    val note: String? = null,
 )
 
 /**
@@ -46,14 +47,14 @@ class BusinessDayMaterializer(
             return ResolvedDay(date, DayStatus.CLOSED, null, "no rule", emptyList())
         }
         if (rule.isClosed) {
-            return ResolvedDay(date, DayStatus.CLOSED, rule.id, describe(rule), emptyList())
+            return ResolvedDay(date, DayStatus.CLOSED, rule.id, describe(rule), emptyList(), rule.note)
         }
 
         val windows = windows(date, rule.windows)
         // A rule that is open but has no windows describes a day nobody can book, which is
         // a closed day however it was meant.
         val status = if (windows.isEmpty()) DayStatus.CLOSED else DayStatus.OPEN
-        return ResolvedDay(date, status, rule.id, describe(rule), windows)
+        return ResolvedDay(date, status, rule.id, describe(rule), windows, rule.note)
     }
 
     /** Wall-clock services as the instants they are on [date]. */

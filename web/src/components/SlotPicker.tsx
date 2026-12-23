@@ -48,10 +48,12 @@ export function SlotPicker({
   return (
     <Loaded query={offers}>
       {(answer) => {
-        if (!answer.open) return <Empty title={t('booking.closed')} hint={t('booking.tryAnotherDay')} />
+        const note = day.data?.days[0]?.note
+        if (!answer.open) return <Empty title={t('booking.closed')} hint={note || t('booking.tryAnotherDay')} />
         if (services.length === 0) return <Empty title={t('booking.noOffers')} hint={t('booking.tryAnotherDay')} />
         return (
           <div className="stack">
+            {note && <p className="notice flush">{note}</p>}
             {services.map(([name, times]) => (
               <section key={name}>
                 <h3>{name || t('booking.times')}</h3>
