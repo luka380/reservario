@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "prelint": "npm run gen:api",
     "lint": "eslint src e2e",
     "gen:api": "buf generate ../contracts/src/main/proto"
   },
