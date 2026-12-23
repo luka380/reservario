@@ -1,70 +1,79 @@
-import { useEffect, useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useEffect, type ReactNode } from 'react'
+import { MutationCache, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router-dom'
-import { auth, setSessionLostHandler } from '@/api/client'
-import { useSession } from '@/auth/session'
+import { auth } from '@/api/client'
+import { isStatus } from '@/api/problem'
+import { followOtherTabs, useSession } from '@/auth/session'
 import { AppRoutes } from '@/routes/AppRoutes'
 import { Shell } from '@/components/Shell'
-import { Spinner } from '@/components/ui'
+import { ErrorNotice, Page, Spinner } from '@/components/ui'
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Staff screens are kept fresh by the live stream, so polling on window focus would
-      // be duplicated work; a guest browsing gets fresh data on navigation anyway.
-      refetchOnWindowFocus: false,
-      retry: (failureCount, error) => {
-        const status = (error as { status?: number }).status ?? 0
-        // Retrying a 4xx repeats a mistake; retrying a 5xx or a dropped connection helps.
-        if (status >= 400 && status < 500) return false
-        return failureCount < 2
-      },
+      // Asking again helps when the server is unwell, not when it has refused.
+      retry: (failures, error) => failures < 2 && (isStatus(error, 0) || !isRefusal(error)),
       staleTime: 15_000,
     },
   },
+  mutationCache: new MutationCache({
+    // Somebody else changed it first, so what is on the screen is no longer true.
+    onError: (error) => {
+      if (isStatus(error, 409)) void queryClient.invalidateQueries()
+    },
+  }),
 })
+
+function isRefusal(error: unknown): boolean {
+  const status = (error as { status?: number }).status ?? 0
+  return status >= 400 && status < 500
+}
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <SessionBoot>
+        <SignedInAsBefore>
           <Shell>
             <AppRoutes />
           </Shell>
-        </SessionBoot>
+        </SignedInAsBefore>
       </BrowserRouter>
     </QueryClientProvider>
   )
 }
 
 /**
- * Restores the session before the first screen renders.
- *
- * The access token lives in memory, so a page refresh starts with none. The refresh cookie
- * survives, and one call turns it back into a session. Rendering the app before that call
- * settles would flash the login screen at someone who is already signed in.
+ * Finds out who is signed in before the first page is drawn. When the server cannot be
+ * reached it says that, rather than showing a signed-in person the sign-in page.
  */
-function SessionBoot({ children }: { children: React.ReactNode }) {
-  const [ready, setReady] = useState(false)
-  const signedIn = useSession((s) => s.signedIn)
-  const restoreSettled = useSession((s) => s.restoreSettled)
+function SignedInAsBefore({ children }: { children: ReactNode }) {
+  const restored = useQuery({
+    queryKey: ['restored-session'],
+    staleTime: Infinity,
+    gcTime: Infinity,
+    queryFn: () => auth.restore().then(() => true),
+  })
 
-  useEffect(() => {
-    let cancelled = false
-    setSessionLostHandler(() => {
-      queryClient.clear()
-    })
-    void auth.restore().then((session) => {
-      if (cancelled) return
-      if (session) signedIn(session.accessToken, session.profile)
-      else restoreSettled()
-      setReady(true)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [signedIn, restoreSettled])
+  useEffect(followOtherTabs, [])
+  useEffect(
+    () =>
+      useSession.subscribe((now, before) => {
+        // Another person's answers are not this person's to see.
+        if (before.profile && now.profile?.id?.value !== before.profile.id?.value) {
+          queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'restored-session' })
+        }
+      }),
+    [],
+  )
 
-  return ready ? <>{children}</> : <Spinner />
+  if (restored.isSuccess) return <>{children}</>
+  if (restored.isError) {
+    return (
+      <Page width="narrow">
+        <ErrorNotice error={restored.error} onRetry={() => void restored.refetch()} />
+      </Page>
+    )
+  }
+  return <Spinner />
 }
