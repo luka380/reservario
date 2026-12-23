@@ -11,7 +11,7 @@ x-secrets:
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: *postgres-password
@@ -28,10 +28,10 @@ services:
       retries: 20
 
   mongo:
-    # 7.0, not 8. The allocator inside every 8.x build is incompatible with Linux 6.19 through
-    # 7.0.13, which is what current Docker Desktop runs, and 8.3 refuses to start there
-    # (SERVER-121912). Nothing here uses an 8.x feature: this is a rebuildable read model.
-    image: mongo:7.0
+    # 7.0, not 8.0 or 9.0. Both refuse to start on Linux 6.19 through 7.0.13, which is what
+    # current Docker Desktop runs (SERVER-121912; tried with 8.0.40 and 9.0.9). 7.0 is
+    # maintained until August 2027, and nothing here uses a newer feature.
+    image: mongo:7.0.50
     ports: ["127.0.0.1:27017:27017"]
     volumes: [mongodata:/data/db]
     healthcheck:
@@ -41,7 +41,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports: ["127.0.0.1:6379:6379"]
     volumes: [redisdata:/data]
@@ -52,10 +52,12 @@ services:
       retries: 10
 
   kafka:
-    image: apache/kafka:3.8.1   # matches the version the test suite runs against
+    image: apache/kafka:4.4.0   # matches the version the test suite runs against
     ports: ["127.0.0.1:9092:9092"]
     environment:
       KAFKA_NODE_ID: 1
+      # The image's default is under /tmp, outside the volume.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_PROCESS_ROLES: broker,controller
       # Two listeners: INTERNAL for containers on the compose network, EXTERNAL for the host
       # (tests and local service runs). A single listener breaks one or the other.
@@ -77,8 +79,8 @@ services:
       timeout: 5s
       retries: 20
 
-  mailhog:
-    image: mailhog/mailhog:latest
+  mailpit:
+    image: axllent/mailpit:v1.35.1
     ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
 
   # Application services sit behind a profile so `docker compose up` alone brings up only
@@ -214,7 +216,7 @@ services:
       KAFKA_BOOTSTRAP: kafka:29092
       IDENTITY_GRPC_HOST: identity-service
       IDENTITY_GRPC_PORT: 9101
-      SMTP_HOST: mailhog
+      SMTP_HOST: mailpit
       SMTP_PORT: 1025
     ports: ["127.0.0.1:9106:9106", "127.0.0.1:8106:8106"]
     healthcheck:
@@ -238,7 +240,6 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_APP_PASSWORD: *postgres-app-password
-      MONGO_URI: mongodb://mongo:27017/reservario_read
       KAFKA_BOOTSTRAP: kafka:29092
       IDENTITY_GRPC_HOST: identity-service
       IDENTITY_GRPC_PORT: 9101

@@ -22,7 +22,7 @@ for source in docs/diagrams/*.mmd; do
   name="$(basename "$source" .mmd)"
   target="$($check_only && echo "$(mktemp -d)/$name.svg" || echo "$out/$name.svg")"
   printf '%-32s ' "$name"
-  if npx -y @mermaid-js/mermaid-cli@11 -i "$source" -o "$target" >/tmp/mermaid-$name.log 2>&1; then
+  if npx -y @mermaid-js/mermaid-cli@12.2.0 -i "$source" -o "$target" >/tmp/mermaid-$name.log 2>&1; then
     echo "ok"
   else
     echo "FAILED"

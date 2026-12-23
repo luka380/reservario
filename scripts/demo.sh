@@ -79,7 +79,7 @@ for service in identity-service restaurant-service reservation-service ordering-
 done
 
 step "Starting the stack"
-$COMPOSE --profile services up -d
+$COMPOSE --profile services up -d --remove-orphans
 
 step "Waiting for every service to report healthy"
 # Compose's own dependency conditions get the services up in order; this waits for the last
@@ -90,7 +90,7 @@ while :; do
   # healthy*, the one case this loop exists to detect. Under `pipefail` that killed the
   # script at the exact moment it succeeded.
   unhealthy=$($COMPOSE ps --format '{{.Service}} {{.Status}}' \
-    | { grep -Ev 'healthy|mailhog' || true; } | awk '{print $1}' | tr '\n' ' ')
+    | { grep -Ev 'healthy|mailpit' || true; } | awk '{print $1}' | tr '\n' ' ')
   [ -z "$unhealthy" ] && break
   [ "$(date +%s)" -gt "$deadline" ] && fail "still not healthy after 7 minutes: $unhealthy"
   printf '  waiting for: %s\r' "$unhealthy"
@@ -106,7 +106,7 @@ node deploy/seed/seed.mjs --api "$GATEWAY/api"
 
 step "Installing the web client"
 if [ ! -d web/node_modules ]; then
-  (cd web && npm install --silent)
+  (cd web && npm ci --silent)
 fi
 
 bold ""

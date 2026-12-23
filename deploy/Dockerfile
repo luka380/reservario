@@ -4,7 +4,7 @@
 
 # glibc, not Alpine: protoc's grpc-java plugin ships as a prebuilt glibc binary and will
 # not execute against musl.
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:21.0.13.1_2-jdk AS build
 ARG SERVICE
 WORKDIR /src
 
@@ -21,7 +21,7 @@ COPY services services
 RUN ./gradlew --no-daemon ":services:${SERVICE}:bootJar" -x test -x ktlintMainSourceSetCheck \
     -x ktlintTestSourceSetCheck -x detekt
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine
 ARG SERVICE
 RUN addgroup -S reservario && adduser -S reservario -G reservario
 WORKDIR /app
