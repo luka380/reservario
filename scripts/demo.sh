@@ -25,6 +25,29 @@ command -v docker >/dev/null || fail "Docker is required."
 docker info >/dev/null 2>&1 || fail "Docker is installed but not running."
 command -v node >/dev/null || fail "Node is required (for the seed and the web client)."
 
+ENV_FILE=deploy/.env
+
+# Every checkout gets secrets of its own, written once and never printed. Nothing in the
+# repository can start the stack by itself, so there is no shared default to forget about.
+if [ ! -f "$ENV_FILE" ]; then
+  # Postgres keeps the password it was created with. New secrets beside an old volume would
+  # fail much later, as six services that cannot log in, so say it here instead.
+  volume="${COMPOSE_PROJECT_NAME:-reservario}_pgdata"
+  if [ "${1:-}" != "--fresh" ] && docker volume inspect "$volume" >/dev/null 2>&1; then
+    fail "$ENV_FILE is missing, but the volume $volume was created with an earlier one.
+  Restore that file, or run ./scripts/demo.sh --fresh to delete the demo data and start over."
+  fi
+  step "Writing $ENV_FILE with new random secrets"
+  # Node rather than openssl: this script already needs it. 077 keeps the file private.
+  (umask 077 && node -e '
+    const { readFileSync, writeFileSync } = require("node:fs")
+    const { randomBytes } = require("node:crypto")
+    const example = readFileSync("deploy/.env.example", "utf8")
+    writeFileSync(process.argv[1], example.replace(/=replace-me$/gm, () => "=" + randomBytes(32).toString("hex")))
+  ' "$ENV_FILE")
+  echo "  git ignores it; keep it as long as you keep the data"
+fi
+
 case "${1:-}" in
   --fresh)
     step "Removing the existing stack and its data"

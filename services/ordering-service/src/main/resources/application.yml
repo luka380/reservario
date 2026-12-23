@@ -6,7 +6,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_ordering
     username: ${POSTGRES_APP_USER:reservario_app}
-    password: ${POSTGRES_APP_PASSWORD:REMOVED_POSTGRES_APP_PASSWORD}
+    password: ${POSTGRES_APP_PASSWORD}
   flyway:
     enabled: true
   data:
