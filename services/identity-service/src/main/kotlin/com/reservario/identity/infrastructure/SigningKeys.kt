@@ -4,6 +4,7 @@ import com.reservario.identity.domain.SigningKeyRecord
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
@@ -90,6 +91,25 @@ class SigningKeys(
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    /**
+     * Makes sure there is a key, and that this instance can open it.
+     *
+     * Called while the service starts, before it accepts a request. Other services copy the
+     * published keys when they start, so a key that only appears with the first sign-in is one
+     * they have never heard of. It is also the moment to find out that KEY_ENCRYPTION_SECRET is
+     * not the one the stored key was sealed with, rather than at the first sign-in.
+     */
+    fun prepare() {
+        try {
+            active()
+        } catch (e: GeneralSecurityException) {
+            throw IllegalStateException(
+                "The stored signing key cannot be opened: KEY_ENCRYPTION_SECRET is not the one it was sealed with",
+                e,
+            )
+        }
+    }
 
     fun active(): ActiveSigningKey {
         val record = repository.activeKey() ?: createKey()

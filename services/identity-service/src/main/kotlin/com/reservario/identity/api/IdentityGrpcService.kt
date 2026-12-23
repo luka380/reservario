@@ -27,6 +27,7 @@ import com.reservario.identity.application.RoleAdminService
 import com.reservario.identity.domain.ScopeType
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.mapDomainErrors
+import com.reservario.platform.security.PermissionEvaluator
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.util.UUID
@@ -39,6 +40,7 @@ class IdentityGrpcService(
     private val queries: IdentityQueryService,
     private val roleAdmin: RoleAdminService,
     private val caller: CallerResolver,
+    private val permissions: PermissionEvaluator,
 ) : IdentityServiceGrpcKt.IdentityServiceCoroutineImplBase() {
     override suspend fun registerCustomer(request: RegisterCustomerRequest): AuthTokens =
         mapDomainErrors {
@@ -120,6 +122,7 @@ class IdentityGrpcService(
     override suspend fun listUsers(request: ListUsersRequest): ListUsersResponse =
         mapDomainErrors {
             val restaurantId = request.restaurantId.toUuid() ?: throw DomainError.Invalid("restaurantId", "Obavezan")
+            permissions.require(caller.require(), "user:manage", restaurantId)
             val found = queries.usersAt(restaurantId)
             ListUsersResponse
                 .newBuilder()

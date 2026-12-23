@@ -48,7 +48,7 @@ class IdentityConfiguration {
         repository: SigningKeyRepository,
         vault: KeyVault,
         clock: Clock,
-    ) = SigningKeys(repository, vault, clock)
+    ) = SigningKeys(repository, vault, clock).also { it.prepare() }
 
     @Bean
     fun outboxRepository(jdbc: JdbcClient) = OutboxRepository(jdbc)

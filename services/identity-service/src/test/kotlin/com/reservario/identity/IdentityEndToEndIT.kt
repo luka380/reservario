@@ -5,6 +5,7 @@ import com.reservario.contracts.identity.v1.AssignRoleRequest
 import com.reservario.contracts.identity.v1.AuthenticateRequest
 import com.reservario.contracts.identity.v1.CatalogRequest
 import com.reservario.contracts.identity.v1.IdentityServiceGrpcKt
+import com.reservario.contracts.identity.v1.ListUsersRequest
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
 import com.reservario.platform.grpc.CallContext
@@ -15,6 +16,9 @@ import io.grpc.ManagedChannelBuilder
 import io.grpc.Metadata
 import io.grpc.Status
 import io.grpc.StatusException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Tag
@@ -202,8 +206,10 @@ class IdentityEndToEndIT {
 
     private fun refresh(token: String) =
         runBlocking {
-            client().refresh(RefreshRequest.newBuilder().setRefreshToken(token).build())
+            client().refresh(refreshRequest(token))
         }
+
+    private fun refreshRequest(token: String) = RefreshRequest.newBuilder().setRefreshToken(token).build()
 
     @Test
     fun `refreshing returns a new pair and invalidates nothing yet`() {
@@ -238,6 +244,24 @@ class IdentityEndToEndIT {
         // which of the two holders is the thief.
         val afterRevocation = assertFailsWith<StatusException> { refresh(second.refreshToken) }
         assertEquals(Status.Code.UNAUTHENTICATED, afterRevocation.status.code)
+    }
+
+    /**
+     * Rotation is only a defence if a token buys exactly one successor. Reading "not used yet"
+     * and then marking it used are two steps, and both halves of a race passed the first.
+     */
+    @Test
+    fun `one refresh token presented twice at once is honoured once`() {
+        repeat(5) {
+            val tokens = register()
+
+            val outcomes =
+                runBlocking(Dispatchers.IO) {
+                    List(4) { async { runCatching { client().refresh(refreshRequest(tokens.refreshToken)) } } }.awaitAll()
+                }
+
+            assertEquals(1, outcomes.count { it.isSuccess })
+        }
     }
 
     @Test
@@ -401,6 +425,31 @@ class IdentityEndToEndIT {
         assertEquals(Status.Code.INVALID_ARGUMENT, failure.status.code)
     }
 
+    @Test
+    fun `only someone who manages users may list a restaurant's staff accounts`() {
+        val restaurant = UUID.randomUUID()
+        val owner = register()
+        val customer = register()
+        grantRole(UUID.fromString(owner.profile.id.value), "OWNER", restaurant)
+        val ownerToken = login(owner.profile.email, "kajmak2026sir").accessToken
+        val request =
+            ListUsersRequest
+                .newBuilder()
+                .setRestaurantId(ProtoUuid.newBuilder().setValue(restaurant.toString()).build())
+                .build()
+
+        val anonymous = assertFailsWith<StatusException> { runBlocking { client().listUsers(request) } }
+        val outsider =
+            assertFailsWith<StatusException> {
+                runBlocking { client().listUsers(request, bearer(customer.accessToken)) }
+            }
+        val listed = runBlocking { client().listUsers(request, bearer(ownerToken)) }
+
+        assertEquals(Status.Code.UNAUTHENTICATED, anonymous.status.code)
+        assertEquals(Status.Code.PERMISSION_DENIED, outsider.status.code)
+        assertEquals(listOf(owner.profile.id), listed.usersList.map { it.id })
+    }
+
     private fun assignRequest(
         userId: ProtoUuid,
         role: String,
@@ -440,6 +489,7 @@ class IdentityEndToEndIT {
             registry.add("spring.datasource.username") { Containers.postgres.username }
             registry.add("spring.datasource.password") { Containers.postgres.password }
             // Port 0 lets the OS choose, so a developer's own stack can stay up while tests run.
+            registry.add("reservario.security.key-encryption-secret") { "for-these-tests-and-nothing-else-0123456789" }
             registry.add("reservario.grpc.port") { 0 }
         }
 

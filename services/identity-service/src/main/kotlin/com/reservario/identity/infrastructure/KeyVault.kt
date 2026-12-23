@@ -26,7 +26,10 @@ class KeyVault(
 
     init {
         require(secret.length >= MIN_SECRET_LENGTH) {
-            "KEY_ENCRYPTION_SECRET must be at least $MIN_SECRET_LENGTH characters, was ${secret.length}"
+            "KEY_ENCRYPTION_SECRET must be at least $MIN_SECRET_LENGTH characters, was ${secret.length}. $HOW_TO_MAKE_ONE"
+        }
+        require(!PLACEHOLDER.containsMatchIn(secret)) {
+            "KEY_ENCRYPTION_SECRET is still a placeholder. $HOW_TO_MAKE_ONE"
         }
     }
 
@@ -54,5 +57,9 @@ class KeyVault(
         const val NONCE_BYTES = 12
         const val TAG_BITS = 128
         const val MIN_SECRET_LENGTH = 32
+        const val HOW_TO_MAKE_ONE = "Generate one with: openssl rand -hex 32"
+
+        /** Values from examples and from this repository's own history: known to everyone, so not secret. */
+        val PLACEHOLDER = Regex("(replace|change)[-_ ]?me|not[-_ ]for[-_ ]prod", RegexOption.IGNORE_CASE)
     }
 }

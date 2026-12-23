@@ -62,18 +62,18 @@ class RefreshTokenRepository(
             .optional()
             .orElse(null)
 
+    /** Spends the token, and says whether this call was the one that did. */
     fun markUsed(
         id: UUID,
         successorId: UUID,
         at: Instant,
-    ) {
+    ): Boolean =
         jdbc
-            .sql("UPDATE refresh_token SET used_at = :at, replaced_by = :successor WHERE id = :id")
+            .sql("UPDATE refresh_token SET used_at = :at, replaced_by = :successor WHERE id = :id AND used_at IS NULL")
             .param("id", id)
             .param("successor", successorId)
             .param("at", java.sql.Timestamp.from(at))
-            .update()
-    }
+            .update() == 1
 
     /**
      * Revokes every token descended from one login.

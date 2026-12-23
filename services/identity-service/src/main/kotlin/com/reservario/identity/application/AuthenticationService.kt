@@ -171,7 +171,11 @@ class AuthenticationService(
             userAgent = client.userAgent,
             ip = client.ip,
         )
-        refreshTokens.markUsed(record.id, successorId, now)
+        // The check above and this write are two steps; only this one decides who was first.
+        // Losing rolls the successor back, so one token never buys two sessions.
+        if (!refreshTokens.markUsed(record.id, successorId, now)) {
+            throw DomainError.Unauthenticated("Sesija je već obnovljena")
+        }
 
         return issueFor(user, record.familyId, successorToken)
     }
