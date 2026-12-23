@@ -195,8 +195,8 @@ class EventNarratorTest {
         val published =
             listOf(
                 "reservation.confirmed reservation.modified reservation.cancelled reservation.seated reservation.completed",
-                "reservation.no_show reservation.reinstated reservation.table_ready reservation.tables.assigned tables.merged table.divided",
-                "table.blocked table.unblocked guest.upserted",
+                "reservation.no_show reservation.reinstated reservation.table_ready reservation.tables.assigned",
+                "tables.merged table.divided table.blocked table.unblocked guest.upserted",
                 "restaurant.created restaurant.changed area.upserted area.retired table.changed table.retired",
                 "combination.defined combination.retired turntimes.changed businessday.materialized",
                 "businessday.overridden businessday.today.edited shift.published shift.cancelled assignment.changed",
