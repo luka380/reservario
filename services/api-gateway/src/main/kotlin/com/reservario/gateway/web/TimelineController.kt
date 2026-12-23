@@ -31,9 +31,6 @@ class TimelineController(
     @GetMapping("/restaurants/{restaurantId}/timeline")
     suspend fun restaurantTimeline(
         @PathVariable restaurantId: String,
-        @RequestParam(required = false) from: String?,
-        @RequestParam(required = false) to: String?,
-        @RequestParam(required = false) cursor: String?,
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<String> {
         permissions.require("timeline:read", restaurantId)
@@ -41,9 +38,7 @@ class TimelineController(
             GetRestaurantTimelineRequest
                 .newBuilder()
                 .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
-                .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
-        Params.instant(from, "from")?.let { request.from = it }
-        Params.instant(to, "to")?.let { request.to = it }
+                .setPage(PageRequest.newBuilder().setSize(size))
         return json.ok(clients.timelineService.getRestaurantTimeline(request.build(), currentCaller().metadata()))
     }
 
