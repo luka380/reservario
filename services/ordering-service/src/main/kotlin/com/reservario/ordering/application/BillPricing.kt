@@ -2,6 +2,7 @@ package com.reservario.ordering.application
 
 import com.reservario.ordering.domain.BillAllocator
 import com.reservario.ordering.domain.BillCalculator
+import com.reservario.ordering.domain.BillContents
 import com.reservario.ordering.domain.BillShare
 import com.reservario.ordering.domain.BilledLine
 import com.reservario.ordering.domain.Money
@@ -21,13 +22,14 @@ class BillPricing(
         val rows = bills.billsOf(session.id)
         val allocated = allocate(session, rows)
         val serviceCharge = bills.serviceChargePercent(session.restaurantId)
+        val open = rows.filter { it.isOpen }
+        val contents = open.map { bill -> BillContents(allocated[bill.id].orEmpty(), bill.discounts.filter { it.orderLineId == null }) }
+        val totals = open.map { it.id }.zip(BillCalculator.totals(contents, serviceCharge)).toMap()
         val current =
             rows.map { bill ->
-                if (!bill.isOpen) return@map bill
-                val onWholeBill = bill.discounts.filter { it.orderLineId == null }
-                val totals = BillCalculator.totals(allocated[bill.id].orEmpty(), onWholeBill, serviceCharge)
-                if (totals != bill.totals) bills.saveTotals(bill.id, totals)
-                bill.copy(totals = totals)
+                val now = totals[bill.id] ?: bill.totals
+                if (now != bill.totals) bills.saveTotals(bill.id, now)
+                bill.copy(totals = now)
             }
         return priced(session, current, allocated)
     }

@@ -210,4 +210,31 @@ class BillCalculatorTest {
         assertEquals(Money.ZERO, totals.total)
         assertEquals(Money.ZERO, totals.taxTotal)
     }
+
+    @Test
+    fun `a divided table owes what it owed whole, whatever is taken off or added`() {
+        val agreements = listOf("0", "3.5", "10", "33", "100").flatMap { off -> listOf("0", "7", "12.5").map { off to it } }
+        listOf("0.01", "99.99", "3080.00", "1234.57").forEach { price ->
+            agreements.forEach { (off, service) -> (2..7).forEach { ways -> dividesExactly(price, ways, off, service) } }
+        }
+    }
+
+    private fun dividesExactly(
+        price: String,
+        ways: Int,
+        percentOff: String,
+        service: String,
+    ) {
+        val discounts =
+            listOf(BigDecimal(percentOff)).filter { it.signum() > 0 }.map { Discount(DiscountKind.PERCENT, it, "Stalni gosti") }
+        val dish = line(price = price)
+        val whole = BillCalculator.totals(whole(dish), discounts, BigDecimal(service))
+        val parts = Money.divide(dish.gross(), ways).map { BillContents(listOf(BilledLine(dish, BigDecimal.ONE, it)), discounts) }
+
+        val totals = BillCalculator.totals(parts, BigDecimal(service)).map { it.total }
+
+        val asked = "$price in $ways, less $percentOff%, plus $service%: $totals"
+        assertEquals(whole.total, totals.reduce(BigDecimal::add), asked)
+        assertTrue(totals.max().subtract(totals.min()) <= BigDecimal("0.01"), asked)
+    }
 }

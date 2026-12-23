@@ -111,7 +111,7 @@ object BillAllocator {
         val discount = discounts.fold(Money.ZERO) { sum, next -> sum.add(BillCalculator.amountOf(next, gross)) }.min(gross)
         // What no bill has claimed yet keeps its own part, or the others would be charged for it.
         val unclaimed = shares.fold(line.quantity) { left, share -> left.subtract(share.quantity) }.max(BigDecimal.ZERO)
-        val weights = evened(shares.map { it.quantity }) + unclaimed
+        val weights = evened(shares.map { it.quantity }, SMALLEST_QUANTITY) + unclaimed
 
         fun owed(index: Int) = shares.getOrNull(index)?.let { soFar[it.billId] } ?: Money.ZERO
         val grosses = Money.apportion(gross, weights, weights.indices.map(::owed))
@@ -123,13 +123,39 @@ object BillAllocator {
         }
     }
 
-    /** A third is stored as 0.333333 or 0.333334, and on a dear enough dish that shows. */
-    private fun evened(quantities: List<BigDecimal>): List<BigDecimal> {
-        val largest = quantities.max()
-        return quantities.map { if (largest.subtract(it) <= SMALLEST_QUANTITY) largest else it }
-    }
-
     private val SMALLEST_QUANTITY = BigDecimal("0.000001")
+}
+
+/**
+ * Equal shares are stored as 0.333333 and 0.333334, or 33.33 and 33.34, and counting that
+ * difference again is how two people who agreed to pay the same end up two cents apart.
+ */
+private fun evened(
+    shares: List<BigDecimal>,
+    within: BigDecimal,
+): List<BigDecimal> {
+    val largest = shares.max()
+    return shares.map { if (largest.subtract(it) <= within) largest else it }
+}
+
+/** What is on one bill, and what was taken off all of it. */
+data class BillContents(
+    val lines: List<BilledLine>,
+    val discounts: List<Discount>,
+) {
+    fun afterLineDiscounts(): List<BigDecimal> = lines.map { it.gross.subtract(it.discount).max(Money.ZERO) }
+
+    /** A bill can carry the same percentage twice, and then the second is a discount of its own. */
+    internal fun percentages(): List<Percentage> =
+        discounts
+            .filter { it.kind == DiscountKind.PERCENT }
+            .groupBy { it.value.stripTrailingZeros() }
+            .flatMap { (value, same) -> same.indices.map { Percentage(value, it) } }
+
+    internal data class Percentage(
+        val value: BigDecimal,
+        val nth: Int,
+    )
 }
 
 /**
@@ -145,36 +171,80 @@ object BillCalculator {
         lines: List<BilledLine>,
         discounts: List<Discount> = emptyList(),
         serviceChargePercent: BigDecimal = BigDecimal.ZERO,
-    ): BillTotals {
-        val gross = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.gross) }
-        val afterLineDiscounts = lines.map { it.gross.subtract(it.discount).max(Money.ZERO) }
-        val base = afterLineDiscounts.fold(BigDecimal.ZERO, BigDecimal::add)
-        val billDiscount = discounts.fold(Money.ZERO) { sum, discount -> sum.add(amountOf(discount, base)) }.min(base)
-        val discountTotal = gross.subtract(base).add(billDiscount)
+    ): BillTotals = totals(listOf(BillContents(lines, discounts)), serviceChargePercent).single()
 
+    /**
+     * The bills of one table, worked out together.
+     *
+     * Ten percent of each third is not a third of ten percent once both are rounded. So a
+     * percentage the bills share is taken from what they come to together, and then divided.
+     */
+    fun totals(
+        bills: List<BillContents>,
+        serviceChargePercent: BigDecimal,
+    ): List<BillTotals> {
+        val bases = bills.map { it.afterLineDiscounts().fold(Money.ZERO, BigDecimal::add) }
+        val reductions = reductions(bills, bases)
+        val services = services(bases.zip(reductions, BigDecimal::subtract), serviceChargePercent)
+        return bills.indices.map { totalsOf(bills[it], reductions[it], services[it]) }
+    }
+
+    private fun reductions(
+        bills: List<BillContents>,
+        bases: List<BigDecimal>,
+    ): List<BigDecimal> {
+        val taken =
+            bills.map { bill -> bill.discounts.filter { it.kind == DiscountKind.AMOUNT }.sumOf { Money.round(it.value) } }.toMutableList()
+        val percentages = bills.map { it.percentages() }
+        percentages.flatten().distinct().forEach { percentage ->
+            val sharing = bills.indices.filter { percentage in percentages[it] }
+            val whole = Money.percentOf(sharing.sumOf { bases[it] }, percentage.value)
+            // The odd cent off goes to whoever still owes the most.
+            val parts = Money.apportion(whole, evened(sharing.map { bases[it] }, CENT), sharing.map { taken[it].subtract(bases[it]) })
+            sharing.zip(parts).forEach { (bill, part) -> taken[bill] = taken[bill].add(part) }
+        }
+        return taken.zip(bases) { off, base -> off.min(base) }
+    }
+
+    private fun services(
+        charged: List<BigDecimal>,
+        percent: BigDecimal,
+    ): List<BigDecimal> {
+        if (percent.signum() == 0) return charged.map { Money.ZERO }
+        val together = charged.fold(Money.ZERO, BigDecimal::add)
+        val whole = together.add(Money.percentOf(together, percent))
+        return Money.apportion(whole, evened(charged, CENT), charged.map { it.negate() }).zip(charged, BigDecimal::subtract)
+    }
+
+    private fun totalsOf(
+        bill: BillContents,
+        reduction: BigDecimal,
+        serviceCharge: BigDecimal,
+    ): BillTotals {
+        val lines = bill.lines
+        val afterLineDiscounts = bill.afterLineDiscounts()
         // The bill-level part is spread over the lines so each line's tax is computed on what
         // that line actually contributed after the discount.
-        val spread = Money.apportion(billDiscount, afterLineDiscounts)
+        val spread = Money.apportion(reduction, afterLineDiscounts)
         val taxTotal =
-            lines.indices
-                .map { index ->
-                    val taxable = afterLineDiscounts[index].subtract(spread[index]).max(Money.ZERO)
-                    Money.taxWithin(taxable, lines[index].line.taxPercent)
-                }.fold(BigDecimal.ZERO, BigDecimal::add)
-
-        val chargedBeforeService = base.subtract(billDiscount)
-        val serviceCharge = Money.percentOf(chargedBeforeService, serviceChargePercent)
+            lines.indices.sumOf { index ->
+                val taxable = afterLineDiscounts[index].subtract(spread[index]).max(Money.ZERO)
+                Money.taxWithin(taxable, lines[index].line.taxPercent)
+            }
+        val charged = afterLineDiscounts.fold(Money.ZERO, BigDecimal::add).subtract(reduction)
 
         return BillTotals(
             // Net of what is actually charged, not of the pre-discount gross: a receipt's
             // osnovica must add up with its PDV to the amount the guest hands over.
-            subtotal = Money.round(chargedBeforeService.subtract(taxTotal)),
-            discountTotal = Money.round(discountTotal),
+            subtotal = Money.round(charged.subtract(taxTotal)),
+            discountTotal = Money.round(lines.sumOf { it.gross }.subtract(charged)),
             taxTotal = Money.round(taxTotal),
             serviceCharge = serviceCharge,
-            total = Money.round(chargedBeforeService.add(serviceCharge)),
+            total = Money.round(charged.add(serviceCharge)),
         )
     }
+
+    private val CENT = Money.ofMinor(1)
 
     internal fun amountOf(
         discount: Discount,
