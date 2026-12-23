@@ -6,12 +6,10 @@ import java.util.UUID
 enum class OutboxStatus { PENDING, PUBLISHED, FAILED }
 
 /**
- * An event waiting to reach Kafka, written in the same transaction as the state change
- * that produced it.
+ * An event waiting to reach Kafka, written in the transaction that caused it.
  *
- * Not a data class: it holds a ByteArray payload, and a generated `equals` would compare
- * that by reference. Two records are the same record when they have the same id — entity
- * identity, which is what callers actually mean.
+ * Not a data class: the generated `equals` would compare the payload by reference. Two records are
+ * the same when their ids are.
  */
 class OutboxRecord(
     val id: UUID,

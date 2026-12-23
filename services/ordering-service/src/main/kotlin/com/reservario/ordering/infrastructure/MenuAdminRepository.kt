@@ -30,14 +30,7 @@ data class MenuItemView(
     val available: Boolean,
     val displayOrder: Int,
     val status: String,
-    /**
-     * The choices this item requires or offers.
-     *
-     * Carried on the item because a till has to render them beside it. The service already
-     * enforced these when a line was added — a pljeskavica with no doneness is refused — so
-     * without them in the view the only way to discover a required group was to have the
-     * order rejected, which made such items unorderable through any client.
-     */
+    /** What has to or can be chosen with this item. */
     val modifierGroups: List<ModifierGroupView> = emptyList(),
 )
 
@@ -411,17 +404,8 @@ class MenuAdminRepository(
     }
 
     /**
-     * Creates a tax rate, or updates the one already carrying that name.
-     *
-     * Two conflict targets, chosen by what the caller knows. With an id it means "change
-     * *this* rate", which may include renaming it. Without one it means "the restaurant's
-     * PDV 20%, whatever its id is" — and matching on the natural key is the only way to
-     * honour that, because a caller who has never seen this restaurant's rates cannot
-     * supply a uuid and there is no endpoint that would tell them one.
-     *
-     * Conflicting only on `id` made this an upsert that could not be called twice: the
-     * second call generated a fresh uuid, inserted a second `PDV 20%`, and met
-     * `UNIQUE (restaurant_id, name)` as a 500.
+     * Creates a tax rate or updates one. With an id that one is changed, name and all; without one,
+     * whichever has this name.
      */
     fun upsertTaxRate(
         restaurantId: UUID,

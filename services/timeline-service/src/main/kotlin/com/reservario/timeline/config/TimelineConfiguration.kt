@@ -17,17 +17,11 @@ class TimelineConfiguration {
     fun objectMapper(): ObjectMapper = jacksonMapperBuilder().build()
 
     /**
-     * Teaches JsonFormat every payload type the timeline may be handed.
+     * Every payload the timeline can be handed.
      *
-     * A type missing from here *is* effectively fatal, whatever the earlier comment here
-     * claimed. The entry is still written, but with the type url in place of the payload —
-     * and in an append-only store that is not a gap in the rendering, it is the data gone.
-     * Every ordering event was stored that way for a while: recorded, and empty.
-     *
-     * Registered by file rather than by message, so a new event type in an existing
-     * `*_events.proto` is covered the moment it is added. `TimelineRegistryTest` asserts the
-     * coverage against the contracts, because a list maintained by hand is a list that
-     * drifts.
+     * An event of a type that is not here is stored without its payload, for good. New messages in
+     * these files are covered by themselves, and `TimelineRegistryTest` compares the list with the
+     * contracts.
      */
     @Bean
     fun protobufPrinter(): JsonFormat.Printer =

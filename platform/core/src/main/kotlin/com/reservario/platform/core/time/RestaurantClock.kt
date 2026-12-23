@@ -8,12 +8,10 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * A half-open interval of absolute time, `[start, endExclusive)`.
+ * A span of absolute time, `[start, endExclusive)`.
  *
- * Half-open deliberately: a reservation ending at 20:45 and one starting at 20:45 do
- * not conflict, which is exactly how PostgreSQL's `tstzrange` with `[)` bounds behaves.
- * Keeping the two definitions identical means the in-memory check and the database
- * constraint can never disagree.
+ * Half-open like PostgreSQL's `tstzrange` with `[)` bounds, so a booking that ends at 20:45 does not
+ * touch one that starts then, here or in the database.
  */
 data class InstantRange(
     val start: Instant,

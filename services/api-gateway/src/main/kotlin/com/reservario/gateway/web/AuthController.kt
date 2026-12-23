@@ -48,16 +48,11 @@ data class RefreshBody(
 )
 
 /**
- * The session response.
+ * What a sign-in answers with. The refresh token is not in it: it goes back as an httpOnly cookie,
+ * out of reach of the page's scripts.
  *
- * There is deliberately no refresh token here. It goes back as an httpOnly cookie the page's
- * JavaScript cannot read, so an XSS bug cannot walk away with a long-lived credential.
- *
- * The wrapper is the gateway's own — an access token and its lifetime are not part of any
- * service's contract. The profile inside it is **not**: it is rendered through the same
- * protobuf JSON mapping as every other response, so the client's generated types describe
- * this endpoint exactly like the rest. A hand-written DTO here would be a second, quietly
- * different definition of a user, and the client would decode one shape and receive another.
+ * The profile is written with the same protobuf mapping as every other answer, so the client reads
+ * one definition of a user.
  */
 data class SessionView(
     val accessToken: String,

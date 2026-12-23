@@ -141,14 +141,8 @@ class ScheduleRepository(
     }
 
     /**
-     * Every plan at a restaurant, each with its rules.
-     *
-     * Driven from `schedule_plan`, not from a join through `schedule_rule`: a plan with no
-     * rules yet is still a plan, and a list that hides it leads a manager to create the same
-     * one twice and meet a unique constraint instead of their schedule.
-     *
-     * Includes inactive plans, because the screen that lists them is the screen that
-     * reactivates them.
+     * Every plan at a restaurant with its rules, including plans that have none yet and those no
+     * longer in use.
      */
     fun plansWithRules(restaurantId: UUID): List<PlanSpec> {
         val plans =

@@ -38,21 +38,11 @@ class BillingAppService(
     private val clock: Clock,
 ) {
     /**
-     * The bills for a table: creating the default one, and claiming anything not yet on a bill.
+     * The bills for a table, with everything that was ordered on one of them.
      *
-     * The second half is the part that matters. Lines used to be assigned only at the moment
-     * the first bill was created, so a till opened before the order was taken — which is the
-     * normal way round — produced a bill of zero that never caught up. The server would have
-     * charged nothing for the whole table.
-     *
-     * An unassigned line goes to the lowest-numbered bill still open. After a split that is a
-     * guess, but it is a visible one the server can move, and it beats the alternative: a
-     * round of drinks that silently belongs to nobody and leaves the table settling for less
-     * than it ordered.
-     *
-     * When every bill is already settled the line starts a new one. Adding it to a settled
-     * bill would change what a receipt says was paid, and leave the line where no payment can
-     * reach it. A table that is closed is only read.
+     * Whatever is not on a bill yet goes to the first one still open, or to a new one when all are
+     * settled: a settled bill is what somebody paid, and does not change. The bills of a closed
+     * table are only read.
      */
     fun billsFor(
         caller: AccessToken,

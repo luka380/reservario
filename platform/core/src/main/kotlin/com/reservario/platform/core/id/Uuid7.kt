@@ -4,15 +4,12 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /**
- * RFC 9562 version 7 UUIDs: 48 bits of Unix milliseconds followed by randomness.
+ * RFC 9562 version 7 UUIDs: 48 bits of Unix milliseconds, then randomness.
  *
- * Time-ordered, so primary keys cluster at the right-hand edge of the B-tree instead
- * of scattering across it the way UUIDv4 does. Every identifier in the system is
- * generated here rather than by the database, so an aggregate knows its own id before
- * it is persisted and events can reference it inside the same transaction.
+ * Ordered by time, so new keys go to one end of an index instead of all over it. Made here rather
+ * than by the database, so that an event can name a row in the transaction that creates it.
  *
- * The shifts and masks below are the RFC 9562 bit layout itself, which is why
- * MagicNumber is suppressed: naming each one would obscure the spec, not clarify it.
+ * The shifts and masks are the RFC's bit layout, which is why MagicNumber is suppressed.
  */
 @Suppress("MagicNumber")
 object Uuid7 {

@@ -13,13 +13,10 @@ class OutboxRepository(
     private val json: ObjectMapper = ObjectMapper(),
 ) {
     /**
-     * Records an event for publication. Must run inside the caller's transaction.
+     * Records an event for publication, in the caller's transaction.
      *
-     * Enforced by an explicit check rather than `@Transactional(MANDATORY)`: the annotation
-     * would only work through a Spring proxy, which needs this class to be open and the
-     * caller to go through the container. The check works everywhere — in a unit test, in a
-     * plain constructor call, in a service that forgot to annotate something — and calling
-     * this outside a transaction is a dual write, where the event is lost on rollback.
+     * Checked here rather than with `@Transactional(MANDATORY)`, which only works through a Spring
+     * proxy. Outside a transaction the event and the change could part ways.
      */
     fun stash(record: OutboxRecord) {
         check(TransactionSynchronizationManager.isActualTransactionActive()) {

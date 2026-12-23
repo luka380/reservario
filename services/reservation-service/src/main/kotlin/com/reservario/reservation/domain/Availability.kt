@@ -34,13 +34,11 @@ data class Offer(
 )
 
 /**
- * Chooses what to offer a party of a given size.
+ * Chooses what to offer a party.
  *
- * The ordering is the interesting part. A single table always beats a merge, because moving
- * two tables together costs the restaurant work; among singles the smallest that fits wins,
- * so a couple does not take the eight-top that the party of eight will need at half past
- * eight. A preferred area floats to the top without excluding anything else, because an
- * offer in the wrong room still beats no table at all.
+ * A single table comes before joined ones, which cost the staff work, and the smallest that fits
+ * before a larger one, which a larger party may still need. A preferred area goes first but excludes
+ * nothing.
  */
 object OfferBuilder {
     fun offersFor(

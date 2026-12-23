@@ -8,12 +8,8 @@ import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
 
 /**
- * Renders a protobuf reply as the JSON the browser receives.
- *
- * The wire shape is derived from the contract rather than from a hand-written DTO, so the
- * web client's generated types and the services' messages cannot drift apart — which is
- * exactly how the previous project ended up with a frontend expecting an object and a
- * backend returning a bare string.
+ * Writes a protobuf reply as the JSON the browser receives. The web client's types are generated
+ * from the same contract, so the two cannot drift apart.
  */
 @Component
 class ProtoJson {

@@ -110,12 +110,8 @@ class ReservationRepository(
     }
 
     /**
-     * Claims the tables.
-     *
-     * This is where a booking actually succeeds or fails. Two concurrent bookings for the same
-     * unit and an overlapping time cannot both commit: the exclusion constraint rejects the
-     * loser with SQLSTATE 23P01, which becomes a SLOT_TAKEN the caller can act on rather than
-     * a stack trace the guest sees.
+     * Claims the tables. This is where a booking succeeds or fails: of two that overlap, the
+     * exclusion constraint refuses the second with SQLSTATE 23P01, which becomes SLOT_TAKEN.
      */
     fun occupy(claim: Occupancy) {
         try {

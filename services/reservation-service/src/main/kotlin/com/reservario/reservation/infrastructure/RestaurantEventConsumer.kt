@@ -18,13 +18,10 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Maintains the replica from restaurant-service's event stream.
+ * Keeps this service's copy of the restaurant up to date from its events.
  *
- * Delivery is at-least-once, so every event is claimed in `processed_event` before it is
- * applied and the claim rolls back with the handler if that fails. An unknown event type is
- * recorded and ignored rather than retried forever: a newer restaurant-service may publish
- * something this version has no opinion about, and stalling the whole partition over it would
- * take availability down with it.
+ * An event of a type this version does not know is recorded and ignored, or a newer
+ * restaurant-service could hold up everything behind it.
  */
 @Component
 class RestaurantEventConsumer(
@@ -88,13 +85,6 @@ class RestaurantEventConsumer(
             writer.upsertCombination(UUID.fromString(event.restaurantId.value), event.combination)
         }
 
-        /**
-         * What this version knows how to apply.
-         *
-         * A type that is missing here is recorded as processed and ignored: a newer
-         * restaurant-service may publish something this build has no opinion about, and
-         * stalling the partition over it would take availability down with it.
-         */
         private val HANDLERS: Map<String, RestaurantEventConsumer.(EventEnvelope) -> Unit> =
             mapOf(
                 "restaurant.changed" to {

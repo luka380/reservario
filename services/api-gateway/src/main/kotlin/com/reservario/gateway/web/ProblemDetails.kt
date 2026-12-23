@@ -15,13 +15,10 @@ import org.springframework.web.server.ResponseStatusException
 import java.net.URI
 
 /**
- * Turns a failed gRPC call back into something a browser can act on.
+ * Turns a failed gRPC call into a problem document.
  *
- * Every service reports a domain code in the call's trailers, so the gateway can restore the
- * original meaning — a taken table, a party too large — rather than flattening everything
- * into "500 something went wrong". The alternatives a booking failure carries survive the
- * trip and end up in the response body, which is what lets the booking page offer other
- * times instead of a dead end.
+ * Services put a domain code, and whatever goes with it, in the call's trailers. That is how a
+ * booking that came too late can offer the browser other times.
  */
 @RestControllerAdvice
 class ProblemDetails(
@@ -70,12 +67,8 @@ class ProblemDetails(
     }
 
     /**
-     * Anything the gateway did not anticipate.
-     *
-     * Without this a stray exception reaches the browser as Spring's own error shape, so a
-     * client that parses problem details gets something else on exactly the responses it can
-     * least afford to misread. The correlation id is already on the response, and it is what
-     * connects this deliberately vague message to the stack trace in the log.
+     * Anything nobody expected, in the same shape as every other problem. The correlation id on the
+     * response leads to the stack trace in the log.
      */
     @ExceptionHandler(Exception::class)
     fun onUnexpectedFailure(

@@ -16,20 +16,11 @@ import java.time.Clock
 import java.time.Duration
 
 /**
- * A one-minute window per caller and route class.
+ * Limits how many requests a caller may make in a minute, by kind of route. Anything that takes a
+ * password or sends mail is held far tighter than the rest.
  *
- * A fixed window, not a rolling one: a caller can in principle spend two windows' worth
- * across a boundary. That is the standard trade and it is fine here — the limit exists to
- * stop password guessing and runaway clients, not to meter a paid API to the request.
- *
- * The window number is part of the key rather than something a TTL has to enforce. Counting
- * into one key and expiring it afterwards means a failed `EXPIRE` leaves a counter that never
- * resets, and the caller is locked out for good by the mechanism meant to slow them down.
- * A new key each minute cannot fail that way.
- *
- * Signing in is held far tighter than everything else, because that is worth guessing at. If
- * Redis is unavailable the limiter **fails open**: taking the whole site down with it would be
- * a worse outage than the one it guards against.
+ * The minute is part of the key. One key with an expiry could be left without it, and lock somebody
+ * out for good. Without Redis every request is let through: that beats taking the site down.
  */
 @Component
 class RateLimitFilter(

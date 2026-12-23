@@ -3,16 +3,10 @@ package com.reservario.restaurant.domain
 import java.time.LocalDate
 
 /**
- * Decides which rule governs a date.
+ * Decides which rule governs a date: by the plan's priority, then the rule's, then how specific it
+ * is, and at last by id, so that two equal rules always come out the same.
  *
- * Order: the plan's priority, then the rule's, then how specific the recurrence is, and
- * finally the rule id. The last term exists so two equally-ranked rules always resolve the
- * same way — a schedule that changed depending on row order would be impossible to explain
- * to a manager looking at next Tuesday.
- *
- * A date no rule covers is **closed**. Silence means shut, never open: a restaurant that
- * accidentally accepted bookings for a day nobody scheduled would be far worse than one
- * that turned them away.
+ * A date no rule covers is closed.
  */
 object RuleResolver {
     fun resolve(

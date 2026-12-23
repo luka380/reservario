@@ -12,14 +12,11 @@ import reactor.core.publisher.Mono
 import java.util.UUID
 
 /**
- * Establishes who is calling, once, at the edge.
+ * Works out who is calling, once per request.
  *
- * The token is verified here so a handler never has to, but it is also **forwarded
- * unchanged**: every service verifies it again. The gateway is a convenience, not a trust
- * boundary — anything that can reach a service's port directly gains nothing by skipping it.
- *
- * A bad token is not rejected here either. Plenty of routes are public, and a guest browsing
- * restaurants with a stale token in their browser should see the restaurants, not a 401.
+ * The token is passed on unchanged and every service verifies it again, so reaching a service
+ * directly gains nothing. A bad token is not refused here: many routes are public, and an old token
+ * should not keep a guest from seeing them.
  */
 @Component
 class RequestContextFilter(

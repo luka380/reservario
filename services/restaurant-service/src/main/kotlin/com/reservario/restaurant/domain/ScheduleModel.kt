@@ -63,14 +63,7 @@ data class WindowSpec(
     }
 }
 
-/**
- * A plan and the rules under it.
- *
- * Kept separate from [RuleSpec] because a plan exists before it has any rules — a manager
- * creates one and then adds to it. Deriving the list of plans from the rules made a new
- * plan invisible until its first rule, so a manager who created one saw an empty list and
- * created it again.
- */
+/** A plan and its rules, of which a new plan has none. */
 data class PlanSpec(
     val id: UUID,
     val restaurantId: UUID,

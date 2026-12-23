@@ -27,19 +27,12 @@ import java.time.Duration
 import java.util.Optional
 
 /**
- * Makes a repeated create harmless.
+ * Makes a repeated request harmless: the first answer is kept under the caller's key and given
+ * again.
  *
- * A guest whose phone loses signal at the wrong moment will press the button again, and a
- * mobile client will retry on its own. Both must produce one reservation, so the first
- * response is remembered against the caller's key and replayed.
- *
- * The same key with a *different* body is refused rather than served the old answer: that is
- * a client bug, and quietly returning yesterday's booking for today's request would hide it.
- *
- * Keys are scoped to the caller. They are chosen by clients, and clients choose badly — a
- * counter starting at 1 is a perfectly ordinary implementation. Without the caller in the key,
- * the second person to send `Idempotency-Key: 1` would be handed the first person's
- * reservation, name and phone number included.
+ * The same key with a different body is refused, since the old answer would hide a client's bug.
+ * Keys belong to one caller, or the second person to send `Idempotency-Key: 1` would get the first
+ * one's booking.
  */
 @Component
 class IdempotencyFilter(

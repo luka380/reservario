@@ -16,12 +16,8 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The live feed the floor view listens to.
- *
- * Server-sent events rather than websockets: the traffic only goes one way, and SSE
- * reconnects by itself when a phone comes back from a lock screen. Holding thousands of
- * these open is the reason this service is reactive — one event-loop thread can carry a
- * whole restaurant's screens, where a thread-per-connection model would need one each.
+ * What the floor listens to. Server-sent events rather than websockets: the traffic goes one way,
+ * and the browser reconnects by itself.
  */
 @RestController
 @RequestMapping("/api/restaurants/{restaurantId}/events")

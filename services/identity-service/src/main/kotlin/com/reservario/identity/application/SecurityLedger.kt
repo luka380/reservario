@@ -9,16 +9,11 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Writes that must survive the failure they accompany.
+ * Writes that must survive the failure they come with.
  *
- * A failed login ends in an exception, and an exception rolls the transaction back — which
- * would take the count of attempts with it and leave guessing unlimited. The
- * same applies to revoking a token family on reuse detection: the revocation happens on the
- * way to throwing, so it cannot share the caller's transaction.
- *
- * Every method here therefore runs in its own transaction, and this class is a separate bean
- * so the calls go through Spring's proxy rather than being self-invocations that silently do
- * nothing.
+ * A failed sign-in ends in an exception, which rolls back the caller's transaction and would take
+ * the count of attempts with it. So every method here has a transaction of its own, and they are in
+ * a separate bean because Spring's proxy does not see calls within one.
  */
 @Component
 class SecurityLedger(

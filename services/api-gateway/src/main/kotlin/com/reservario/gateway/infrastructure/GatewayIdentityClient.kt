@@ -25,14 +25,9 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * The gateway's copy of the signing keys and the permission catalogue.
  *
- * The domain services fetch these lazily and block while they do, which is fine on a thread
- * per request. Here it is not: a gateway request runs on one of a handful of event-loop
- * threads, and a single blocking gRPC call on that thread stalls every other request sharing
- * it. So this client never fetches on the request path — it refreshes on a timer and answers
- * from the last snapshot.
- *
- * The cost is a small staleness window after a key rotation or a permission change. The
- * alternative — blocking the loop — costs the whole gateway, so the trade is easy.
+ * Refreshed on a timer and never while a request waits: one blocking call on an event-loop thread
+ * would hold up every other request on it. A new key or a changed permission is seen at the next
+ * refresh.
  */
 class GatewayIdentityClient(
     channel: ManagedChannel,

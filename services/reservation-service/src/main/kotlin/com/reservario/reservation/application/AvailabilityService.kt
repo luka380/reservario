@@ -227,14 +227,7 @@ class AvailabilityService(
                 service.times().filter { it.isAfter(now) }.map { it to service }
             }
 
-        // No preference: offer times from across the whole day rather than the first N of it.
-        //
-        // Taking a prefix looked like a harmless bound and was not. A restaurant serving
-        // lunch on a half-hour grid and dinner on a quarter-hour one has more than twelve
-        // slots before 19:00, so the first twelve were all lunch and the early evening — and
-        // the rest of the night was never evaluated. A guest could not book after seven
-        // unless they happened to name a time. The bound stays; it is now applied per
-        // service and spread across it, so every window is represented end to end.
+        // No preference: times from the whole day. The first N of it would be all lunch.
         if (preferredAt == null) return byWindow.flatMap { spread(it, MAX_TIMES_PER_WINDOW) }
 
         val reach = Duration.ofMinutes(windowMinutes.coerceAtLeast(0).toLong())
@@ -281,14 +274,7 @@ class AvailabilityService(
 
         const val OFFERS_PER_TIME = 3
 
-        /**
-         * Generous on purpose: a real service is never thinned.
-         *
-         * A five-hour dinner on a quarter-hour grid is twenty-one slots, and a guest who
-         * sees 18:30 and 19:00 but no 18:45 assumes it is taken. The cap is here to bound a
-         * pathological schedule — a one-minute grid across twelve hours — not to shape what
-         * an ordinary evening offers.
-         */
+        /** Bounds a schedule with a slot every minute. An ordinary evening never has this many. */
         const val MAX_TIMES_PER_WINDOW = 32
 
         /** A safety net, not a product decision: the per-window cap is what shapes the list. */

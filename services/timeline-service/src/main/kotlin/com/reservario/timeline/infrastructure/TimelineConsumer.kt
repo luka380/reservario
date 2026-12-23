@@ -15,12 +15,8 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Records everything, from every service.
- *
- * This is the only consumer that subscribes to all four topics, because the timeline is the
- * one place where the whole evening is in order. An event whose type this build has no
- * wording for is still written down with a plain summary and its full payload — losing
- * history because the renderer has not caught up would defeat the purpose.
+ * Records every event of every service. One of a type nobody has written a sentence for is recorded
+ * too, with a plain summary and its payload.
  */
 @Component
 class TimelineConsumer(

@@ -9,12 +9,8 @@ import org.testcontainers.utility.DockerImageName
 import javax.sql.DataSource
 
 /**
- * One container per backing service per JVM, started lazily on first use and left running
- * for the whole test run.
- *
- * A container per test class would make the suite unusable — image start-up dominates, and
- * these tests are meant to be run constantly rather than once before a release.
- * Images match deploy/docker-compose.yml so tests exercise the versions that actually ship.
+ * One container per backing service, started on first use and shared by the whole test run. The
+ * images match deploy/docker-compose.yml.
  */
 object Containers {
     val postgres: PostgreSQLContainer by lazy {

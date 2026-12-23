@@ -8,12 +8,10 @@ import org.springframework.stereotype.Component
 import java.util.UUID
 
 /**
- * The gateway's permission pre-check.
+ * The gateway's own permission check.
  *
- * Deliberately *not* the authoritative one — every service checks again, because the gateway
- * is reachable-around. This exists so a manager clicking something they may not do gets an
- * immediate, translated 403 instead of a round trip, and so the check is written down next
- * to the route where a reader can see it.
+ * Not the one that counts: every service checks again. This one answers at once and shows, next to
+ * each route, what it takes.
  */
 @Component
 class Permissions(

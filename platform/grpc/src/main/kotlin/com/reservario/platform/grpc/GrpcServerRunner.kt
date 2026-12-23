@@ -11,14 +11,10 @@ import org.springframework.context.SmartLifecycle
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs a gRPC server for the lifetime of the Spring context.
+ * Runs a gRPC server for as long as the Spring context lives. Every service has the same three
+ * interceptors in the same order.
  *
- * Hand-rolled rather than taken from a starter: it is forty lines, every service needs the
- * same three interceptors in the same order, and depending on a pre-1.0 integration for
- * something this small would trade a known quantity for an unknown one.
- *
- * Reflection is registered so `grpcurl` can explore a running service without a local copy
- * of the protos — worth having while the system is being demonstrated.
+ * Reflection is on, so `grpcurl` can explore a running service without the protos.
  */
 class GrpcServerRunner(
     private val port: Int,

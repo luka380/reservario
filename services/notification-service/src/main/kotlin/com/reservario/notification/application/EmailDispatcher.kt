@@ -13,12 +13,8 @@ import java.time.Clock
 import java.time.Instant
 
 /**
- * Sends the queued mail.
- *
- * Claim, send and mark happen in one transaction so the row lock lasts as long as the send
- * does, and a failure is a mail-server problem rather than a database one — the transaction
- * stays usable, so the attempt is still counted. After five attempts the message is left in
- * FAILED with its error rather than retried forever.
+ * Sends the queued mail. A message is claimed, sent and marked in one transaction, so that no two
+ * instances send it. After five attempts it stays in FAILED with the reason.
  */
 @Component
 class EmailDispatcher(

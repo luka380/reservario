@@ -14,12 +14,10 @@ data class Hold(
 )
 
 /**
- * Short-lived claims on a table while a guest completes the booking form.
+ * Keeps a table for a guest while they fill in the form.
  *
- * Deliberately advisory. Correctness belongs to the exclusion constraint, so if Redis is
- * unavailable this degrades to "no holds" and booking carries on — the worst case is two
- * guests filling in the same form and one of them losing at the last step, which is exactly
- * what would happen without holds at all.
+ * Advisory: the exclusion constraint decides who gets the table. Without Redis there are no holds,
+ * and one of two guests after the same table finds out at the last step.
  */
 @Component
 class HoldStore(
@@ -55,15 +53,10 @@ class HoldStore(
     }
 
     /**
-     * Whether [token] is the live hold on every one of [unitIds] at that moment.
+     * Whether [token] is the live hold on every one of [unitIds] at that moment, which tells a guest
+     * taking the table they were offered from one who names a table of their own.
      *
-     * What tells a guest accepting the table they were offered apart from someone naming a
-     * table of their own choosing. The first is the booking flow working as designed; the
-     * second is a staff action.
-     *
-     * Answers `true` when the store is unreachable, for the same reason [hold] hands out a
-     * token then: holds are advisory, correctness belongs to the exclusion constraint, and
-     * a Redis outage should cost holds rather than cost every guest their booking.
+     * True when Redis cannot be reached, as [hold] gives out tokens then too.
      */
     fun covers(
         restaurantId: UUID,

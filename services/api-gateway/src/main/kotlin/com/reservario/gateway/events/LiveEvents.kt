@@ -20,16 +20,10 @@ data class LiveEvent(
 )
 
 /**
- * Kafka in, browser out.
+ * Passes events from Kafka on to every screen that is watching the restaurant.
  *
- * The floor view has to move on its own — a reservation booked on the website should appear
- * on the host's screen without anyone pressing refresh. The gateway stores nothing, so it
- * can afford to sit on a fan-out sink and hand the same event to every screen watching that
- * restaurant.
- *
- * The sink drops events for a subscriber that has fallen behind rather than slowing the
- * broker down for everyone else: a stalled browser tab is not worth back-pressuring an
- * evening service. A client that misses one asks for the day again.
+ * A screen that has fallen behind loses events rather than holding up the others; it asks for the
+ * day again when it reconnects.
  */
 @Component
 class LiveEvents {

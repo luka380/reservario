@@ -50,16 +50,10 @@ object GrpcErrorMapping {
 private val handlerLog = org.slf4j.LoggerFactory.getLogger("com.reservario.platform.grpc.Handlers")
 
 /**
- * Wraps a coroutine gRPC handler so failures arrive as proper statuses.
+ * Turns what a coroutine handler throws into a gRPC status. A `ServerInterceptor` never sees these
+ * exceptions, so every handler calls this.
  *
- * grpc-kotlin runs handlers in a coroutine, so a `ServerInterceptor` never sees the
- * exception — it would surface as an opaque UNKNOWN. Handlers call this instead.
- *
- * Anything that is not a [DomainError] is a bug rather than a refusal, and is logged here
- * with its stack trace before becoming INTERNAL. Without that, a constraint violation
- * reached the caller as `UNKNOWN` with no description and left *no record in any log* —
- * the service said nothing and the gateway could only report that something had gone wrong
- * somewhere. A failure nobody can diagnose is barely better than one nobody notices.
+ * Anything but a [DomainError] is a bug, and is logged here before the caller gets INTERNAL.
  */
 suspend fun <T> mapDomainErrors(block: suspend () -> T): T =
     try {
