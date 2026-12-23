@@ -41,7 +41,7 @@ data class ReportPeriod(
 class ReportRepository(
     private val jdbc: JdbcClient,
 ) {
-    /** Guests count on the day they sat down, money on the day it was paid. */
+    /** Guests count once they start to pay, or what each of them spent would come out too low. */
     fun days(
         restaurantId: UUID,
         period: ReportPeriod,
@@ -49,19 +49,24 @@ class ReportRepository(
         jdbc
             .sql(
                 """
-                WITH seated AS (
-                    SELECT (opened_at AT TIME ZONE :zone)::date AS day, count(*) AS sessions, sum(guest_count) AS guests
-                    FROM table_session
-                    WHERE restaurant_id = :restaurant AND opened_at >= :start AND opened_at < :end
+                WITH payers AS (
+                    SELECT (first.at AT TIME ZONE :zone)::date AS day, count(*) AS sessions, sum(s.guest_count) AS guests
+                    FROM table_session s
+                    JOIN LATERAL (
+                        SELECT min(p.created_at) AS at
+                        FROM payment p JOIN bill b ON b.id = p.bill_id
+                        WHERE b.session_id = s.id
+                    ) first ON first.at >= :start AND first.at < :end
+                    WHERE s.restaurant_id = :restaurant
                     GROUP BY 1
                 ), paid AS (
                     SELECT (m.at AT TIME ZONE :zone)::date AS day, sum(m.amount) AS revenue
                     FROM (${moneyMoved()}) m
                     GROUP BY 1
                 )
-                SELECT coalesce(seated.day, paid.day) AS day, coalesce(sessions, 0) AS sessions,
+                SELECT coalesce(payers.day, paid.day) AS day, coalesce(sessions, 0) AS sessions,
                        coalesce(guests, 0) AS guests, coalesce(revenue, 0) AS revenue
-                FROM seated FULL JOIN paid ON paid.day = seated.day
+                FROM payers FULL JOIN paid ON paid.day = payers.day
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
             .param("zone", period.zone.id)

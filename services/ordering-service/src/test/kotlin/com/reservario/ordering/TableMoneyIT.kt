@@ -140,7 +140,7 @@ class TableMoneyIT {
 
         val divided = bills.split(waiter, table, "EVENLY", 3, emptyList())
 
-        assertTrue(divided.together().subtract(owed).abs() <= BigDecimal("0.02"), "${divided.together()} for $owed")
+        assertEquals(owed, divided.together())
         assertEquals(
             Money.of("100.00"),
             divided
@@ -460,6 +460,8 @@ class TableMoneyIT {
         bills.takePayment(waiter, bill.id, "CARD", BigDecimal("600.00"), null, null)
         bills.takePayment(waiter, bill.id, "CASH", BigDecimal("3000.00"), null, null)
         val today = LocalDate.now(ZoneId.of("Europe/Belgrade"))
+
+        till.open("T13", guests = 5) // They have not paid yet, so they are not in it.
 
         val takings = till.reports.takings(manager, till.menu.restaurantId, today.minusDays(6), today)
 
