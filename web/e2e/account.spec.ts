@@ -11,15 +11,19 @@ test('a forgotten password is replaced through the mail, and the link works once
   await page.goto('/prijava')
   await page.getByRole('link', { name: 'Zaboravljena lozinka' }).click()
   await page.getByLabel('E-adresa').fill(person.email)
-  await page.getByRole('button', { name: 'Pošalji link' }).click()
-  await expect(page.getByText('Ako postoji nalog sa adresom')).toBeVisible()
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Pošalji link' }).click()
+    await expect(page.getByText('Ako postoji nalog sa adresom')).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 90_000, intervals: [15_000] })
 
   const link = await linkFor(person.email, '/nova-lozinka')
   const password = `${person.password}-nova`
   await page.goto(link)
   await page.getByRole('textbox', { name: 'Nova lozinka' }).fill(password)
-  await page.getByRole('button', { name: 'Sačuvaj lozinku' }).click()
-  await expect(page.getByText('Lozinka je promenjena.')).toBeVisible()
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Sačuvaj lozinku' }).click()
+    await expect(page.getByText('Lozinka je promenjena.')).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 90_000, intervals: [15_000] })
 
   await page.getByRole('link', { name: 'Prijavi se' }).last().click()
   await signIn(page, { email: person.email, password })

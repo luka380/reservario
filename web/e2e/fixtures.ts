@@ -3,6 +3,8 @@ import { ACCOUNTS, type Role } from './accounts'
 
 /** Fills in the sign-in form, and waits a minute when there have been too many attempts. */
 export async function signIn(page: Page, { email, password }: { email: string; password: string }) {
+  // The page before it may have a field with the same name.
+  await page.getByRole('heading', { name: 'Prijavi se' }).waitFor()
   for (;;) {
     await page.getByLabel('E-adresa').fill(email)
     await page.getByLabel('Lozinka', { exact: true }).fill(password)
