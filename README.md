@@ -1,88 +1,176 @@
 # Reservario
 
-A restaurant reservation and service platform: guests book, hosts seat, servers order and settle, managers plan the week. Everything that happens is written to an append-only timeline that outlives the tables and menu items it describes.
+A restaurant reservation and table-service platform. Guests book a table, hosts seat them, servers take orders and payment, and managers plan the schedule. Six Kotlin services and a reactive gateway sit behind one React client.
 
-Built as a study in three things that are genuinely hard in this domain — **flexible scheduling**, **tables that merge and divide**, and **history that never lies**.
+Started as a two-person university assignment; this version was redesigned and built by me.
 
 |  |  |
 |---|---|
-| ![The guest site](docs/images/01-guest-landing.png) | ![Choosing a time](docs/images/02-booking-times.png) |
-| The guest site. | Times grouped by service — the same plan gives weekday sittings and weekend free choice. |
-| ![The floor](docs/images/03-floor.png) | ![The history](docs/images/05-timeline.png) |
-| The host's floor, live over SSE. Dark, because a bright screen at nine in the evening is a light source pointed at the guests. | Every action as a sentence, built from the snapshot it happened with. |
+| ![The floor](docs/images/03-floor.png) | ![A table's order and bill](docs/images/06-till.png) |
+| **The floor**, updated live. A booking made anywhere appears here without a refresh. | **The till.** Order, split, discount, take payment, close the table. |
+| ![Choosing a time](docs/images/02-booking-times.png) | ![The history](docs/images/05-timeline.png) |
+| **Booking a table.** Times come from the restaurant's own schedule. | **The history.** Every action as a sentence, in an append-only table. |
 
-*Screenshots are generated from the running system —
-`SCREENSHOTS=1 npx playwright test e2e/screenshots.spec.ts --grep @screenshots`.*
+The interface is in Serbian, because the restaurant it was designed for is; every text also has an English translation in [`web/src/i18n`](web/src/i18n).
 
-## What makes it interesting
+## Parts worth reading
 
-**Double booking is impossible, not unlikely.** Occupancy is stored as time ranges with a PostgreSQL GiST exclusion constraint:
+- **Two people cannot book the same table.** A table's occupancy is a time range, and a PostgreSQL exclusion constraint refuses two that overlap. There is no application lock to forget. [ADR 0001](docs/adr/0001-range-based-occupancy.md)
 
-```sql
-EXCLUDE USING gist (table_unit_id WITH =, period WITH &&) WHERE (state = 'ACTIVE')
-```
-
-Two concurrent bookings for the same table cannot both commit. No application locking, no retry loops. It also means a restaurant can offer fixed 30-minute seatings *or* let guests pick any time on a five-minute grid — the storage does not care.
-
-**Merge and divide are the same operation.** The atomic bookable thing is a `table_unit`, not a table. A party of nine occupies units from two tables; two couples occupy two units of one long table. One code path, one constraint, no special cases.
-
-**Schedules that describe reality.** Rules repeat daily or weekly, or replace a single date. New Year's Eve with one 20:00 seating is a `DATE` rule at higher priority — not a different mechanism. Managers edit templates and future days; staff may adjust today, and only today.
-
-**Reads without joins.** Answering *"what can four people book on 12 September?"* from the normalised schema means eight joins per candidate time. Instead, projectors consume the event stream into MongoDB day-documents cached in Redis — while PostgreSQL stays the sole source of truth. A stale read can only ever offer a table that was just taken; it can never cause a double booking.
-
-**History that survives deletion.** Every event carries snapshots — table label, guest name, server, price. Retire table T12 next year and the record of who sat there still reads correctly. The timeline table is append-only by database privilege *and* by trigger.
+  ```sql
+  EXCLUDE USING gist (table_unit_id WITH =, period WITH &&) WHERE (state = 'ACTIVE')
+  ```
+- **No event is lost between the database and Kafka.** Each change and its event are written in one transaction, and a separate job publishes the event. [ADR 0008](docs/adr/0008-outbox-and-kafka.md)
+- **One schedule mechanism.** Weekly hours, fixed sittings and New Year's Eve are all rules with a priority. Rebuilding the calendar never overwrites a day a person edited.
+- **Tables join and divide.** What gets booked is a part of a table, so a party across two tables and two parties at one table work the same way. [ADR 0007](docs/adr/0007-table-unit-atom.md)
+- **Every service checks the caller itself.** It verifies the token's signature and the permission at that restaurant, and does not trust the gateway to have done so.
 
 ## Architecture
 
-```
-React SPA → api-gateway (WebFlux: REST + SSE) → gRPC → identity · restaurant · reservation · ordering · timeline · notification
-                                                      ↓ transactional outbox ↓
-                                              Kafka (protobuf) → projectors → MongoDB / Redis
+```mermaid
+flowchart TB
+%% C4 containers: what actually runs, and how the pieces reach each other.
+%%
+%% The two arrows worth following are the ones that make this system what it is: every write
+%% goes to PostgreSQL and to an outbox row in the same transaction, and everything else —
+%% the read model, the history, the emails, the live floor — is downstream of Kafka.
+    subgraph browser["Browser"]
+        spa["React SPA<br/><i>guest · floor · POS · management</i>"]
+    end
+
+    subgraph edge["Edge"]
+        gw["api-gateway<br/><i>WebFlux + coroutines</i><br/>REST, SSE, JWT, rate limits, idempotency"]
+    end
+
+    subgraph services["Domain services — Kotlin, Spring Boot, gRPC"]
+        identity["identity<br/><i>accounts, roles, JWKS</i>"]
+        restaurant["restaurant<br/><i>floor plan, schedules, staff</i>"]
+        reservation["reservation<br/><i>availability, bookings</i>"]
+        ordering["ordering<br/><i>menu, orders, bills, receipts</i>"]
+        timeline["timeline<br/><i>append-only history</i>"]
+        notification["notification<br/><i>email</i>"]
+    end
+
+    subgraph data["State"]
+        pg[("PostgreSQL<br/><i>one database per service<br/>the source of truth</i>")]
+        mongo[("MongoDB<br/><i>availability day documents</i>")]
+        redis[("Redis<br/><i>cache · seat holds · limits · idempotency</i>")]
+        kafka{{"Kafka<br/><i>protobuf event log</i>"}}
+    end
+
+    spa -->|"HTTPS · JSON"| gw
+    gw -.->|"SSE"| spa
+    gw -->|"gRPC"| identity & restaurant & reservation & ordering & timeline & notification
+
+    identity & restaurant & reservation & ordering --> pg
+    reservation --> mongo
+    reservation --> redis
+    gw --> redis
+
+    pg -->|"transactional outbox"| kafka
+    kafka --> reservation & timeline & notification & ordering
+    kafka -.->|"live floor"| gw
+    notification --> mailhog["SMTP / Mailhog"]
+
+    classDef ui fill:#f2ece4,stroke:#8b7b64,color:#241d16
+    classDef svc fill:#fbf8f4,stroke:#8b7b64,color:#241d16
+    classDef store fill:#e6efe6,stroke:#2f6b3f,color:#24502f
+    classDef edgeStyle fill:#7a4522,stroke:#5e3419,color:#fff9f3
+    class spa ui
+    class identity,restaurant,reservation,ordering,timeline,notification svc
+    class pg,mongo,redis,kafka,mailhog store
+    class gw edgeStyle
 ```
 
-PostgreSQL (one database per service) is the truth. MongoDB holds read-model documents. Redis caches availability, holds seats for 90 seconds, counts rate limits and remembers idempotency keys.
+PostgreSQL holds the truth, with one database per service. MongoDB holds availability documents that can be rebuilt from events. Redis caches availability, holds a table for 90 seconds while a guest types, and counts rate limits.
 
-The gateway is reactive and the services are not, on purpose: the gateway's load is thousands of idle SSE connections, and the services' correctness rests on transaction boundaries. [ADR-0010](docs/adr/0010-reactive-at-the-edge.md) explains the trade and what it would cost to move the line.
+More [diagrams](docs/diagrams/) cover the booking sequence, schedule resolution and the data model. The [decision records](docs/adr/) explain the choices.
 
 ## Stack
 
-Kotlin 2 · Spring Boot 3.5 · JDK 21 · Gradle (Kotlin DSL) · WebFlux + coroutines at the edge, Spring Data JDBC + Flyway behind it · gRPC + protobuf · Kafka · PostgreSQL 17 · MongoDB · Redis · React 18 + TypeScript + Vite · Docker Compose · Testcontainers
+| | |
+|---|---|
+| Services | Kotlin 2.2, Spring Boot 3.5, JDK 21, gRPC and Protocol Buffers, Spring JDBC, Flyway |
+| Gateway | Spring WebFlux with coroutines: REST in, server-sent events out |
+| Data | PostgreSQL 17, MongoDB 7.0, Redis 7, Kafka 3.8 |
+| Web | React 19, TypeScript, Vite, TanStack Query |
+| Tests | JUnit 5, Testcontainers, Vitest, Playwright |
 
 ## Running it
 
+You need Docker, Node 22 or newer, and free ports 5173, 8080, 8025, 5432, 27017, 6379, 9092, 1025, 8101–8106 and 9101–9106.
+
 ```bash
-docker compose -f deploy/docker-compose.yml --profile services up -d --build
-node deploy/seed/seed.mjs               # a restaurant, a menu, staff and tonight's bookings
-cd web && npm install && npm run dev    # http://localhost:5173
+./scripts/demo.sh                       # builds, starts and seeds everything
+cd web && npm run dev                   # http://localhost:5173
 ```
 
-`node deploy/seed/reset.mjs` settles and closes every open table, so a demo — or the
-end-to-end suite — starts from a room worth showing.
+The first run builds seven images one at a time, so allow it several minutes. It also writes `deploy/.env` with random secrets. The seed creates a restaurant with a menu, staff and bookings for tonight, then prints a sign-in for each role.
+
+**Those sign-ins are for local demos only.** Their passwords are in this repository, so never run the seed against anything other people can reach.
+
+To stop, run `docker compose -f deploy/docker-compose.yml --profile services down`. To delete the demo data and start over, run `./scripts/demo.sh --fresh`. The [demo script](docs/PRESENTATION.md) walks through the main flows.
+
+## Configuration
+
+`./scripts/demo.sh` fills these in for you. To do it by hand, copy [`deploy/.env.example`](deploy/.env.example) to `deploy/.env`. Git ignores that file.
+
+| Variable | What it is for | Required | How to get it |
+|---|---|---|---|
+| `POSTGRES_PASSWORD` | Superuser of the Postgres container | Yes | `openssl rand -hex 32` |
+| `POSTGRES_APP_PASSWORD` | The database role the services connect as. Fixed when the volume is created. | Yes | `openssl rand -hex 32` |
+| `KEY_ENCRYPTION_SECRET` | Encrypts the stored key that signs access tokens. identity-service refuses to start if it is missing, shorter than 32 characters or a placeholder. | Yes | `openssl rand -hex 32` |
+| `WEB_ORIGINS` | Browser origins the gateway accepts, separated by commas | No | Default: `http://localhost:5173,http://localhost:4173` |
+
+The token-signing key itself is not configured: identity-service generates it on first start and stores it encrypted.
+
+These have defaults that suit a service started outside Docker. Compose sets the ones it needs.
+
+| Variable | What it is for | Default |
+|---|---|---|
+| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_APP_USER` | Where Postgres is, and the role's name | `localhost`, `5432`, `reservario_app` |
+| `MONGO_URI` | Availability documents | `mongodb://localhost:27017/reservario_read` |
+| `REDIS_HOST`, `REDIS_PORT` | Cache, holds and rate limits | `localhost`, `6379` |
+| `KAFKA_BOOTSTRAP` | Event log | `localhost:9092` |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL` | How long a sign-in lasts | `600`, `30d` |
+| `IDENTITY_REFRESH_SECONDS` | How often the gateway re-reads keys and permissions | `60` |
+| `BILLING_TIMEZONE` | Which year a receipt number belongs to | `Europe/Belgrade` |
+| `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | Outgoing mail | `localhost`, `1025`, `rezervacije@reservario.local` |
+| `HTTP_PORT`, `GRPC_PORT` | The service's own ports | 8101–8106 and 9101–9106; the gateway uses 8080 |
+| `<SERVICE>_GRPC_HOST`, `<SERVICE>_GRPC_PORT` | Where to find another service, for example `IDENTITY_GRPC_HOST` | `localhost` and that service's port |
+| `VITE_API_URL` | API address, read when the web client is built | `/api` |
+
+To run one service from Gradle against the containers:
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+set -a; . deploy/.env; set +a
+./gradlew :services:identity-service:bootRun
+```
+
+## Tests
+
+| Command | Covers | Last run |
+|---|---|---|
+| `./gradlew test` | Domain rules | 198 passed |
+| `./gradlew integrationTest` | Services against real Postgres, Mongo, Redis and Kafka in containers | 258 passed |
+| `cd web && npm test` | Components and the API client | 84 passed |
+| `cd web && npx playwright test` | Main flows in a browser, against the running stack | 14 passed |
+
+`./gradlew ktlintCheck detekt` and `npm run lint` check style.
+
+## Known limits
+
+- Built to run on one machine. There is no TLS, no production deployment, and Mongo, Redis and Kafka run without passwords, so Compose publishes every port on `127.0.0.1` only.
+- Menu items, prices, schedule rules, shifts and roles are edited through the API. The screens cover switching an item off, editing tables, publishing shifts and rebuilding the calendar. There is no password reset.
+- A booking code is enough to look up or read a booking, contact details included.
+- Seating a guest without a booking opens a bill but does not hold the table for bookings, so it can still be offered online.
+- A bill cannot be split again once part of it is paid.
+- Reloading a page again before it has finished loading can sign you out. The interrupted request had already used up the refresh token, and a used token counts as stolen.
+- The add-staff form does not work: it has no way to say which account the person has.
+- The notification bell checks once a minute rather than live. Notifications otherwise go out by email, which the demo catches in Mailhog at `http://localhost:8025`.
+- Someone who works at two restaurants gets links to only one of them.
 
 ## Documentation
 
-| Document | What it covers |
-|---|---|
-| [System design](docs/specs/2026-08-29-reservario-design.md) | Architecture, services, cross-cutting decisions, phases |
-| [Database design](docs/specs/2026-08-29-database-design.md) | Every table, constraint and index, plus the read model |
-| [API and events](docs/specs/2026-08-29-api-and-events.md) | gRPC contracts, event catalogue, REST surface, error model |
-| [Web client](docs/specs/2026-08-29-web-client.md) | Routes, screens, auth handling, realtime |
-| [Decision records](docs/adr/) | Why ranges, why polyglot persistence, why a replica, why one vertical, why the edge is reactive |
-| [Diagrams](docs/diagrams/) | C4 context and containers, the booking sequence, schedule resolution, an ERD per service |
-| [Operations](docs/OPERATIONS.md) | Rebuilding a projection, requeuing an outbox row, rotating keys, revoking a session |
-| [The demo](docs/PRESENTATION.md) | Twelve minutes, five things worth showing, with the exact commands |
-
-## Status
-
-Phases 0–8 complete: the six services, the reactive gateway and the web client all run
-together, with 419 backend tests, 19 client tests and 8 end-to-end flows against the live
-stack. What remains is Phase 9 — seed polish, the visual design pass, and the presentation.
-
-```bash
-docker compose -f deploy/docker-compose.yml --profile services up -d --build
-node deploy/seed/seed.mjs        # a restaurant, a menu, staff and tonight's bookings
-cd web && npm install && npm run dev
-```
-
-Sign in as `vlasnik@reservario.rs` (owner), `menadzer@` (manager), `domacin@` (host) or
-`konobar@` (server); the seed prints the passwords.
+[System design](docs/specs/2026-08-29-reservario-design.md) · [Database](docs/specs/2026-08-29-database-design.md) · [API and events](docs/specs/2026-08-29-api-and-events.md) · [Web client](docs/specs/2026-08-29-web-client.md) · [Operations](docs/OPERATIONS.md)

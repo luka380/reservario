@@ -167,11 +167,11 @@ Book a table in the guest window. Say nothing. Point at the host's screen.
 ```bash
 docker compose -f deploy/docker-compose.yml exec postgres \
   psql -U reservario_app -d reservario_timeline \
-  -c "UPDATE timeline_entry SET summary = 'nešto drugo' WHERE true;"
+  -c "UPDATE timeline_event SET summary = 'nešto drugo' WHERE true;"
 ```
 
 ```
-ERROR:  timeline_entry is append-only
+ERROR:  timeline_event is append-only (attempted UPDATE)
 ```
 
 > A trigger *and* a `REVOKE`. Not a convention, not a code review rule — the database refuses.
