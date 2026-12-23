@@ -266,6 +266,7 @@ class ScheduleGrpcService(
         mapDomainErrors {
             val result =
                 schedule.materialize(
+                    caller.require(),
                     requireId(request.restaurantId.toUuidOrNull()),
                     request.days.takeIf { it > 0 },
                 )

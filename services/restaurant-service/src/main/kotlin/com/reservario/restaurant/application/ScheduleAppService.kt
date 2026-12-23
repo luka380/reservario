@@ -174,6 +174,17 @@ class ScheduleAppService(
      */
     @Transactional
     fun materialize(
+        caller: AccessToken,
+        restaurantId: UUID,
+        days: Int?,
+    ): MaterializationResult {
+        permissions.require(caller, "schedule:write:template", restaurantId)
+        return materialize(restaurantId, days)
+    }
+
+    /** The nightly run, which nobody asked for and so has no caller to check. */
+    @Transactional
+    fun materialize(
         restaurantId: UUID,
         days: Int? = null,
     ): MaterializationResult {

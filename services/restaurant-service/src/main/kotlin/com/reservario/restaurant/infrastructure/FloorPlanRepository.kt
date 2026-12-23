@@ -23,23 +23,27 @@ class FloorPlanRepository(
         restaurantId: UUID,
         area: Area,
     ) {
-        jdbc
-            .sql(
-                """
-                INSERT INTO dining_area (id, restaurant_id, name, display_order, indoor, smoking, status)
-                VALUES (:id, :restaurant, :name, :order, :indoor, :smoking, :status)
-                ON CONFLICT (id) DO UPDATE
-                SET name = excluded.name, display_order = excluded.display_order,
-                    indoor = excluded.indoor, smoking = excluded.smoking
-                """.trimIndent(),
-            ).param("id", area.id)
-            .param("restaurant", restaurantId)
-            .param("name", area.name)
-            .param("order", area.displayOrder)
-            .param("indoor", area.indoor)
-            .param("smoking", area.smoking)
-            .param("status", area.status.name)
-            .update()
+        val written =
+            jdbc
+                .sql(
+                    """
+                    INSERT INTO dining_area (id, restaurant_id, name, display_order, indoor, smoking, status)
+                    VALUES (:id, :restaurant, :name, :order, :indoor, :smoking, :status)
+                    ON CONFLICT (id) DO UPDATE
+                    SET name = excluded.name, display_order = excluded.display_order,
+                        indoor = excluded.indoor, smoking = excluded.smoking
+                    WHERE dining_area.restaurant_id = excluded.restaurant_id
+                    """.trimIndent(),
+                ).param("id", area.id)
+                .param("restaurant", restaurantId)
+                .param("name", area.name)
+                .param("order", area.displayOrder)
+                .param("indoor", area.indoor)
+                .param("smoking", area.smoking)
+                .param("status", area.status.name)
+                .update()
+        // Nothing written means the id exists and belongs to another restaurant.
+        if (written == 0) throw DomainError.NotFound("area", area.id.toString())
     }
 
     fun retireArea(

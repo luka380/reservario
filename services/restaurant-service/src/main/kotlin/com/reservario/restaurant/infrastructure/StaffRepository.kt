@@ -81,18 +81,22 @@ class StaffRepository(
         restaurantId: UUID,
         section: ServiceSection,
     ) {
-        jdbc
-            .sql(
-                """
-                INSERT INTO service_section (id, restaurant_id, name, color)
-                VALUES (:id, :restaurant, :name, :color)
-                ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color
-                """.trimIndent(),
-            ).param("id", section.id)
-            .param("restaurant", restaurantId)
-            .param("name", section.name)
-            .param("color", section.color)
-            .update()
+        val written =
+            jdbc
+                .sql(
+                    """
+                    INSERT INTO service_section (id, restaurant_id, name, color)
+                    VALUES (:id, :restaurant, :name, :color)
+                    ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color
+                    WHERE service_section.restaurant_id = excluded.restaurant_id
+                    """.trimIndent(),
+                ).param("id", section.id)
+                .param("restaurant", restaurantId)
+                .param("name", section.name)
+                .param("color", section.color)
+                .update()
+        // Nothing written means the id exists and belongs to another restaurant.
+        if (written == 0) throw DomainError.NotFound("section", section.id.toString())
         jdbc.sql("DELETE FROM service_section_table WHERE section_id = :id").param("id", section.id).update()
         section.tableIds.forEach { tableId ->
             jdbc
