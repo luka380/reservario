@@ -13,7 +13,8 @@ erDiagram
         uuid menu_item_id FK
         uuid price_list_id FK
         numeric amount
-        tstzrange valid "the old price is closed, not overwritten"
+        timestamptz valid_from
+        timestamptz valid_to "the old price is closed, not overwritten"
     }
     modifier_group {
         uuid id PK
@@ -23,7 +24,7 @@ erDiagram
     }
     table_session {
         uuid id PK
-        uuid reservation_id FK "null for a walk-in"
+        uuid reservation_id "every party has one, walk-ins too"
         int guest_count
         text status "OPEN | CLOSED"
     }
@@ -64,13 +65,13 @@ erDiagram
         uuid id PK
         uuid bill_id FK
         text receipt_number UK "2026-000001, gapless"
-        jsonb document_json "frozen at issue; a reprint returns this"
+        jsonb document "frozen at issue; a reprint returns this"
         int reprint_count
     }
     document_sequence {
         uuid restaurant_id PK
         int year
-        int last_number "taken with FOR UPDATE — deliberately serial"
+        bigint next_value "taken with FOR UPDATE — deliberately serial"
     }
 
     menu_item ||--o{ menu_item_price : "priced by"

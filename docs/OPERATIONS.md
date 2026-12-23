@@ -119,8 +119,13 @@ UPDATE refresh_token SET revoked_at = now(), revoke_reason = 'admin'
 WHERE user_id = '<user-id>' AND revoked_at IS NULL;
 ```
 
-An access token cannot be revoked and lasts up to ten minutes, which is also how long a change
-of role takes to reach somebody who is signed in.
+The access tokens already out are good for up to ten minutes more. To refuse those as well:
+
+```bash
+$C exec redis redis-cli SET "ended:person:<user-id>" "$(date +%s)" EX 86400
+```
+
+Signing out, and a change of roles or password, does the same by itself.
 
 ---
 

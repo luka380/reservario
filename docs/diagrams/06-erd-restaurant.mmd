@@ -79,7 +79,7 @@ erDiagram
         tstzrange period "EXCLUDE: nobody is rostered twice at once"
         text status "PLANNED | PUBLISHED | CANCELLED"
     }
-    assignment {
+    staff_assignment {
         uuid id PK
         uuid shift_id FK
         text scope_type "TABLE | AREA | SECTION"
@@ -96,4 +96,4 @@ erDiagram
     restaurant ||--o{ business_day : "resolves to"
     restaurant ||--o{ staff_member : employs
     staff_member ||--o{ shift : works
-    shift ||--o{ assignment : covers
+    shift ||--o{ staff_assignment : covers

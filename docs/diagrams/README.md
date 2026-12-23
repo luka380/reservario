@@ -23,7 +23,7 @@ here instead of inside them.
 
 ## reservation-service
 
-`occupancy` is the load-bearing table. Everything that can hold a table — a reservation, a
+`table_occupancy` is the load-bearing table. Everything that can hold a table — a reservation, a
 walk-in, a block, maintenance — is a `tstzrange` over one **table unit**, and a single
 exclusion constraint refuses any two active ranges that overlap on the same unit:
 

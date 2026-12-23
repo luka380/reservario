@@ -16,3 +16,6 @@ The access token carries `sub`, `sid`, `name`, per-restaurant **roles**, and `pe
 - One Redis lookup per request, usually already warm in-process behind a short-lived local cache.
 - Redis being down degrades to a gRPC call to identity-service, not an outage.
 - Immediate logout is handled separately by a `denylist:{sid}` entry that lives no longer than the access token.
+
+## Amendment · 2026-12-23
+The catalogue is kept in each service's memory rather than in Redis, and refetched when a token names a newer `perm_ver`. The roles in a token have the same problem as permissions would have had, though: they are as old as the token. The gateway therefore also refuses tokens issued before their holder's roles or password last changed, which it learns from identity-service's events. The browser answers by renewing its token, so a change of role is felt at the next request. The services themselves do not look, so on their own ports an old token is good until it expires; only the gateway is reachable from outside.

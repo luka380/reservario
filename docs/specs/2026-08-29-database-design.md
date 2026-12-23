@@ -2,9 +2,9 @@
 
 **Date:** 2026-08-29
 **Status:** Approved
-**Parent spec:** [system design](2026-08-29-reservario-design.md)
+**Parent spec:** [system design](2026-08-29-reservario-design.md), which lists [where the finished system differs](2026-08-29-reservario-design.md#0-where-the-finished-system-differs)
 
-PostgreSQL 17. One database per service, no cross-database queries, no shared tables. Every statement below is the intended Flyway `V1__*.sql` content, trimmed of comments.
+PostgreSQL 17. One database per service, no cross-database queries, no shared tables. The statements are the first version of the schema, trimmed of comments; the migrations next to each service (`db/migration`) are the schema as it is, with the later additions.
 
 ---
 
@@ -907,7 +907,7 @@ Templates are Serbian by default (`locale = 'sr'`) with an English fallback, ren
 
 ## 6. Shared infrastructure tables
 
-Present, with identical shape, in every service that writes events:
+Present, with identical shape, in every service:
 
 ```sql
 CREATE TABLE outbox_event (
@@ -922,22 +922,9 @@ CREATE TABLE outbox_event (
     created_at timestamptz NOT NULL DEFAULT now(), published_at timestamptz
 );
 CREATE INDEX ix_outbox_pending ON outbox_event (created_at) WHERE status = 'PENDING';
-
-CREATE TABLE idempotency_record (
-    key text PRIMARY KEY,
-    user_id uuid NOT NULL, operation text NOT NULL,
-    request_hash bytea NOT NULL,
-    status text NOT NULL CHECK (status IN ('IN_PROGRESS','COMPLETED','FAILED')),
-    response bytea,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    expires_at timestamptz NOT NULL
-);
-CREATE INDEX ix_idem_expiry ON idempotency_record (expires_at);
 ```
 
-The publisher claims work with `SELECT … WHERE status='PENDING' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 100`, so several instances drain the outbox concurrently without stepping on each other. A sweeper deletes expired idempotency records hourly — the previous project's unbounded-growth bug, fixed by design.
-
-Replaying a request with the same `Idempotency-Key` but a different body returns `422 idempotency_key_reuse` rather than silently serving the first response; that is what `request_hash` is for.
+The publisher claims work with `SELECT … WHERE status='PENDING' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 100`, so several instances can run side by side. Published rows are deleted after a week.
 
 ---
 
@@ -948,28 +935,9 @@ Database `reservario_read`.
 | Collection | `_id` | Purpose |
 |---|---|---|
 | `availability_day` | `{restaurantId}:{yyyy-MM-dd}` | The whole bookable day in one document |
-| `reservation_view` | reservation id | Denormalised reservation for lists and search |
-| `floor_state` | `{restaurantId}:{yyyy-MM-dd}` | Live table state for the staff floor view |
 | `menu_view` | `{restaurantId}:{menuId}` | Menu with today's effective prices and modifiers resolved |
 
-```jsonc
-// availability_day
-{ "_id": "b3…:2026-09-12", "restaurantId": "b3…", "date": "2026-09-12",
-  "tz": "Europe/Belgrade", "open": true, "version": 47, "generatedAt": "2026-09-11T23:05:12Z",
-  "windows": [ { "name": "Večera", "opensAt": "2026-09-12T16:00:00Z", "closesAt": "2026-09-12T22:00:00Z",
-                 "lastSeatingAt": "2026-09-12T20:30:00Z", "slotMode": "FIXED",
-                 "intervalMinutes": 15, "maxCoversPerInterval": 20 } ],
-  "units": [ { "unitId": "u1", "tableId": "t1", "tableLabel": "T12", "area": "Bašta",
-               "seats": 4, "combinable": true,
-               "busy": [ { "from": "2026-09-12T17:00:00Z", "to": "2026-09-12T18:45:00Z" } ] } ],
-  "combos": [ { "id": "c1", "label": "T5+T6", "unitIds": ["u5","u6"], "min": 5, "max": 10 } ],
-  "grid": [ { "at": "2026-09-12T17:15:00Z", "coversBooked": 12,
-              "offers": [ { "unitIds": ["u1"], "label": "T12", "seats": 4, "area": "Bašta" } ] } ] }
-```
-
-Indexes: `{restaurantId:1, date:1}`, `{"grid.at":1}` for slot lookups, `{restaurantId:1, date:1, status:1}` on `reservation_view`, plus a text index on guest name and phone for host search.
-
-The `grid` is precomputed **per party size band** (1–2, 3–4, 5–6, 7+) rather than per exact size, keeping documents small while still answering the guest's question directly.
+An `availability_day` document holds what an answer is worked out from: the service windows, the units with the stretches they are busy, the combinations, the turn times and who is due when. See [`AvailabilityDocument.kt`](../../services/reservation-service/src/main/kotlin/com/reservario/reservation/infrastructure/AvailabilityDocument.kt). The offers themselves are not stored, because they depend on the size of the party and on the clock.
 
 ---
 
@@ -978,13 +946,10 @@ The `grid` is precomputed **per party size band** (1–2, 3–4, 5–6, 7+) rath
 | Key | Type | TTL | Purpose |
 |---|---|---|---|
 | `avail:{restaurantId}:{date}` | string (JSON) | 120 s | Cached day document; deleted by the projector on change |
-| `hold:{unitId}:{slotEpoch}` | string | 90 s | `SET NX PX 90000` — a soft hold while a guest fills the form |
-| `perm:catalog:{permVer}` | hash | 1 h | role → permission map |
-| `jwks` | string | 1 h | identity-service public keys |
-| `rl:{ip}:{route}` | string counter | 60 s | Sliding-window rate limit at the gateway |
-| `idem:{key}` | string | 24 h | Fast path in front of `idempotency_record` |
-| `sse:{restaurantId}` | pub/sub channel | — | Live floor updates fanned out to every gateway instance |
-| `denylist:{sid}` | string | ≤ token TTL | Immediate logout before the 10-minute access token expires |
+| `hold:{restaurantId}:{unitId}:{slotEpoch}` | string | 90 s | `SET NX PX 90000` — a soft hold while a guest fills the form |
+| `rl:{bucket}:{address or user}:{minute}` | string counter | 60 s | Rate limit at the gateway |
+| `idem:{key}` | string | 24 h | The answer to a `POST` that was sent with this key |
+| `ended:session:{sid}` · `ended:person:{userId}` | string | ≤ token TTL · 1 day | A session that was signed out · when the person's password or roles last changed; older tokens are refused |
 
 Holds are a courtesy, never a guarantee. If Redis is unavailable, booking still works — the exclusion constraint is what actually prevents conflict.
 

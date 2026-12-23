@@ -12,16 +12,16 @@ Protobuf in `contracts/` is the single source of truth. Kotlin stubs and TypeScr
 
 ```
 contracts/src/main/proto/reservario/
-├── common/v1/         ids.proto · money.proto · page.proto · error.proto · time.proto
+├── common/v1/         common.proto
 ├── identity/v1/       identity_service.proto · identity_events.proto
 ├── restaurant/v1/     restaurant_service.proto · schedule_service.proto · staff_service.proto · restaurant_events.proto
-├── reservation/v1/    availability_service.proto · reservation_service.proto · reservation_events.proto
+├── reservation/v1/    reservation_service.proto (availability too) · reservation_events.proto
 ├── ordering/v1/       menu_service.proto · order_service.proto · billing_service.proto · ordering_events.proto
 ├── timeline/v1/       timeline_service.proto
 └── notification/v1/   notification_service.proto
 ```
 
-Package `reservario.<domain>.v1`. Breaking changes create `v2` alongside `v1`; fields are never renumbered or removed, only deprecated. `buf lint` and `buf breaking` run in CI against the previous commit.
+Package `reservario.<domain>.v1`. Breaking changes create `v2` alongside `v1`; fields are never renumbered or removed, only deprecated. `buf lint` and `buf breaking` run in CI, the second against the branch the change is headed for.
 
 ## 2. Common types
 
@@ -39,166 +39,27 @@ Money crosses the wire as minor units in an integer — never a float, never a s
 
 ## 3. Service contracts
 
-### identity/v1
+The `.proto` files are the list of calls, with a comment on each that needs one. This is what they are for.
 
-```protobuf
-service IdentityService {
-  rpc RegisterCustomer   (RegisterCustomerRequest)   returns (AuthTokens);
-  rpc Authenticate       (AuthenticateRequest)       returns (AuthTokens);
-  rpc Refresh            (RefreshRequest)            returns (AuthTokens);
-  rpc Revoke             (RevokeRequest)             returns (google.protobuf.Empty);
-  rpc GetJwks            (google.protobuf.Empty)     returns (Jwks);
-  rpc GetPermissionCatalog (CatalogRequest)          returns (PermissionCatalog);
-  rpc GetMe              (google.protobuf.Empty)     returns (UserProfile);
-  rpc ListUsers          (ListUsersRequest)          returns (ListUsersResponse);
-  rpc AssignRole         (AssignRoleRequest)         returns (google.protobuf.Empty);
-  rpc RevokeRole         (RevokeRoleRequest)         returns (google.protobuf.Empty);
-  rpc RequestPasswordReset (EmailRequest)            returns (google.protobuf.Empty);
-  rpc ResetPassword      (ResetPasswordRequest)      returns (google.protobuf.Empty);
-}
+| Service | For |
+|---|---|
+| `IdentityService` | accounts, sign-in, refresh, e-mail confirmation, password reset, roles at a restaurant, public keys, the permission catalogue |
+| `RestaurantService` | restaurants, photos, areas, tables, dividing a table, approved combinations |
+| `ScheduleService` | plans and rules, turn times, single days, preview of what a change of rules would do |
+| `StaffService` | staff, sections, shifts, who serves which tables, the day's roster |
+| `AvailabilityService` | offers for a party, the grid of a day, holds |
+| `ReservationService` | bookings and their whole life, guests who walk in, blocked tables, the guest book |
+| `MenuService` | menus, dishes, extras, price lists, tax rates |
+| `OrderService` | sessions at tables, order lines, courses, moving and closing |
+| `BillingService` | splitting, discounts, payments, refunds, receipts, takings |
+| `TimelineService` | the history of a restaurant or of one thing in it |
+| `NotificationService` | messages for people signed in |
 
-message AuthTokens {
-  string access_token = 1;          // RS256 JWT, 10 minutes
-  string refresh_token = 2;         // opaque; the gateway moves it into an httpOnly cookie
-  int32  expires_in_seconds = 3;
-  UserProfile profile = 4;
-}
-message UserProfile {
-  Uuid id = 1; string email = 2; string display_name = 3;
-  repeated RestaurantScope scopes = 4;      // per-restaurant roles
-  int32 perm_version = 5;
-}
-```
+Three answers matter more than they look:
 
-`AuthTokens` carries the profile, so the client never has to decode a JWT to learn who it is.
-
-### restaurant/v1
-
-```protobuf
-service RestaurantService {
-  rpc GetRestaurant (GetRestaurantRequest) returns (Restaurant);
-  rpc ListRestaurants (ListRestaurantsRequest) returns (ListRestaurantsResponse);
-  rpc CreateRestaurant (CreateRestaurantRequest) returns (Restaurant);
-  rpc UpdateRestaurant (UpdateRestaurantRequest) returns (Restaurant);
-  rpc GetFloorPlan (FloorPlanRequest) returns (FloorPlan);          // areas + tables + units + combinations
-  rpc UpsertArea (UpsertAreaRequest) returns (Area);
-  rpc UpsertTable (UpsertTableRequest) returns (Table);             // also positions it on the floor plan
-  rpc RetireTable (RetireTableRequest) returns (google.protobuf.Empty);
-  rpc SplitTable (SplitTableRequest) returns (Table);               // define units A/B on a divisible table
-  rpc MergeTables (DefineCombinationRequest) returns (Combination); // define a pre-approved combination
-  rpc SetTableStatus (SetTableStatusRequest) returns (Table);       // OUT_OF_SERVICE for tonight
-}
-
-service ScheduleService {
-  rpc ListPlans (ListPlansRequest) returns (ListPlansResponse);
-  rpc UpsertPlan (UpsertPlanRequest) returns (SchedulePlan);
-  rpc UpsertRule (UpsertRuleRequest) returns (ScheduleRule);        // DAILY | WEEKLY | DATE | DATE_RANGE
-  rpc DeleteRule (DeleteRuleRequest) returns (google.protobuf.Empty);
-  rpc SetTurnTimes (SetTurnTimesRequest) returns (google.protobuf.Empty);
-  rpc PreviewDays (PreviewDaysRequest) returns (PreviewDaysResponse);   // resolve without persisting
-  rpc GetBusinessDay (GetBusinessDayRequest) returns (BusinessDay);
-  rpc OverrideBusinessDay (OverrideBusinessDayRequest) returns (BusinessDay);  // manager, any future date
-  rpc EditToday (EditTodayRequest) returns (BusinessDay);                      // staff, today only
-  rpc Materialize (MaterializeRequest) returns (MaterializeResponse);          // admin/manual trigger
-}
-
-service StaffService {
-  rpc ListStaff (ListStaffRequest) returns (ListStaffResponse);
-  rpc UpsertStaff (UpsertStaffRequest) returns (StaffMember);
-  rpc UpsertSection (UpsertSectionRequest) returns (ServiceSection);
-  rpc PlanShift (PlanShiftRequest) returns (Shift);
-  rpc PublishShifts (PublishShiftsRequest) returns (google.protobuf.Empty);
-  rpc AssignServer (AssignServerRequest) returns (Assignment);   // scope = TABLE | AREA | SECTION
-  rpc GetDayRoster (GetDayRosterRequest) returns (DayRoster);
-}
-```
-
-`PreviewDays` matters more than it looks: a manager changing the weekly template sees exactly which of the next 60 days change, before committing.
-
-### reservation/v1
-
-```protobuf
-service AvailabilityService {
-  rpc SearchAvailability (SearchAvailabilityRequest) returns (AvailabilityResponse);
-  rpc GetDayGrid (GetDayGridRequest) returns (DayGrid);         // staff view: every unit, every slot
-  rpc HoldSlot (HoldSlotRequest) returns (SlotHold);            // 90-second Redis hold
-  rpc ReleaseHold (ReleaseHoldRequest) returns (google.protobuf.Empty);
-}
-
-message SearchAvailabilityRequest {
-  Uuid restaurant_id = 1; BusinessDate date = 2; int32 party_size = 3;
-  google.protobuf.Timestamp preferred_at = 4;
-  int32 window_minutes = 5;            // "within ±60 minutes of 19:00"
-  Uuid area_id = 6;                    // optional preference
-}
-message AvailabilityOffer {
-  repeated Uuid table_unit_ids = 1; string label = 2;   // 'T12' or 'T5+T6'
-  int32 seats = 3; string area_name = 4;
-  google.protobuf.Timestamp seating_at = 5; int32 turn_minutes = 6;
-  bool requires_merge = 7;
-}
-
-service ReservationService {
-  rpc CreateReservation (CreateReservationRequest) returns (Reservation);
-  rpc GetReservation (GetReservationRequest) returns (Reservation);
-  rpc ListReservations (ListReservationsRequest) returns (ListReservationsResponse);
-  rpc ModifyReservation (ModifyReservationRequest) returns (Reservation);
-  rpc CancelReservation (CancelReservationRequest) returns (Reservation);
-  rpc SeatReservation (SeatReservationRequest) returns (Reservation);
-  rpc CompleteReservation (CompleteReservationRequest) returns (Reservation);
-  rpc MarkNoShow (MarkNoShowRequest) returns (Reservation);
-  rpc AssignTables (AssignTablesRequest) returns (Reservation);   // merge/divide/move, staff override
-  rpc BlockTable (BlockTableRequest) returns (google.protobuf.Empty);   // maintenance
-  rpc ListGuests (ListGuestsRequest) returns (ListGuestsResponse);
-  rpc UpsertGuest (UpsertGuestRequest) returns (Guest);
-}
-```
-
-`CreateReservation` fails with `FAILED_PRECONDITION` and a `SlotTaken` detail carrying up to five alternative offers — the exclusion-constraint violation turned into something the UI can act on.
-
-### ordering/v1
-
-```protobuf
-service MenuService {
-  rpc GetMenu (GetMenuRequest) returns (Menu);                  // resolved prices for a given moment
-  rpc UpsertSection / UpsertItem / SetItemAvailability / UpsertPriceList / SetPrice / UpsertModifierGroup …
-}
-service OrderService {
-  rpc OpenSession (OpenSessionRequest) returns (TableSession);  // from a reservation, or a walk-in
-  rpc GetSession (GetSessionRequest) returns (TableSession);
-  rpc ListOpenSessions (ListOpenSessionsRequest) returns (ListOpenSessionsResponse);
-  rpc AddLines (AddLinesRequest) returns (Order);
-  rpc UpdateLine (UpdateLineRequest) returns (Order);
-  rpc VoidLine (VoidLineRequest) returns (Order);               // requires order:void
-  rpc FireCourse (FireCourseRequest) returns (Order);
-  rpc MoveSession (MoveSessionRequest) returns (TableSession);  // guests changed table
-  rpc CloseSession (CloseSessionRequest) returns (TableSession);
-}
-service BillingService {
-  rpc OpenBill (OpenBillRequest) returns (Bill);
-  rpc SplitBill (SplitBillRequest) returns (SplitBillResponse);  // by item, by share, or evenly
-  rpc ApplyDiscount (ApplyDiscountRequest) returns (Bill);
-  rpc TakePayment (TakePaymentRequest) returns (Payment);
-  rpc IssueReceipt (IssueReceiptRequest) returns (Receipt);
-  rpc GetReceipt (GetReceiptRequest) returns (Receipt);
-  rpc ReprintReceipt (ReprintReceiptRequest) returns (Receipt);  // increments reprint_count, logs to timeline
-}
-```
-
-### timeline/v1 and notification/v1
-
-```protobuf
-service TimelineService {
-  rpc GetStream (GetStreamRequest) returns (TimelinePage);              // one reservation, one table, one order
-  rpc GetRestaurantTimeline (GetRestaurantTimelineRequest) returns (TimelinePage);
-  rpc Search (SearchTimelineRequest) returns (TimelinePage);            // by actor, type, date range, payload match
-}
-service NotificationService {
-  rpc List (ListNotificationsRequest) returns (ListNotificationsResponse);
-  rpc MarkRead (MarkReadRequest) returns (google.protobuf.Empty);
-  rpc GetUnreadCount (google.protobuf.Empty) returns (UnreadCount);
-}
-```
+- `AuthTokens` carries the profile, so the client never has to decode a token to learn who it is.
+- `PreviewDays` says which of the next days a change of rules would change, before it is saved.
+- `CreateReservation` fails with `SLOT_TAKEN` and up to five other offers: a violated constraint turned into something the person can act on.
 
 ## 4. gRPC metadata
 
@@ -232,19 +93,19 @@ message EventEnvelope {
 
 | Topic | Events |
 |---|---|
-| `identity.events.v1` | `user.registered` · `role.assigned` · `role.revoked` · `permission.catalog.changed` · `password.changed` |
-| `restaurant.events.v1` | `restaurant.created/updated` · `area.upserted/retired` · `table.created/updated/retired` · `table.split` · `combination.defined/retired` · `schedule.plan.changed` · `schedule.rule.changed` · `businessday.materialized` · `businessday.overridden` · `businessday.today.edited` · `staff.upserted` · `shift.published` · `assignment.changed` |
-| `reservation.events.v1` | `reservation.requested/confirmed/modified/cancelled/seated/completed/no_show` · `reservation.tables.assigned` · `tables.merged` · `table.divided` · `table.blocked/unblocked` · `guest.upserted` |
-| `ordering.events.v1` | `session.opened/moved/closed` · `order.lines.added` · `order.line.voided` · `order.course.fired` · `discount.applied` · `bill.opened/split/settled` · `payment.taken` · `receipt.issued/reprinted` |
+| `identity.events.v1` | `user.registered` · `role.assigned/revoked` · `email.verified` · `password.changed` |
+| `restaurant.events.v1` | `restaurant.created/changed` · `area.upserted/retired` · `table.changed/divided/retired` · `combination.defined/retired` · `businessday.materialized/overridden/today.edited` · `staff.deactivated` · `shift.published/cancelled` · `assignment.changed` |
+| `reservation.events.v1` | `reservation.confirmed/modified/cancelled/seated/completed/no_show/reinstated/table_ready` · `reservation.tables.assigned` · `tables.merged` · `table.divided/blocked/unblocked` · `guest.upserted` |
+| `ordering.events.v1` | `session.opened/moved/closed/bill_requested/bill_request_withdrawn` · `order.lines.added` · `order.line.changed/voided` · `order.course.fired` · `discount.applied/removed` · `bill.opened/split/settled` · `payment.taken/refunded` · `receipt.issued/reprinted` |
 
 | Consumer | Subscribes to | Does |
 |---|---|---|
-| reservation-service | `restaurant.events.v1` | maintains the `rep_*` replica |
-| reservation-service | `reservation.events.v1` | rebuilds `availability_day`, `reservation_view`, `floor_state`; busts Redis |
-| ordering-service | `reservation.events.v1`, `restaurant.events.v1` | opens sessions on seating; keeps table labels current |
-| timeline-service | **all four topics** | appends immutably, deduped on `event_id` |
-| notification-service | `reservation.events.v1`, `ordering.events.v1` | guest emails and in-app notifications |
-| api-gateway | `reservation.events.v1`, `ordering.events.v1` | pushes SSE frames to connected staff |
+| reservation-service | restaurant, ordering | maintains the `rep_*` replica; ends a booking when its table has paid |
+| ordering-service | reservation, restaurant | opens, moves and closes sessions; keeps the letterhead of receipts |
+| identity-service | restaurant | makes whoever opened a restaurant its owner; takes the roles of staff who have left |
+| timeline-service | all four | appends, deduped on `event_id` |
+| notification-service | all four | e-mails to guests, messages to staff |
+| api-gateway | reservation, restaurant, ordering | passes events on to open screens |
 
 Consumers are idempotent on `event_id`; a redelivery is a no-op, not a duplicate.
 
@@ -260,54 +121,25 @@ the gateway cannot pre-check a permission until it knows which one, and looking 
 mean a round trip before the check that exists to avoid one. The path carries it, and the path
 wins over anything in the body: a request cannot switch restaurants by saying so.
 
-| Method | Path | Permission |
-|---|---|---|
-| `POST` | `/api/auth/register` · `/login` · `/refresh` · `/logout` | public |
-| `GET` | `/api/auth/me` | authenticated |
-| `GET` | `/api/me/permissions?restaurantId` · `/api/me/reservations` | authenticated |
-| `GET` | `/api/restaurants` · `/api/restaurants/{idOrSlug}` | public |
-| `POST` | `/api/restaurants` | `restaurant:write` (global) |
-| `PUT` | `/api/restaurants/{id}` | `restaurant:write` |
-| `GET` | `/api/restaurants/{id}/availability?date&partySize&preferredAt&windowMinutes&areaId` | public |
-| `GET` | `/api/restaurants/{id}/day-grid?date` | `reservation:read` |
-| `POST`/`DELETE` | `/api/restaurants/{id}/holds` | authenticated |
-| `GET` | `/api/restaurants/{id}/floor-plan?includeRetired` | public · `floorplan:manage` for retired |
-| `PUT`/`DELETE` | `/api/restaurants/{id}/areas` · `/tables` · `/combinations` | `floorplan:manage` |
-| `POST` | `/api/restaurants/{id}/tables/{tableId}/status` · `/split` · `/unsplit` | `table:manage` |
-| `POST`/`GET` | `/api/restaurants/{id}/reservations` | `reservation:create` · `reservation:read` |
-| `GET`/`PUT` | `/api/reservations/{idOrCode}` | authenticated (the service authorises the row) |
-| `POST` | `/api/reservations/{id}/cancel` · `/seat` · `/complete` · `/no-show` · `/tables` | authenticated (as above) |
-| `POST`/`DELETE` | `/api/restaurants/{id}/blocks` | `table:manage` |
-| `GET`/`PUT` | `/api/restaurants/{id}/guests` | `reservation:read` · `reservation:modify` |
-| `GET`/`PUT` | `/api/restaurants/{id}/schedule/plans` · `/plans/{id}/rules` · `/turn-times` | `schedule:read` · `schedule:write:template` |
-| `GET` | `/api/restaurants/{id}/schedule/preview?days` | `schedule:read` |
-| `POST` | `/api/restaurants/{id}/schedule/materialize?days` | `schedule:write:template` |
-| `GET` | `/api/restaurants/{id}/days` · `/days/{date}` | public |
-| `POST` | `/api/restaurants/{id}/days/{date}/override` | `schedule:override:future` |
-| `POST` | `/api/restaurants/{id}/days/today` | `schedule:write:today` |
-| `GET`/`PUT`/`DELETE` | `/api/restaurants/{id}/staff` · `/sections` | `staff:read` · `staff:manage` · `assignment:manage` |
-| `POST`/`DELETE` | `/api/restaurants/{id}/shifts` · `/shifts/publish` | `shift:manage` |
-| `POST` | `/api/restaurants/{id}/assignments` | `assignment:manage` |
-| `GET` | `/api/restaurants/{id}/roster?date` | `staff:read` |
-| `GET` | `/api/restaurants/{id}/menu?menuId&at&includeUnavailable` | public · `menu:manage` for unavailable |
-| `PUT`/`DELETE` | `/api/restaurants/{id}/menu` · `/items` · `/modifier-groups` | `menu:manage` |
-| `PUT`/`POST` | `/api/restaurants/{id}/menu/price-lists` · `/prices` · `/tax-rates` | `price:manage` |
-| `GET`/`POST` | `/api/restaurants/{id}/sessions` · `/sessions/{id}/lines` | `order:create` |
-| `POST`/`PUT` | `/sessions/{id}/move` · `/close` · `/lines/{id}` · `/courses/{n}/fire` · `/lines/{id}/serve` | `order:modify` |
-| `DELETE` | `/api/restaurants/{id}/sessions/{id}/lines/{lineId}` | `order:void` |
-| `GET`/`POST` | `/api/restaurants/{id}/sessions/{id}/bills` · `/bills/split` | `order:create` · `bill:split` |
-| `POST` | `/api/restaurants/{id}/sessions/{id}/bills/{billId}/discount` | `discount:apply` |
-| `POST` | `/api/restaurants/{id}/bills/{billId}/payments` | `payment:take` |
-| `GET`/`POST` | `/api/restaurants/{id}/bills/{billId}/receipt` · `/receipt/reprint` | `receipt:issue` · `receipt:reprint` |
-| `GET` | `/api/restaurants/{id}/timeline` · `/timeline/{streamType}/{streamId}` · `/timeline/search` | `timeline:read` |
-| `GET`/`POST` | `/api/notifications` · `/{id}/read` · `/read-all` · `/unread-count` | authenticated |
-| `GET`/`POST`/`DELETE` | `/api/restaurants/{id}/users` · `/users/roles` | `user:manage` |
-| `GET` | `/api/restaurants/{id}/events` | SSE, `reservation:read` |
+Every endpoint is listed with the permission it takes in
+[`EndpointPermissionsIT`](../../services/api-gateway/src/test/kotlin/com/reservario/gateway/EndpointPermissionsIT.kt),
+which fails when one is added without a line there, and asks each of them as nobody and as somebody without the permission. In outline:
 
-Four routes are marked *authenticated* rather than carrying a permission, and that is
-deliberate: whether a guest may cancel a booking depends on whether it is *their* booking,
-which needs the row. Those decisions belong to reservation-service, which has it. The gateway
-insists only that somebody is signed in.
+| Under | What | Who |
+|---|---|---|
+| `/api/auth` | register, sign in, refresh, sign out, forgotten password, confirming an e-mail | anyone, with limits |
+| `/api/me`, `/api/notifications` | one's own permissions, bookings and messages | signed in |
+| `/api/restaurants`, `/{id}`, `/floor-plan`, `/menu`, `/days`, `/availability`, `/photos` | reading what a guest needs in order to book | anyone |
+| `/api/restaurants/{id}/holds`, `POST …/reservations` | booking | anyone |
+| `/api/reservations/lookup`, `PUT /{id}`, `POST /{id}/cancel` | a booking with its code and the phone's last digits or the e-mail | anyone who has both, its owner, or staff |
+| `/api/reservations/{id}/seat`, `/complete`, `/no-show`, … | running the evening | the service decides, from the booking's own restaurant |
+| `…/walk-ins`, `/blocks`, `/guests`, `/events` | the floor | `reservation:*`, `table:manage` |
+| `…/sessions`, `/bills`, `/payments`, `/receipts` | the till | `order:*`, `bill:split`, `discount:apply`, `payment:*`, `receipt:*` |
+| `…/areas`, `/tables`, `/combinations`, `/schedule`, `/menu/*`, `/staff`, `/shifts`, `/users` | management | `floorplan:manage`, `schedule:*`, `menu:manage`, `price:manage`, `staff:manage`, `shift:manage`, `user:manage` |
+| `…/takings`, `/timeline` | looking back | `report:view`, `timeline:read` |
+
+Where the table says that the service decides, the answer depends on the booking, which only
+reservation-service has.
 
 `Idempotency-Key` is honoured on any `POST` and required on none. A required header turns a
 client that forgets it into a failure, and the operations where a duplicate would actually
@@ -330,6 +162,9 @@ One model, three representations.
 | `NOT_TODAY` | `PERMISSION_DENIED` | 403 | `/errors/not-today` (staff editing another day) |
 | `IDEMPOTENCY_KEY_REUSE` | `ABORTED` | 422 | `/errors/idempotency-key-reuse` |
 | `STALE_VERSION` | `ABORTED` | 409 | `/errors/stale-version` |
+| `NOT_FOUND` | `NOT_FOUND` | 404 | `/errors/not-found` |
+| `CONFLICT` | `FAILED_PRECONDITION` | 409 | `/errors/conflict` (the message says what is in the way) |
+| `INVALID` | `INVALID_ARGUMENT` | 422 | `/errors/invalid` (carries the field) |
 | `RATE_LIMITED` | `RESOURCE_EXHAUSTED` | 429 | `/errors/rate-limited` |
 
 `UNAUTHENTICATED` and `PERMISSION_DENIED` are kept apart deliberately: the first means the
@@ -346,13 +181,13 @@ Every response carries the `correlationId`, so a screenshot of an error is enoug
 
 ## 8. Server-sent events
 
-`GET /api/events/stream?restaurant={id}` emits named events the staff UI subscribes to:
+`GET /api/restaurants/{id}/events` sends an event for everything that happens at the restaurant, named as in section 5:
 
 ```
-event: reservation.changed   data: {"reservationId":"…","status":"SEATED","tableLabels":["T12"]}
-event: floor.changed         data: {"unitId":"…","state":"OCCUPIED","sessionId":"…"}
-event: order.changed         data: {"sessionId":"…","total":{"amountMinor":486000,"currency":"RSD"}}
-event: heartbeat             data: {"at":"…"}
+id: 0199…            event: reservation.seated
+data: {"eventId":"0199…","eventType":"reservation.seated","restaurantId":"…","streamId":"…","occurredAt":"…"}
 ```
 
-The gateway subscribes to Kafka once per instance and fans out through Redis pub/sub, so a second gateway instance does not double-deliver. Reconnection uses `Last-Event-ID`; the client refetches the day on reconnect rather than replaying, because the read model is cheap to re-read.
+It says that something changed and not what to. The client fetches the affected queries again, so there are no rules to repeat in the browser. A comment every twenty seconds keeps proxies from closing the connection, and it ends when the token it was opened with expires.
+
+Each gateway instance reads Kafka itself, in a consumer group of its own, so every instance sees every event and nothing has to pass them on. There is no `Last-Event-ID`: after a gap the client refetches what it shows.

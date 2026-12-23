@@ -18,3 +18,6 @@ Three stores, three jobs.
 - Projections are disposable: a deterministic rebuild from Postgres is part of the design and is asserted by tests.
 - Three data stores to run locally. Compose handles it; Mongo and Redis are small containers.
 - Rejected simplification: JSONB projections inside Postgres. It would work, but the point of the exercise is that read-shaped data belongs in a read-shaped store, and the owner explicitly wanted the polyglot design.
+
+## Amendment · 2026-12-23
+Two parts of this were not built, because nothing needed them. MongoDB holds the availability day only: the list of bookings and the live floor are single indexed queries in PostgreSQL, and a second copy of them would only have been one more thing to keep right. Redis does not hold the permission catalogue or the keys, which each service keeps in memory, and it does not carry live events, which every gateway reads from Kafka itself.

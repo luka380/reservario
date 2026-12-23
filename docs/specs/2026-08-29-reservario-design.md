@@ -8,6 +8,19 @@
 
 ---
 
+## 0. Where the finished system differs
+
+This is the design as it was approved. The system was built to it, except here:
+
+- MongoDB holds availability by day and the menu. The list of bookings and the live floor are indexed queries in PostgreSQL ([ADR-0002](../adr/0002-polyglot-persistence.md)).
+- The permission catalogue and the public keys are kept in each service's memory, not in Redis ([ADR-0003](../adr/0003-roles-in-token.md)).
+- `Idempotency-Key` is honoured at the gateway, in Redis, on every `POST`, and required on none. The services have no table of keys: what must not happen twice is refused by constraints.
+- Every gateway instance reads Kafka itself, so live events are not passed around through Redis.
+- E-mails with a sign-in link are sent directly and never become an event ([ADR-0011](../adr/0011-account-emails.md)).
+- Changing what a role may do takes a migration. Giving people roles does not.
+- A restaurant can be opened by anybody with a confirmed e-mail address, who becomes its owner.
+- Restaurants, dishes and messages are in Serbian as typed; the interface, errors and e-mails are in Serbian and English.
+
 ## 1. What Reservario is
 
 A restaurant reservation and service platform. Guests book tables; hosts seat them; servers take orders and settle bills; managers shape the week with schedules, staff assignments and menus. Everything that happens is written to an append-only timeline that outlives the entities it describes.
@@ -105,13 +118,15 @@ The cost is stated plainly: a table created seconds ago may not be bookable for 
 ### 5.2 Shared modules
 
 ```
-contracts/            .proto files → generated Kotlin stubs; the single source of API truth
-platform/core         ids, error model, business-date and timezone arithmetic, paging
-platform/grpc         auth / correlation / error-mapping interceptors, both directions
-platform/security     JWT verification, JWKS client, permission evaluation
-platform/messaging    outbox support, protobuf Kafka publisher and consumer scaffolding
-platform/testing      Testcontainers fixtures (Postgres, Mongo, Redis, Kafka), data builders
-build-logic/          convention plugins — a service build file is ~15 lines
+contracts/                .proto files → generated Kotlin stubs; the single source of API truth
+platform/core             ids, error model, business dates and time zones, shared settings
+platform/grpc             server and client set-up, and interceptors for auth, correlation and errors
+platform/security         token verification, permission evaluation
+platform/identity-client  fetches the keys and the permission catalogue from identity-service
+platform/messaging        the outbox, its publisher, and consumers that apply an event once
+platform/events           writing and reading the event envelope
+platform/testing          containers shared by the integration tests
+build-logic/              convention plugins — a service build file is ~15 lines
 ```
 
 ## 6. Data architecture
@@ -168,7 +183,7 @@ Full DDL, indexes and constraints: [database-design](2026-08-29-database-design.
 | Async transport | Kafka (KRaft, single broker in dev), protobuf payloads | Replayable log; a projection can be rebuilt by resetting an offset |
 | Read model | MongoDB | Document-shaped answers to document-shaped questions |
 | Cache | Redis | Cache, holds, rate limits, pub/sub |
-| Web | React 18 + TypeScript + Vite, TanStack Query, Zustand | Familiar, fast, no framework lock-in |
+| Web | React 19 + TypeScript + Vite, TanStack Query, Zustand | Familiar, fast, no framework lock-in |
 | Local run | Docker Compose | One command from clone to demo |
 
 ## 10. Repository layout
@@ -177,7 +192,7 @@ Full DDL, indexes and constraints: [database-design](2026-08-29-database-design.
 reservario/
 ├── build-logic/            convention plugins
 ├── contracts/              .proto — the API source of truth
-├── platform/               core · grpc · security · messaging · testing
+├── platform/               core · grpc · security · identity-client · messaging · events · testing
 ├── services/               identity · restaurant · reservation · ordering · timeline · notification · api-gateway
 ├── web/                    React SPA
 ├── deploy/                 docker-compose, Dockerfiles, db init, .env.example
@@ -209,7 +224,7 @@ Each phase ends with something demonstrable and a green build.
 | Scope is large for one person | Phases are independently demonstrable; POS can ship last without blocking the rest |
 | Eventual consistency confuses a reviewer | One narrow, documented window (the table replica); the correctness argument in §6 is in the README |
 | Seven services on a laptop | One Postgres container with seven databases; services are small; Compose profile to run a subset |
-| Availability projector drift | Deterministic rebuild from Postgres, triggerable by an admin endpoint and asserted in tests |
+| Availability projector drift | Deterministic rebuild from Postgres, which an operator can start ([Operations](../OPERATIONS.md)); asserted in tests |
 | Kafka adds operational weight | KRaft single broker, no schema registry — protobuf classes are generated from `contracts/` |
 | Timezone and DST bugs | Business-date arithmetic isolated in `platform/core` with dedicated tests around the DST boundary |
 
