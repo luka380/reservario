@@ -3,6 +3,9 @@ package com.reservario.platform.core.error
 /**
  * Every way a request can legitimately fail.
  *
+ * The messages are for a person to read, in Serbian; the gateway has them in English too, in
+ * `messages-en.tsv`.
+ *
  * Sealed on purpose: the gRPC and HTTP mappings exhaust over this hierarchy, so adding a
  * failure mode without deciding how it reaches a caller does not compile.
  */
@@ -16,30 +19,30 @@ sealed class DomainError(
         alternatives: List<String> = emptyList(),
     ) : DomainError(
             code = "SLOT_TAKEN",
-            message = "That table was just taken",
+            message = "Sto je upravo zauzet",
             metadata = mapOf("alternatives" to alternatives.joinToString(",")),
         )
 
     class OutsideServiceHours(
         requested: String,
-    ) : DomainError("OUTSIDE_SERVICE_HOURS", "The restaurant is not serving then", mapOf("requested" to requested))
+    ) : DomainError("OUTSIDE_SERVICE_HOURS", "Restoran tada ne prima goste", mapOf("requested" to requested))
 
     class PartyTooLarge(
         max: Int,
-    ) : DomainError("PARTY_TOO_LARGE", "No table or combination seats that party", mapOf("max" to max.toString()))
+    ) : DomainError("PARTY_TOO_LARGE", "Nema stola za toliko gostiju", mapOf("max" to max.toString()))
 
     class BeyondBookingHorizon(
         horizonDays: Int,
     ) : DomainError(
             code = "BEYOND_BOOKING_HORIZON",
-            message = "That date is not open for booking yet",
+            message = "Za taj datum rezervacije još nisu otvorene",
             metadata = mapOf("horizonDays" to horizonDays.toString()),
         )
 
     class NotFound(
         entity: String,
         id: String,
-    ) : DomainError("NOT_FOUND", "$entity not found", mapOf("entity" to entity, "id" to id))
+    ) : DomainError("NOT_FOUND", "Nije pronađeno", mapOf("entity" to entity, "id" to id))
 
     /**
      * The caller is signed in but lacks the permission.
@@ -49,7 +52,7 @@ sealed class DomainError(
      */
     class PermissionDenied(
         permission: String,
-    ) : DomainError("PERMISSION_DENIED", "Missing permission $permission", mapOf("permission" to permission))
+    ) : DomainError("PERMISSION_DENIED", "Nemate ovlašćenje za ovu radnju", mapOf("permission" to permission))
 
     /**
      * We do not know who is calling, or no longer believe them.
@@ -65,24 +68,28 @@ sealed class DomainError(
     /** Staff may adjust today's schedule and no other day. */
     class NotToday(
         date: String,
-    ) : DomainError("NOT_TODAY", "Only today's schedule may be edited", mapOf("date" to date))
+    ) : DomainError("NOT_TODAY", "Možete menjati samo današnji raspored", mapOf("date" to date))
 
     class IdempotencyKeyReuse(
         key: String,
-    ) : DomainError("IDEMPOTENCY_KEY_REUSE", "This key was used with a different request", mapOf("key" to key))
+    ) : DomainError("IDEMPOTENCY_KEY_REUSE", "Isti ključ je već upotrebljen sa drugačijim zahtevom", mapOf("key" to key))
 
     class StaleVersion(
         expected: Int,
         actual: Int,
     ) : DomainError(
             code = "STALE_VERSION",
-            message = "Someone else changed this first",
+            message = "Neko je ovo izmenio pre vas. Osvežite stranicu.",
             metadata = mapOf("expected" to expected.toString(), "actual" to actual.toString()),
         )
 
     class RateLimited(
         retryAfterSeconds: Int,
-    ) : DomainError("RATE_LIMITED", "Too many requests", mapOf("retryAfter" to retryAfterSeconds.toString()))
+    ) : DomainError(
+            "RATE_LIMITED",
+            "Previše zahteva. Sačekajte malo pa pokušajte ponovo.",
+            mapOf("retryAfter" to retryAfterSeconds.toString()),
+        )
 
     class Conflict(
         detail: String,

@@ -189,19 +189,6 @@ class IdentityEndToEndIT {
         assertEquals(wrongPassword.status.description, unknown.status.description)
     }
 
-    @Test
-    fun `five wrong passwords lock the account even for the right one`() {
-        val email = uniqueEmail()
-        register(email = email)
-
-        repeat(5) {
-            assertFailsWith<StatusException> { login(email, "pogresna2026") }
-        }
-
-        val locked = assertFailsWith<StatusException> { login(email, "kajmak2026sir") }
-        assertEquals(Status.Code.RESOURCE_EXHAUSTED, locked.status.code)
-    }
-
     // ---- refresh rotation --------------------------------------------------
 
     private fun refresh(token: String) =

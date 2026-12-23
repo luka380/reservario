@@ -3,7 +3,7 @@ package com.reservario.identity.domain
 import java.time.Instant
 import java.util.UUID
 
-enum class UserStatus { ACTIVE, LOCKED, DISABLED }
+enum class UserStatus { ACTIVE, DISABLED }
 
 enum class ScopeType { GLOBAL, RESTAURANT }
 
@@ -14,8 +14,6 @@ data class UserAccount(
     val phone: String? = null,
     val status: UserStatus = UserStatus.ACTIVE,
     val emailVerified: Boolean = false,
-    val failedAttempts: Int = 0,
-    val lockedUntil: Instant? = null,
     val lastLoginAt: Instant? = null,
 )
 

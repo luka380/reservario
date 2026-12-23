@@ -12,7 +12,7 @@ import java.util.UUID
  * Writes that must survive the failure they accompany.
  *
  * A failed login ends in an exception, and an exception rolls the transaction back — which
- * would take the attempt counter with it and make the lockout permanently ineffective. The
+ * would take the count of attempts with it and leave guessing unlimited. The
  * same applies to revoking a token family on reuse detection: the revocation happens on the
  * way to throwing, so it cannot share the caller's transaction.
  *
@@ -33,18 +33,6 @@ class SecurityLedger(
         userAgent: String?,
     ) {
         users.recordAttempt(email, succeeded, ip, userAgent)
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    fun recordFailedLogin(
-        userId: UUID,
-        lockUntil: Instant?,
-        email: String,
-        ip: String?,
-        userAgent: String?,
-    ) {
-        users.recordFailedLogin(userId, lockUntil)
-        users.recordAttempt(email, succeeded = false, ip = ip, userAgent = userAgent)
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

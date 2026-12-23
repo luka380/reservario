@@ -1,5 +1,6 @@
 package com.reservario.platform.security
 
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -28,6 +29,7 @@ data class AccessToken(
     val permVersion: Int,
     /** Whether they have shown that their email address is theirs. */
     val emailVerified: Boolean = false,
+    val expiresAt: Instant = Instant.MAX,
 ) {
     /** Roles that apply at [restaurantId], including any held globally. */
     fun rolesAt(restaurantId: UUID?): Set<String> =

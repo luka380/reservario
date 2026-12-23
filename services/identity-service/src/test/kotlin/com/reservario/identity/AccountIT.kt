@@ -105,10 +105,12 @@ class AccountIT {
     private fun loginRequest(
         email: String,
         password: String,
+        ip: String = "203.0.113.7",
     ) = AuthenticateRequest
         .newBuilder()
         .setEmail(email)
         .setPassword(password)
+        .setIp(ip)
         .build()
 
     private fun askForReset(email: String) = call { requestPasswordReset(RequestPasswordResetRequest.newBuilder().setEmail(email).build()) }
@@ -405,7 +407,34 @@ class AccountIT {
     // ---- signing in ---------------------------------------------------------
 
     @Test
-    fun `an address without an account locks like one that has one`() {
+    fun `a stranger who keeps guessing is slowed down, and the owner is not`() {
+        val email = email()
+        register(email)
+
+        val stranger = List(7) { refused { authenticate(loginRequest(email, "pogresna-1", ip = "198.51.100.20")) }.code }
+
+        assertEquals(List(5) { Status.Code.UNAUTHENTICATED } + List(2) { Status.Code.RESOURCE_EXHAUSTED }, stranger)
+        call { authenticate(loginRequest(email, PASSWORD)) }
+    }
+
+    @Test
+    fun `whoever slowed themselves down can still choose a new password and use it`() {
+        val email = email()
+        register(email)
+        repeat(6) { refused { authenticate(loginRequest(email, "pogresna-1")) } }
+        assertEquals(Status.Code.RESOURCE_EXHAUSTED, refused { authenticate(loginRequest(email, PASSWORD)) }.code)
+
+        jdbc
+            .sql(
+                "UPDATE credential SET updated_at = now() WHERE user_id = (SELECT id FROM user_account WHERE email = :email)",
+            ).param("email", email)
+            .update()
+
+        call { authenticate(loginRequest(email, PASSWORD)) }
+    }
+
+    @Test
+    fun `an address without an account answers like one that has one`() {
         val known = email().also { register(it) }
         val answers =
             listOf(known, email()).map { address -> List(7) { refused { authenticate(loginRequest(address, "pogresna-1")) }.code } }

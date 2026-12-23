@@ -8,6 +8,11 @@ import java.sql.ResultSet
 import java.time.Instant
 import java.util.UUID
 
+data class Guesses(
+    val failures: Int,
+    val lastFailure: Instant?,
+)
+
 @Repository
 class UserRepository(
     private val jdbc: JdbcClient,
@@ -72,7 +77,6 @@ class UserRepository(
             .optional()
     }
 
-    /** Also lifts a lockout: whoever just chose a new password should be able to use it. */
     fun setPassword(
         userId: UUID,
         passwordHash: String,
@@ -87,10 +91,6 @@ class UserRepository(
             .param("algorithm", PasswordHasher.ALGORITHM)
             .param("hash", passwordHash)
             .update()
-        jdbc
-            .sql("UPDATE user_account SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = :id")
-            .param("id", userId)
-            .update()
     }
 
     fun markEmailVerified(userId: UUID) {
@@ -100,16 +100,34 @@ class UserRepository(
             .update()
     }
 
-    /** Failures at an address since a moment, whether or not it has an account. */
-    fun failuresSince(
+    /**
+     * What went wrong at an account, from one address, since it last went right there.
+     *
+     * The same whether or not the account exists. A new password wipes the slate clean.
+     */
+    fun guessesAt(
         email: String,
+        ip: String?,
         since: Instant,
-    ): Int =
+    ): Guesses =
         jdbc
-            .sql("SELECT count(*) FROM login_attempt WHERE email = :email AND NOT succeeded AND attempted_at > :since")
-            .param("email", email)
+            .sql(
+                """
+                WITH here AS (
+                    SELECT succeeded, attempted_at FROM login_attempt
+                    WHERE email = CAST(:email AS citext) AND ip IS NOT DISTINCT FROM CAST(:ip AS inet) AND attempted_at > :since
+                )
+                SELECT count(*) AS failures, max(attempted_at) AS last_failure FROM here
+                WHERE NOT succeeded
+                  AND attempted_at > coalesce((SELECT max(attempted_at) FROM here WHERE succeeded), '-infinity')
+                  AND attempted_at > coalesce(
+                      (SELECT c.updated_at FROM credential c JOIN user_account u ON u.id = c.user_id WHERE u.email = CAST(:email AS citext)),
+                      '-infinity')
+                """.trimIndent(),
+            ).param("email", email)
+            .param("ip", ip)
             .param("since", java.sql.Timestamp.from(since))
-            .query(Int::class.java)
+            .query { rs, _ -> Guesses(rs.getInt("failures"), rs.getTimestamp("last_failure")?.toInstant()) }
             .single()
 
     fun deleteAttempts(before: Instant): Int =
@@ -141,27 +159,11 @@ class UserRepository(
             .sql(
                 """
                 UPDATE user_account
-                SET failed_attempts = 0, locked_until = NULL, last_login_at = :at, updated_at = now()
+                SET last_login_at = :at, updated_at = now()
                 WHERE id = :id
                 """.trimIndent(),
             ).param("id", userId)
             .param("at", java.sql.Timestamp.from(at))
-            .update()
-    }
-
-    fun recordFailedLogin(
-        userId: UUID,
-        lockUntil: Instant?,
-    ) {
-        jdbc
-            .sql(
-                """
-                UPDATE user_account
-                SET failed_attempts = failed_attempts + 1, locked_until = :lockUntil, updated_at = now()
-                WHERE id = :id
-                """.trimIndent(),
-            ).param("id", userId)
-            .param("lockUntil", lockUntil?.let(java.sql.Timestamp::from))
             .update()
     }
 
@@ -196,8 +198,6 @@ class UserRepository(
         phone = rs.getString("phone"),
         status = UserStatus.valueOf(rs.getString("status")),
         emailVerified = rs.getBoolean("email_verified"),
-        failedAttempts = rs.getInt("failed_attempts"),
-        lockedUntil = rs.getTimestamp("locked_until")?.toInstant(),
         lastLoginAt = rs.getTimestamp("last_login_at")?.toInstant(),
     )
 }

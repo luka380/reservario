@@ -3,6 +3,7 @@ package com.reservario.platform.security
 import com.reservario.platform.core.error.DomainError
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -73,7 +74,7 @@ class PermissionEvaluatorTest {
 
         val error = assertFailsWith<DomainError.PermissionDenied> { evaluator.require(subject, "order:void", restaurantA) }
 
-        assertTrue(error.message.contains("order:void"))
+        assertEquals("order:void", error.metadata["permission"])
     }
 
     @Test

@@ -58,7 +58,7 @@ class GrpcErrorMappingTest {
     @Test
     fun `the description reaches the caller`() {
         assertEquals(
-            "That table was just taken",
+            "Sto je upravo zauzet",
             GrpcErrorMapping.statusOf(DomainError.SlotTaken()).description,
         )
     }

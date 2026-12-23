@@ -1,7 +1,7 @@
 package com.reservario.identity.application
 
 import com.reservario.contracts.identity.v1.UserRegistered
-import com.reservario.identity.domain.LockoutPolicy
+import com.reservario.identity.domain.GuessingPolicy
 import com.reservario.identity.domain.PasswordPolicy
 import com.reservario.identity.domain.RefreshTokenRecord
 import com.reservario.identity.domain.RoleAssignment
@@ -109,20 +109,16 @@ class AuthenticationService(
     ): AuthenticatedSession {
         val normalised = normalise(email)
         val now = Instant.now(clock)
-        val user = users.findByEmail(normalised) ?: refuseUnknown(normalised, password, client, now)
+        val guesses = users.guessesAt(normalised, client.ip, since = now.minus(GuessingPolicy.WINDOW))
+        val wait = GuessingPolicy.wait(guesses.failures, guesses.lastFailure, now)
+        if (!wait.isZero) throw DomainError.RateLimited(wait.seconds.toInt().coerceAtLeast(1))
 
-        if (LockoutPolicy.isLocked(user.lockedUntil, now)) {
+        val user = users.findByEmail(normalised)
+        // A password is checked even when there is no account, so that both answers take as long
+        // and the form does not tell anybody who asks who has an account here.
+        val storedHash = user?.let { users.passwordHashOf(it.id) } ?: nobodysHash
+        if (!hasher.matches(password, storedHash) || user == null) {
             ledger.recordAttempt(normalised, succeeded = false, ip = client.ip, userAgent = client.userAgent)
-            throw lockedFor(LockoutPolicy.remaining(user.lockedUntil, now))
-        }
-
-        val storedHash = users.passwordHashOf(user.id)
-        if (storedHash == null || !hasher.matches(password, storedHash)) {
-            val lockUntil = LockoutPolicy.lockAfterFailure(user.failedAttempts, now)
-            ledger.recordFailedLogin(user.id, lockUntil, normalised, client.ip, client.userAgent)
-            if (lockUntil != null) {
-                log.warn("account {} locked after {} failed attempts", user.id, LockoutPolicy.MAX_ATTEMPTS)
-            }
             throw invalidCredentials()
         }
         // Only somebody who knows the password is told that the account exists and is switched off.
@@ -133,30 +129,9 @@ class AuthenticationService(
         return startSession(user.copy(lastLoginAt = now), client)
     }
 
-    /**
-     * Answers for an address with no account as if it had one.
-     *
-     * It takes as long, because a password is checked all the same, and it locks after as many
-     * attempts. Otherwise the sign-in form would tell anybody who asks who has an account here.
-     */
-    private fun refuseUnknown(
-        email: String,
-        password: String,
-        client: ClientContext,
-        now: Instant,
-    ): Nothing {
-        val failures = users.failuresSince(email, now.minus(LockoutPolicy.LOCK_DURATION))
-        ledger.recordAttempt(email, succeeded = false, ip = client.ip, userAgent = client.userAgent)
-        if (failures >= LockoutPolicy.MAX_ATTEMPTS) throw lockedFor(LockoutPolicy.LOCK_DURATION)
-        hasher.matches(password, nobodysHash)
-        throw invalidCredentials()
-    }
-
     private fun requireEnabled(user: UserAccount) {
         if (user.status == UserStatus.DISABLED) throw DomainError.Unauthenticated("Nalog je onemogućen")
     }
-
-    private fun lockedFor(remaining: Duration) = DomainError.RateLimited((remaining.toMinutes().toInt() + 1) * SECONDS_PER_MINUTE)
 
     /**
      * Rotates a refresh token.
@@ -305,7 +280,6 @@ class AuthenticationService(
 
     private companion object {
         const val CUSTOMER_ROLE = "CUSTOMER"
-        const val SECONDS_PER_MINUTE = 60
         const val MAX_NAME_LENGTH = 120
         val EMAIL = Regex("^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$")
     }
