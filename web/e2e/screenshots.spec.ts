@@ -36,6 +36,26 @@ test('@screenshots the staff floor', async ({ as }) => {
   await page.screenshot({ path: `${shots}/03-floor.png` })
 })
 
+test('@screenshots a table at the till', async ({ as }) => {
+  const page = await as('manager')
+  await page.goto(`/sala/${SLUG}`)
+  await expectSignedIn(page)
+  await page.locator('button[data-state="FREE"]').first().click()
+  await page.getByRole('button', { name: 'Gost bez najave' }).click()
+  for (const item of ['Ćevapi', 'Srpska salata', 'Domaće vino']) {
+    await page.getByRole('button', { name: new RegExp(item) }).first().click()
+    const add = page.getByRole('button', { name: 'Dodaj' })
+    await add.click()
+    await add.waitFor({ state: 'detached' })
+  }
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: `${shots}/06-till.png` })
+
+  await page.getByRole('button', { name: 'Naplati' }).click()
+  await page.getByRole('button', { name: 'Zatvori sto' }).click()
+  await page.waitForURL(new RegExp(`/sala/${SLUG}$`))
+})
+
 test('@screenshots the schedule editor', async ({ as }) => {
   const page = await as('manager')
   await page.goto(`/uprava/${SLUG}/raspored`)

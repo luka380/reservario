@@ -1,50 +1,6 @@
 import { expect, test } from './fixtures'
-import { ACCOUNTS, SLUG } from './accounts'
-import { businessDate, expectSignedIn } from './helpers'
-
-const API = 'http://localhost:8080/api'
-
-/**
- * Books straight against the API, as another device in the building would.
- *
- * Takes a time the server actually offers rather than inventing one. "Now plus forty
- * minutes" fails outside service hours, which is the restaurant being right and the test
- * being wrong — and it made the suite pass or fail depending on the hour it was run.
- */
-async function bookElsewhere(request: import('@playwright/test').APIRequestContext) {
-  const session = await request.post(`${API}/auth/login`, { data: ACCOUNTS.guest })
-  const { accessToken } = await session.json()
-  const id = await restaurantId(request)
-
-  // Tomorrow: booking into today only works while the restaurant is still serving, and the
-  // suite has to pass at midnight as well as at noon.
-  const iso = businessDate(1)
-  const [year, month, day] = iso.split('-').map(Number)
-  const date = { year: year!, month: month!, day: day! }
-
-  const offers = await request.get(
-    `${API}/restaurants/${id}/availability?date=${iso}&partySize=2`,
-  )
-  const available = (await offers.json()).offers ?? []
-  if (available.length === 0) return null
-
-  return request.post(`${API}/restaurants/${id}/reservations`, {
-    headers: { Authorization: `Bearer ${accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
-    data: {
-      date,
-      seatingAt: available[available.length - 1].seatingAt,
-      partySize: 2,
-      contactName: 'Uživo Provera',
-      contactPhone: '+381641110099',
-      source: 'WEB',
-    },
-  })
-}
-
-async function restaurantId(request: import('@playwright/test').APIRequestContext) {
-  const response = await request.get(`${API}/restaurants/${SLUG}`)
-  return (await response.json()).id.value
-}
+import { SLUG } from './accounts'
+import { bookThroughApi, businessDate, expectSignedIn } from './helpers'
 
 /**
  * A booking made anywhere reaches a screen that is already open.
@@ -63,7 +19,14 @@ test('a booking made elsewhere appears on the floor without a refresh', async ({
   const rows = staff.getByText(/Potvrđena/)
   const before = await rows.count()
 
-  const created = await bookElsewhere(request)
+  // Tomorrow: booking into today only works while the restaurant is still serving, and the
+  // suite has to pass at midnight as well as at noon.
+  const created = await bookThroughApi(request, {
+    as: 'guest',
+    date: businessDate(1),
+    contactName: 'Uživo Provera',
+    choose: (times) => times.at(-1),
+  })
   test.skip(created === null, 'nothing on offer tomorrow')
   expect(created!.ok(), await created!.text()).toBeTruthy()
 
