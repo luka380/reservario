@@ -26,7 +26,7 @@ object Containers {
     }
 
     val mongo: MongoDBContainer by lazy {
-        MongoDBContainer(DockerImageName.parse("mongo:8")).also { it.start() }
+        MongoDBContainer(DockerImageName.parse("mongo:7.0")).also { it.start() }
     }
 
     val redis: GenericContainer<*> by lazy {
