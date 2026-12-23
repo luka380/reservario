@@ -50,11 +50,15 @@ class ReservationLifecycleService(
             seated
         }!!
 
+    /** The party has left, so the table is free now rather than when their booking would have ended. */
     fun complete(id: UUID): Reservation =
         transactions.execute {
             val reservation = reservations.require(id)
             reservation.status.require(ReservationStatus.COMPLETED)
-            reservations.updateStatus(id, ReservationStatus.COMPLETED, Instant.now(clock))
+
+            val now = Instant.now(clock)
+            reservations.updateStatus(id, ReservationStatus.COMPLETED, now)
+            reservations.releaseFor(id, now)
             reservation.guestId?.let(guests::recordVisit)
             val completed = reservations.require(id)
             events.reservationChanged(completed, "completed")

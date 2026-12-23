@@ -127,6 +127,19 @@ class ReservationLifecycleIT {
         assertEquals(1, guests.find(reservation.guestId!!)!!.noShowCount)
     }
 
+    /** A party that leaves early leaves a free table, not one held until their booking runs out. */
+    @Test
+    fun `completing a visit frees the table straight away`() {
+        val first = book(name = "Prvi")
+        lifecycle.seat(first.id)
+
+        lifecycle.complete(first.id)
+        val second = book(name = "Drugi")
+
+        assertEquals(restaurant.seatingAt, second.seatingAt)
+        assertEquals(1, activeOccupancies())
+    }
+
     @Test
     fun `a completed reservation is final`() {
         val reservation = book()
