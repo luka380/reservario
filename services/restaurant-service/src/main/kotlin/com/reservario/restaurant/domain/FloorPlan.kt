@@ -33,6 +33,10 @@ data class Restaurant(
         requireField(SLUG.matches(slug), "slug", "Adresa: 3 do 60 malih slova bez kvačica, cifara i crtica")
         requireField(name.isNotBlank() && name.length <= MAX_NAME, "name", "Ime je obavezno, najviše $MAX_NAME znakova")
         requireField(description.orEmpty().length <= MAX_TEXT, "description", "Opis je predugačak")
+        requireField(phone.orEmpty().length <= MAX_PHONE, "phone", "Broj telefona je predugačak")
+        requireField(email == null || (email.length <= MAX_DETAIL && EMAIL.matches(email)), "email", "Email adresa nije ispravna")
+        requireField(addressLine.orEmpty().length <= MAX_DETAIL, "addressLine", "Adresa je predugačka")
+        requireField(city.orEmpty().length <= MAX_NAME, "city", "Ime grada je predugačko")
         requireField(timezone in ZoneId.getAvailableZoneIds(), "timezone", "Nepoznata vremenska zona: $timezone")
         requireField(CURRENCY.matches(currency), "currency", "Valuta mora biti troslovna oznaka, npr. RSD")
         requireField(bookingHorizonDays in 1..MAX_HORIZON, "bookingHorizonDays", "Rezervacije se primaju 1 do $MAX_HORIZON dana unapred")
@@ -47,10 +51,13 @@ data class Restaurant(
         const val RETIRED = "RETIRED"
         private const val MAX_NAME = 120
         private const val MAX_TEXT = 2000
+        private const val MAX_DETAIL = 254
+        private const val MAX_PHONE = 30
         private const val MAX_HORIZON = 365
         private const val MAX_PARTY = 200
         private val SLUG = Regex("[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]")
         private val CURRENCY = Regex("[A-Z]{3}")
+        private val EMAIL = Regex("^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$")
     }
 }
 

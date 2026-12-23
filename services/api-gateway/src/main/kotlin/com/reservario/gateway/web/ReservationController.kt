@@ -1,6 +1,5 @@
 package com.reservario.gateway.web
 
-import com.reservario.contracts.common.v1.PageRequest
 import com.reservario.contracts.reservation.v1.AssignTablesRequest
 import com.reservario.contracts.reservation.v1.BlockTableRequest
 import com.reservario.contracts.reservation.v1.CancelReservationRequest
@@ -156,8 +155,6 @@ class ReservationController(
         @PathVariable restaurantId: String,
         @RequestParam(required = false) date: String?,
         @RequestParam(required = false) status: String?,
-        @RequestParam(required = false) cursor: String?,
-        @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<String> {
         permissions.require("reservation:read", restaurantId)
         val request =
@@ -165,7 +162,6 @@ class ReservationController(
                 .newBuilder()
                 .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
                 .setStatus(status.orEmpty())
-                .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
         date?.takeIf(String::isNotBlank)?.let { request.date = Params.date(it) }
         return json.ok(clients.reservationService.listReservations(request.build(), currentCaller().metadata()))
     }
@@ -177,17 +173,13 @@ class ReservationController(
      * could read anyone else's dinner plans by changing a number in the URL.
      */
     @GetMapping("/me/reservations")
-    suspend fun mine(
-        @RequestParam(required = false) cursor: String?,
-        @RequestParam(defaultValue = "50") size: Int,
-    ): ResponseEntity<String> {
+    suspend fun mine(): ResponseEntity<String> {
         val token = requireCaller()
         return json.ok(
             clients.reservationService.listReservations(
                 ListReservationsRequest
                     .newBuilder()
                     .setGuestUserId(Params.uuid(token.subject.toString()))
-                    .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
                     .build(),
                 currentCaller().metadata(),
             ),
@@ -401,8 +393,6 @@ class ReservationController(
     suspend fun guests(
         @PathVariable restaurantId: String,
         @RequestParam(required = false) query: String?,
-        @RequestParam(required = false) cursor: String?,
-        @RequestParam(defaultValue = "25") size: Int,
     ): ResponseEntity<String> {
         permissions.require("reservation:read", restaurantId)
         return json.ok(
@@ -411,7 +401,6 @@ class ReservationController(
                     .newBuilder()
                     .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
                     .setQuery(query.orEmpty())
-                    .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
                     .build(),
                 currentCaller().metadata(),
             ),

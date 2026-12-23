@@ -56,7 +56,6 @@ class RestaurantController(
     suspend fun list(
         @RequestParam(required = false) query: String?,
         @RequestParam(required = false) city: String?,
-        @RequestParam(required = false) cursor: String?,
         @RequestParam(defaultValue = "20") size: Int,
     ): ResponseEntity<String> =
         json.ok(
@@ -65,7 +64,7 @@ class RestaurantController(
                     .newBuilder()
                     .setQuery(query.orEmpty())
                     .setCity(city.orEmpty())
-                    .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
+                    .setPage(PageRequest.newBuilder().setSize(size))
                     .build(),
                 currentCaller().metadata(),
             ),

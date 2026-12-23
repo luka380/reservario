@@ -60,7 +60,6 @@ class AccountController(
     @GetMapping("/notifications")
     suspend fun notifications(
         @RequestParam(defaultValue = "false") unreadOnly: Boolean,
-        @RequestParam(required = false) cursor: String?,
         @RequestParam(defaultValue = "30") size: Int,
     ): ResponseEntity<String> {
         requireCaller()
@@ -69,7 +68,7 @@ class AccountController(
                 ListNotificationsRequest
                     .newBuilder()
                     .setUnreadOnly(unreadOnly)
-                    .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
+                    .setPage(PageRequest.newBuilder().setSize(size))
                     .build(),
                 currentCaller().metadata(),
             ),
@@ -112,9 +111,6 @@ class AccountController(
     @GetMapping("/restaurants/{restaurantId}/users")
     suspend fun users(
         @PathVariable restaurantId: String,
-        @RequestParam(required = false) query: String?,
-        @RequestParam(required = false) cursor: String?,
-        @RequestParam(defaultValue = "25") size: Int,
     ): ResponseEntity<String> {
         permissions.require("user:manage", restaurantId)
         return json.ok(
@@ -122,8 +118,6 @@ class AccountController(
                 ListUsersRequest
                     .newBuilder()
                     .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
-                    .setQuery(query.orEmpty())
-                    .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
                     .build(),
                 currentCaller().metadata(),
             ),

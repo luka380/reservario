@@ -82,20 +82,23 @@ class AccountIT {
 
     private fun email() = "gost-${UUID.randomUUID()}@example.com"
 
+    private fun registration(
+        email: String,
+        name: String = "Marko Petrović",
+        phone: String = "",
+    ): RegisterCustomerRequest =
+        RegisterCustomerRequest
+            .newBuilder()
+            .setEmail(email)
+            .setPassword(PASSWORD)
+            .setDisplayName(name)
+            .setPhone(phone)
+            .build()
+
     private fun register(
         email: String = email(),
         name: String = "Marko Petrović",
-    ): AuthTokens =
-        call {
-            registerCustomer(
-                RegisterCustomerRequest
-                    .newBuilder()
-                    .setEmail(email)
-                    .setPassword(PASSWORD)
-                    .setDisplayName(name)
-                    .build(),
-            )
-        }
+    ): AuthTokens = call { registerCustomer(registration(email, name)) }
 
     private fun login(
         email: String,
@@ -280,6 +283,15 @@ class AccountIT {
         val verification = mailbox.waitFor(email, "Potvrdite").token()
 
         assertEquals(Status.Code.INVALID_ARGUMENT, refused { resetPassword(reset(verification, NEW_PASSWORD)) }.code)
+    }
+
+    @Test
+    fun `nothing in an account may be endless`() {
+        val endless = "1".repeat(5_000)
+
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { registerCustomer(registration("$endless@example.com")) }.code)
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { registerCustomer(registration(email(), name = endless)) }.code)
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { registerCustomer(registration(email(), phone = endless)) }.code)
     }
 
     // ---- finding a colleague ------------------------------------------------

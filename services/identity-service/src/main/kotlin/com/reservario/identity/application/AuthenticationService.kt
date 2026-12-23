@@ -73,6 +73,7 @@ class AuthenticationService(
         }
         if (displayName.isBlank()) throw DomainError.Invalid("displayName", "Ime je obavezno")
         if (displayName.length > MAX_NAME_LENGTH) throw DomainError.Invalid("displayName", "Ime je predugačko")
+        if (phone.orEmpty().length > MAX_PHONE_LENGTH) throw DomainError.Invalid("phone", "Broj telefona je predugačak")
 
         val user =
             UserAccount(
@@ -267,7 +268,7 @@ class AuthenticationService(
     private fun normalise(email: String) = email.trim().lowercase()
 
     private fun requireValidEmail(email: String) {
-        if (!EMAIL.matches(email)) throw DomainError.Invalid("email", "Neispravna email adresa")
+        if (email.length > MAX_EMAIL_LENGTH || !EMAIL.matches(email)) throw DomainError.Invalid("email", "Neispravna email adresa")
     }
 
     private fun invalidCredentials() = DomainError.Unauthenticated("Pogrešan email ili lozinka")
@@ -281,6 +282,8 @@ class AuthenticationService(
     private companion object {
         const val CUSTOMER_ROLE = "CUSTOMER"
         const val MAX_NAME_LENGTH = 120
+        const val MAX_EMAIL_LENGTH = 254
+        const val MAX_PHONE_LENGTH = 30
         val EMAIL = Regex("^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$")
     }
 }

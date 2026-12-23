@@ -1,8 +1,10 @@
 # What the services say, as they say it, and in English. {} stands for whatever they put there.
 Adresa '{}' je zauzeta. Izaberite drugu.	The address '{}' is taken. Choose another.
+Adresa je predugačka	The address is too long
 Adresa: 3 do 60 malih slova bez kvačica, cifara i crtica	Address: 3 to 60 lowercase letters without accents, digits and hyphens
 Beleška je predugačka	The note is too long
 Broj gostiju mora biti od 1 do {}	The number of guests must be from 1 to {}
+Broj telefona je predugačak	The phone number is too long
 Broj telefona nije ispravan	That is not a valid phone number
 Cena mora biti od 0 do {}	The price must be from 0 to {}
 Cena se ne može menjati unazad	A price cannot be changed in the past
@@ -23,6 +25,7 @@ Gost je dao manje nego što se naplaćuje	The guest gave less than what is being
 Gost nije ostavio email ni nalog. Pozovite ga telefonom.	The guest left neither an email nor an account. Call them instead.
 Gosti su već za stolom	The guests are already seated
 Ime cenovnika je obavezno	The price list needs a name
+Ime grada je predugačko	The name of the city is too long
 Ime je obavezno	A name is required
 Ime je obavezno, najviše {} znakova	A name is required, {} characters at most
 Ime je predugačko	The name is too long
@@ -60,6 +63,7 @@ Može da se vrati najviše {}	{} at most can be given back
 Možete menjati samo današnji raspored	You can only change today's schedule
 Na računu je već plaćeno više od toga	More than that has already been paid on the bill
 Na stolu ima neplaćenih računa ({})	There are unpaid bills at the table ({})
+na čekanju	pending
 Najmanji broj gostiju je bar 1	The smallest party is at least 1
 Najmanji broj gostiju je {}	The smallest party is {}
 Najveći broj gostiju: od {} do {}	The largest party: from {} to {}
@@ -113,10 +117,12 @@ Opseg {}-{} nije ispravan	The range {}-{} is not valid
 Opsezi {}-{} i {}-{} se preklapaju	The ranges {}-{} and {}-{} overlap
 Ostalo je da se plati {}	{} is left to pay
 Ostavite telefon ili email	Leave a phone number or an email
+otkazana	cancelled
 Ova uplata je već vraćena	This payment has already been given back
 Oznaka je predugačka	The label is too long
 Oznaka stola je obavezna	The table needs a label
 Oznake delova moraju biti različite	The parts need different labels
+označena kao nedolazak	marked as a no-show
 Period je već prošao	That period has passed
 Period mora trajati duže od nula minuta	The period must last longer than zero minutes
 Podela može biti EVENLY, BY_ITEM ili TOGETHER	A split can be EVENLY, BY_ITEM or TOGETHER
@@ -130,6 +136,7 @@ Popust ne može biti veći od 100%	A discount cannot be more than 100%
 Popust zahteva razlog	A discount needs a reason
 Poslednji prijem mora biti pre zatvaranja	The last seating must be before closing
 Potrebna je prijava	Sign in first
+potvrđena	confirmed
 Povraćaj zahteva razlog	A refund needs a reason
 Početak i kraj ne mogu biti isti	The start and the end cannot be the same
 Pre objavljivanja dodajte bar jedan sto	Add at least one table before publishing
@@ -202,6 +209,7 @@ Traži se više izbora nego što ih ima	More choices are asked for than there ar
 Trenutna lozinka nije tačna	The current password is wrong
 U grupi još ima jela ({}). Premestite ih ili ih uklonite.	There are still dishes in the group ({}). Move or remove them.
 U prostoru '{}' još ima stolova ({}). Premestite ih ili ih uklonite.	There are still tables in '{}' ({}). Move or remove them.
+u toku	in progress
 Ugao mora biti između -360 i 360	The angle must be between -360 and 360
 Uklonite popust sa podeljenih računa, pa ih ponovo podelite	Remove the discount from the split bills, then split them again
 Uloga {} se ne može dodeliti na nivou {}	The role {} cannot be given at the level {}
@@ -214,13 +222,8 @@ Za taj datum rezervacije još nisu otvorene	That date is not open for booking ye
 Zaduženje mora biti u okviru smene	The assignment must be within the shift
 Zaduženje mora trajati duže od nula minuta	The assignment must last longer than zero minutes
 Zahtev nije ispravan	The request is not valid
-Zbir mesta ({}) mora biti jednak kapacitetu stola ({})	The seats ({}) must add up to what the table seats ({})
-na čekanju	pending
-otkazana	cancelled
-označena kao nedolazak	marked as a no-show
-potvrđena	confirmed
-u toku	in progress
 završena	completed
+Zbir mesta ({}) mora biti jednak kapacitetu stola ({})	The seats ({}) must add up to what the table seats ({})
 {} je na računu na kojem je već nešto plaćeno	{} is on a bill that has been partly paid
 {} je podeljeno na više računa. Spojite račune, pa menjajte količinu.	{} is split between several bills. Put the bills back together, then change the quantity.
 {} je već u kuhinji. Stornirajte stavku ili dodajte novu.	The kitchen already has {}. Void it, or add another.
