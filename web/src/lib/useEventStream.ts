@@ -1,155 +1,131 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { renewToken } from '@/api/client'
 import { sessionSnapshot } from '@/auth/session'
+import { language } from '@/i18n'
 
 export type StreamState = 'connecting' | 'live' | 'reconnecting'
 
-export interface LiveEvent {
-  eventId: string
-  eventType: string
-  restaurantId: string
-  streamId: string
-  occurredAt: string
-  actor: string
-}
+const LONGEST_WAIT = 30_000
 
 /**
- * The live floor.
+ * Keeps a restaurant's screens up to date with what others do.
  *
- * Read with `fetch` rather than `EventSource`, because `EventSource` cannot send an
- * Authorization header — it can only carry cookies. The gateway authenticates from the
- * header, and the alternative, putting an access token in the query string, would write a
- * live credential into every proxy log and browser history between here and there.
+ * An event marks the cached answers it touches as out of date and they are fetched again, so
+ * the server's rules are not repeated here. After a gap everything is fetched again, because
+ * nobody knows what was missed.
  *
- * Each event invalidates the query keys it touches rather than patching cached objects by
- * hand. Patching means re-implementing, badly, rules the server already applies, and a
- * missed event leaves the screen quietly wrong. Invalidation costs a refetch, so a dropped
- * event costs a stale second and reconnection needs no replay logic at all.
+ * Read with `fetch` because `EventSource` cannot send an Authorization header, and a token in
+ * the address would end up in logs.
  */
-export function useEventStream(restaurantId: string | undefined, enabled = true): StreamState {
+export function useEventStream(restaurantId: string | undefined): StreamState {
   const queryClient = useQueryClient()
   const [state, setState] = useState<StreamState>('connecting')
-  const attempt = useRef(0)
 
   useEffect(() => {
-    if (!restaurantId || !enabled) return
-
+    if (!restaurantId) return
     const controller = new AbortController()
-    let retryTimer: ReturnType<typeof setTimeout> | null = null
-    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let failures = 0
+    let missed = false
 
-    const invalidate = (eventType: string) => {
-      for (const key of KEYS_FOR[eventType] ?? ['floor']) {
-        void queryClient.invalidateQueries({ queryKey: [key, restaurantId] })
-      }
+    const forget = (keys: string[]) => {
+      for (const key of keys) void queryClient.invalidateQueries({ queryKey: [key, restaurantId] })
+      // Restaurants are cached by their address, which an event does not carry.
+      if (keys.includes('restaurant')) void queryClient.invalidateQueries({ queryKey: ['restaurant'] })
     }
 
     const connect = async () => {
-      if (stopped) return
       try {
-        const token = sessionSnapshot().accessToken
-        const response = await fetch(`/api/restaurants/${restaurantId}/events`, {
-          headers: {
-            Accept: 'text/event-stream',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          signal: controller.signal,
-          credentials: 'include',
-        })
-        if (!response.ok || !response.body) throw new Error(`stream refused: ${response.status}`)
-
+        const body = await open(restaurantId, controller.signal)
+        if (missed) forget(ALL_KEYS)
+        missed = true
+        failures = 0
         setState('live')
-        attempt.current = 0
-        await readFrames(response.body, (frame) => {
-          // A comment frame carries no event; it is the gateway keeping the pipe visibly
-          // open, which is exactly what tells us the connection is still good.
-          setState('live')
-          if (frame.event) invalidate(frame.event)
+        await readFrames(body, (event) => {
+          if (event) forget(staleAfter(event))
         })
-        // The server closed the stream cleanly; treat it as a disconnect and come back.
-        throw new Error('stream ended')
-      } catch (failure) {
-        if (stopped || controller.signal.aborted) return
-        setState('reconnecting')
-        // Backing off matters: a gateway restart otherwise draws a reconnect storm from
-        // every screen in the building at the same instant.
-        const delay = Math.min(1000 * 2 ** attempt.current++, 30_000)
-        retryTimer = setTimeout(() => void connect(), delay)
-        if (import.meta.env.DEV) console.debug('live stream retrying', failure)
+      } catch {
+        failures += 1
       }
+      if (controller.signal.aborted) return
+      setState('reconnecting')
+      timer = setTimeout(() => void connect(), Math.min(1000 * 2 ** failures, LONGEST_WAIT))
     }
 
     void connect()
     return () => {
-      stopped = true
-      if (retryTimer) clearTimeout(retryTimer)
       controller.abort()
+      clearTimeout(timer)
     }
-  }, [restaurantId, enabled, queryClient])
+  }, [restaurantId, queryClient])
 
   return state
 }
 
-interface Frame {
-  event: string | null
-  data: string
+/** The server ends a stream when the token it was opened with runs out, so a 401 is routine. */
+async function open(restaurantId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const request = (token: string | null) =>
+    fetch(`/api/restaurants/${restaurantId}/events`, {
+      headers: { Accept: 'text/event-stream', 'Accept-Language': language(), Authorization: `Bearer ${token ?? ''}` },
+      signal,
+    })
+  let response = await request(sessionSnapshot().accessToken)
+  if (response.status === 401) response = await request(await renewToken())
+  if (!response.ok || !response.body) throw new Error(`stream refused: ${response.status}`)
+  return response.body
 }
 
-/**
- * Turns the byte stream into SSE frames.
- *
- * Small enough to own outright, and owning it is what lets the request carry a header.
- * Frames are separated by a blank line; a line beginning with `:` is a comment and carries
- * only the fact that the connection is alive.
- */
-export async function readFrames(
-  body: ReadableStream<Uint8Array>,
-  onFrame: (frame: Frame) => void,
-): Promise<void> {
+/** Splits server-sent events out of the bytes, passing on each one's name. */
+export async function readFrames(body: ReadableStream<Uint8Array>, onEvent: (event: string | null) => void): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-
   for (;;) {
     const { done, value } = await reader.read()
     if (done) return
     buffer += decoder.decode(value, { stream: true })
-
-    let split: number
-    while ((split = buffer.indexOf('\n\n')) !== -1) {
-      const block = buffer.slice(0, split)
-      buffer = buffer.slice(split + 2)
-
-      let event: string | null = null
-      const data: string[] = []
-      for (const line of block.split('\n')) {
-        if (line.startsWith(':')) continue
-        if (line.startsWith('event:')) event = line.slice(6).trim()
-        else if (line.startsWith('data:')) data.push(line.slice(5).trim())
-      }
-      onFrame({ event, data: data.join('\n') })
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop() ?? ''
+    for (const block of blocks) {
+      const name = block.split('\n').find((line) => line.startsWith('event:'))
+      onEvent(name ? name.slice('event:'.length).trim() : null)
     }
   }
 }
 
-/** Which cached questions a given event makes stale. */
-const KEYS_FOR: Record<string, string[]> = {
-  'reservation.confirmed': ['reservations', 'day-grid', 'floor'],
-  'reservation.changed': ['reservations', 'day-grid', 'floor'],
-  'reservation.cancelled': ['reservations', 'day-grid', 'floor'],
-  'reservation.seated': ['reservations', 'day-grid', 'floor', 'sessions'],
-  'reservation.completed': ['reservations', 'day-grid', 'floor', 'sessions'],
-  'reservation.no_show': ['reservations', 'day-grid', 'floor'],
-  'tables.reassigned': ['reservations', 'day-grid', 'floor'],
-  'table.blocked': ['day-grid', 'floor'],
-  'table.changed': ['floor-plan', 'floor'],
-  'table.retired': ['floor-plan', 'floor'],
-  'session.changed': ['sessions', 'session', 'floor'],
-  'order.lines_added': ['session', 'bills'],
-  'order.line_voided': ['session', 'bills'],
-  'course.fired': ['session'],
-  'payment.taken': ['bills', 'session'],
-  'receipt.issued': ['bills', 'session', 'sessions', 'floor'],
-  'businessday.materialized': ['days', 'day-grid'],
-  'businessday.overridden': ['days', 'day-grid'],
+const SEATING = ['reservations', 'day-grid', 'sessions', 'guests']
+const TILL = ['sessions', 'session', 'bills', 'receipts', 'takings']
+const DAY = ['days', 'day-grid', 'schedule-preview']
+const FLOOR = ['floor-plan', 'day-grid']
+const TEAM = ['staff', 'roster', 'users']
+
+/** What each kind of event makes out of date, by the first word of its name. */
+const STALE: Record<string, string[]> = {
+  reservation: SEATING,
+  tables: [...SEATING, 'floor-plan'],
+  guest: ['guests', 'reservations'],
+  session: [...TILL, ...SEATING],
+  lines: TILL,
+  line: TILL,
+  course: TILL,
+  bill: TILL,
+  discount: TILL,
+  payment: TILL,
+  receipt: TILL,
+  table: FLOOR,
+  area: FLOOR,
+  combination: FLOOR,
+  today: DAY,
+  businessday: DAY,
+  turntimes: ['turn-times', 'day-grid'],
+  staff: TEAM,
+  role: TEAM,
+  shift: TEAM,
+  assignment: TEAM,
+  restaurant: ['restaurant'],
 }
+
+const ALL_KEYS = [...new Set(Object.values(STALE).flat())]
+
+export const staleAfter = (eventType: string): string[] => [...(STALE[eventType.split('.')[0]!] ?? ALL_KEYS), 'timeline']

@@ -1,35 +1,30 @@
-import { useRef, useCallback } from 'react'
+import { useCallback, useRef } from 'react'
+import { ApiError } from './problem'
+
+/** The header that lets the server recognise a repeated attempt at the same thing. */
+export const idempotent = (key: string) => ({ headers: { 'Idempotency-Key': key } })
+
+/** After a refusal the person changes something, which makes the next press a new action. */
+const isRefusal = (failure: unknown) =>
+  failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.code !== 'IN_PROGRESS'
 
 /**
- * One key per user action, not per HTTP attempt.
+ * One key for one press of a button.
  *
- * This is the distinction the previous project got wrong: it generated the key inside the
- * request helper, so a retry carried a *new* key and the server treated it as a second
- * booking. The key identifies "the guest pressed Confirm this once", so it is created when
- * the action begins and reused for every attempt at it — including the automatic retry
- * after a token refresh — and thrown away only once the action succeeds.
+ * When an answer is lost on the way, pressing again repeats the same action with the same
+ * key, so a table is not booked and a bill is not paid twice.
  */
-export function newIdempotencyKey(): string {
-  return crypto.randomUUID()
-}
-
-export interface ActionKey {
-  /** The key for the attempt in progress, creating one if the action is starting. */
-  current(): string
-  /** Called after success, so the next press of the button is a new action. */
-  done(): void
-}
-
-export function useActionKey(): ActionKey {
+export function useActionKey() {
   const key = useRef<string | null>(null)
-  const current = useCallback(() => (key.current ??= newIdempotencyKey()), [])
-  const done = useCallback(() => {
-    key.current = null
+  return useCallback(async <T>(action: (key: string) => Promise<T>): Promise<T> => {
+    key.current ??= crypto.randomUUID()
+    try {
+      const result = await action(key.current)
+      key.current = null
+      return result
+    } catch (failure) {
+      if (isRefusal(failure)) key.current = null
+      throw failure
+    }
   }, [])
-  return { current, done }
-}
-
-/** The header, ready to spread into a request config. */
-export function idempotent(key: string) {
-  return { headers: { 'Idempotency-Key': key } }
 }

@@ -1,114 +1,112 @@
 import { formatInTimeZone } from 'date-fns-tz'
-import type { Money } from '@/api/gen/reservario/common/v1/common_pb.js'
-import type { BusinessDate } from '@/api/gen/reservario/common/v1/common_pb.js'
-import type { Timestamp } from '@bufbuild/protobuf/wkt'
+import { create } from '@bufbuild/protobuf'
+import i18n, { language } from '@/i18n'
+import { MoneySchema, type Money } from '@/api/gen/reservario/common/v1/common_pb.js'
+import type { IsoDate } from './dates'
 
-const LOCALE = 'sr-RS'
+/** Latin script asked for by name: plain `sr-RS` gives Cyrillic month names. */
+const locale = () => (language() === 'en' ? 'en-GB' : 'sr-Latn-RS')
 
-/**
- * A protobuf Timestamp as a Date.
- *
- * Seconds arrive as a bigint because an int64 does not fit a JS number safely. Instants in
- * this system are all within a few decades of now, so the conversion is exact — but the
- * conversion has to be written down once rather than guessed at each call site.
- */
-export function instantOf(timestamp: Timestamp | undefined): Date | undefined {
-  if (!timestamp) return undefined
-  return new Date(Number(timestamp.seconds) * 1000 + Math.floor(timestamp.nanos / 1e6))
+export function money(amountMinor: bigint | number, currency: string): Money {
+  return create(MoneySchema, { amountMinor: BigInt(amountMinor), currency })
 }
 
-/**
- * Money, in the currency it was priced in.
- *
- * The amount is minor units in an int64 — 486000 is 4.860,00 RSD — because a price that
- * has been through a floating point number is a price nobody can reconcile. `Intl` gets
- * the Serbian grouping and decimal separators right, which are the opposite of English.
- */
-export function formatMoney(money: Money | undefined): string {
-  if (!money) return ''
-  const amount = Number(money.amountMinor) / 100
-  return new Intl.NumberFormat(LOCALE, {
+export const minorOf = (amount: Money | undefined): number => Number(amount?.amountMinor ?? 0n)
+
+export function formatMoney(amount: Money | undefined): string {
+  if (!amount) return ''
+  return formatDecimal(minorOf(amount) / 100, amount.currency)
+}
+
+export function formatDecimal(amount: number, currency: string): string {
+  return new Intl.NumberFormat(locale(), {
     style: 'currency',
-    currency: money.currency || 'RSD',
+    currency: currency || 'RSD',
+    currencyDisplay: 'code',
     minimumFractionDigits: 2,
-  }).format(amount)
+  })
+    .format(amount)
+    .replaceAll('\u00a0', ' ')
 }
 
-/** The same, without the currency — for a column where the unit is in the header. */
-export function formatAmount(money: Money | undefined): string {
-  if (!money) return ''
-  return new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2 }).format(
-    Number(money.amountMinor) / 100,
-  )
-}
-
-/**
- * A time in the *restaurant's* zone, not the browser's.
- *
- * A guest booking a Belgrade table from a laptop still set to London must see the hour
- * they will actually arrive. Everything crossing the wire is an instant; the zone is a
- * property of the restaurant and is applied only for display.
- */
-export function formatTime(instant: Date | string | undefined, timeZone: string): string {
-  if (!instant) return ''
-  return formatInTimeZone(new Date(instant), timeZone, 'HH:mm')
-}
-
-export function formatDateTime(instant: Date | string | undefined, timeZone: string): string {
-  if (!instant) return ''
-  return formatInTimeZone(new Date(instant), timeZone, 'dd.MM.yyyy. HH:mm')
-}
-
-export function formatDate(instant: Date | string | undefined, timeZone: string): string {
-  if (!instant) return ''
-  return formatInTimeZone(new Date(instant), timeZone, 'dd.MM.yyyy.')
-}
-
-/** True when the reader's clock disagrees with the restaurant's, so the UI can say so. */
-export function zoneDiffers(timeZone: string): boolean {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone !== timeZone
-}
-
-/** A business date is a calendar date the restaurant owns; it has no zone of its own. */
-export function businessDateToIso(date: BusinessDate | undefined): string {
-  if (!date) return ''
-  return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
-}
-
-export function formatBusinessDate(date: BusinessDate | undefined): string {
-  if (!date) return ''
-  return `${String(date.day).padStart(2, '0')}.${String(date.month).padStart(2, '0')}.${date.year}.`
-}
-
-export function isoToday(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+/** Money as a field shows it, to be read back by [parseAmount]. */
+export function amountText(amount: Money | undefined): string {
+  if (!amount) return ''
+  const minor = minorOf(amount)
+  return (minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2)).replace('.', ',')
 }
 
 /**
- * Serbian counts agree with their noun.
+ * What somebody typed as an amount of money, in minor units, or null when it is not one.
  *
- * 1 osoba, 2–4 osobe, 5+ osoba — and 11–14 take the last form despite ending in 1–4,
- * which is the rule an English-shaped pluralisation always gets wrong.
+ * Both `1.200,50` and `1,200.50` are understood: the last separator is the decimal one unless
+ * exactly three digits follow it, which no amount of money has.
  */
-export function people(count: number): string {
-  const lastTwo = count % 100
-  const last = count % 10
-  if (lastTwo >= 11 && lastTwo <= 14) return `${count} osoba`
-  if (last === 1) return `${count} osoba`
-  if (last >= 2 && last <= 4) return `${count} osobe`
-  return `${count} osoba`
+export function parseAmount(text: string): number | null {
+  const compact = text.replace(/\s/g, '')
+  const parts = /^(\d+(?:[.,]\d{3})*)(?:([.,])(\d{1,2}))?$/.exec(compact)
+  // The same sign cannot both group the thousands and start the decimals.
+  if (!parts || (parts[2] && parts[1]!.includes(parts[2]))) return null
+  const whole = parts[1]!.replace(/[.,]/g, '')
+  const minor = Number(whole) * 100 + Number((parts[3] ?? '').padEnd(2, '0'))
+  return Number.isSafeInteger(minor) ? minor : null
 }
 
-/**
- * A quantity, the way a till should print it.
- *
- * Quantities cross the wire as decimal text — "1.000", "0.500" — because a half bottle is a
- * real thing and a float is not a safe way to carry one. Printed raw it reads as "1.000×",
- * which looks like a thousand.
- */
+/** A quantity or a percentage crosses the wire as decimal text, `1.000`. */
 export function formatQuantity(quantity: string): string {
   const value = Number(quantity)
   if (!Number.isFinite(value)) return quantity
-  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 3 }).format(value)
+  return new Intl.NumberFormat(locale(), { maximumFractionDigits: 3 }).format(value)
 }
+
+/** What somebody typed as a quantity or percentage, as the decimal text the server reads. */
+export function parseDecimal(text: string): string | null {
+  const plain = text.trim().replace(',', '.')
+  return /^\d+(\.\d{1,3})?$/.test(plain) ? plain : null
+}
+
+export function formatTime(instant: Date | string | number | undefined, timezone: string): string {
+  if (instant === undefined || instant === '') return ''
+  return formatInTimeZone(new Date(instant), timezone, 'HH:mm')
+}
+
+/** Every time on screen is the restaurant's, wherever the reader is. */
+export function formatDateTime(instant: Date | string | undefined, timezone: string): string {
+  if (!instant) return ''
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: timezone,
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(instant))
+}
+
+export function formatDay(date: IsoDate, style: 'short' | 'long' = 'long'): string {
+  if (!date) return ''
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: 'UTC',
+    weekday: style,
+    day: 'numeric',
+    month: style,
+    ...(style === 'long' ? { year: 'numeric' as const } : {}),
+  }).format(new Date(`${date}T12:00:00Z`))
+}
+
+/** Monday first. */
+export function weekdayName(index: number, style: 'short' | 'long' = 'short'): string {
+  return new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', weekday: style }).format(new Date(Date.UTC(2024, 0, 1 + index)))
+}
+
+/** True when the reader's clock disagrees with the restaurant's right now. */
+export function zoneDiffers(timezone: string): boolean {
+  const now = new Date()
+  const mine = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return formatInTimeZone(now, timezone, 'xxx') !== formatInTimeZone(now, mine, 'xxx')
+}
+
+/** `1 osoba`, `2 osobe`, `5 osoba`. The forms are in the catalogue. */
+export const people = (count: number): string => i18n.t('app.people', { count })

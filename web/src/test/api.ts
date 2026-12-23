@@ -5,14 +5,14 @@ export interface FakeCall {
   method: string
   url: string
   body: unknown
+  params?: Record<string, unknown>
 }
 
 /**
  * Answers the API from a table of routes, recording what was asked.
  *
- * Swapped in at the axios adapter rather than by mocking `endpoints.ts`, so a component test
- * still goes through the real paths, the real interceptors and the real protobuf decoding —
- * which is where the client has actually been wrong before.
+ * Swapped in at the axios adapter rather than by mocking the client, so a component test
+ * still goes through the real paths, the real interceptors and the real protobuf decoding.
  */
 export function fakeApi(routes: Record<string, (body: unknown) => unknown>): FakeCall[] {
   const calls: FakeCall[] = []
@@ -22,9 +22,10 @@ export function fakeApi(routes: Record<string, (body: unknown) => unknown>): Fak
     const method = (config.method ?? 'get').toUpperCase()
     const url = config.url ?? ''
     const body: unknown = typeof config.data === 'string' ? JSON.parse(config.data) : config.data
-    calls.push({ method, url, body })
+    calls.push({ method, url, body, params: config.params as Record<string, unknown> | undefined })
 
     const route = routes[`${method} ${url}`]
+    // Null is what an endpoint with nothing to say answers.
     const data = route ? route(body) : { title: 'NOT_FOUND', status: 404, detail: `${method} ${url}` }
     const status = (data as { status?: unknown } | null)?.status
     const response = {

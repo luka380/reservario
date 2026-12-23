@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { AxiosAdapter, AxiosRequestConfig } from 'axios'
-import { auth, http, resetAuthState, setSessionLostHandler } from '../client'
+import { auth, http } from '../client'
 import { useSession } from '@/auth/session'
 
 const PROFILE = {
@@ -47,9 +47,9 @@ function adapterFor(handle: (config: AxiosRequestConfig) => unknown): {
 
 describe('the api client', () => {
   beforeEach(() => {
-    resetAuthState()
-    useSession.setState({ accessToken: 'expired-token', profile: null, restored: true })
-    setSessionLostHandler(() => {})
+    localStorage.clear()
+    localStorage.setItem('reservario.signed-in', '1')
+    useSession.setState({ accessToken: 'expired-token', profile: null })
   })
 
   it('refreshes once when several requests fail at the same moment', async () => {
@@ -80,8 +80,6 @@ describe('the api client', () => {
   })
 
   it('signs the user out when the refresh itself fails', async () => {
-    const lost = vi.fn()
-    setSessionLostHandler(lost)
     const { adapter } = adapterFor((config) =>
       config.url === '/auth/refresh'
         ? { status: 401, data: { title: 'UNAUTHENTICATED', status: 401, detail: 'opozvana' } }
@@ -92,7 +90,6 @@ describe('the api client', () => {
     await expect(http.get('/notifications')).rejects.toThrow()
 
     expect(useSession.getState().accessToken).toBeNull()
-    expect(lost).toHaveBeenCalledOnce()
   })
 
   it('does not retry a request that has already been retried', async () => {
@@ -116,7 +113,9 @@ describe('the api client', () => {
     }))
     http.defaults.adapter = adapter
 
-    expect(await auth.restore()).toBeNull()
+    await auth.restore()
+
+    expect(useSession.getState().accessToken).toBeNull()
     expect(calls).toHaveLength(1)
   })
 
@@ -131,11 +130,48 @@ describe('the api client', () => {
     http.defaults.adapter = adapter
 
     // What a page load does under StrictMode, plus a query that got its 401 first.
-    const [first, second] = await Promise.all([auth.restore(), auth.restore(), http.get('/notifications')])
+    await Promise.all([auth.restore(), auth.restore(), http.get('/notifications')])
 
-    expect(first?.accessToken).toBe('fresh')
-    expect(second?.accessToken).toBe('fresh')
+    expect(useSession.getState().accessToken).toBe('fresh')
     expect(calls.filter((c) => c.url === '/auth/refresh')).toHaveLength(1)
+  })
+
+  it('keeps the session when the server cannot be reached', async () => {
+    const { adapter } = adapterFor((config) => (config.url === '/auth/refresh' ? { status: 503, data: '' } : { status: 401, data: { title: 'UNAUTHENTICATED' } }))
+    http.defaults.adapter = adapter
+
+    await expect(http.get('/notifications')).rejects.toThrow()
+
+    expect(useSession.getState().accessToken).toBe('expired-token')
+  })
+
+  it('repeats an attempt whose answer never came, and starts a new one after an answer', async () => {
+    let answer = 503
+    const { adapter, calls } = adapterFor(() => ({
+      status: answer,
+      data: { accessToken: 'fresh', expiresInSeconds: 900, profile: PROFILE },
+    }))
+    http.defaults.adapter = adapter
+
+    // The page was reloaded before the first answer: the next load has to say it is the same try.
+    await expect(auth.restore()).rejects.toThrow()
+    answer = 200
+    await auth.restore()
+    await auth.restore()
+
+    const attempts = calls.map((call) => (JSON.parse(call.data as string) as { attemptId: string }).attemptId)
+    expect(attempts[1]).toBe(attempts[0])
+    expect(attempts[2]).not.toBe(attempts[0])
+  })
+
+  it('asks for nothing when nobody has signed in on this browser', async () => {
+    localStorage.clear()
+    const { adapter, calls } = adapterFor(() => ({ status: 401, data: {} }))
+    http.defaults.adapter = adapter
+
+    await auth.restore()
+
+    expect(calls).toHaveLength(0)
   })
 
   it('decodes an int64 that arrived as a JSON string', async () => {

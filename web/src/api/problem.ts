@@ -1,12 +1,7 @@
 import axios from 'axios'
+import i18n from '@/i18n'
 
-/**
- * An RFC 9457 problem detail, as the gateway sends it.
- *
- * The extra members matter more than the status: `alternatives` is what turns a taken
- * table from a dead end into a list of other times, and `permission` is what lets a
- * disabled button say which permission it wants.
- */
+/** An RFC 9457 problem, as the gateway sends it. `title` is the code, `detail` a sentence to show. */
 export interface Problem {
   type: string
   title: string
@@ -18,13 +13,13 @@ export interface Problem {
   permission?: string
   retryAfter?: string
   field?: string
-  date?: string
 }
 
+/** Every failure that reaches a screen is one of these. */
 export class ApiError extends Error {
   constructor(
     readonly problem: Problem,
-    readonly correlationId: string | null,
+    readonly correlationId: string | null = null,
   ) {
     super(problem.detail || problem.title)
     this.name = 'ApiError'
@@ -44,32 +39,32 @@ export class ApiError extends Error {
   }
 }
 
-const FALLBACK: Problem = {
-  type: '/errors/unknown',
-  title: 'UNKNOWN',
-  status: 0,
-  detail: 'Server nije dostupan. Proverite vezu i pokušajte ponovo.',
-}
+export const isStatus = (failure: unknown, ...statuses: number[]): boolean =>
+  failure instanceof ApiError && statuses.includes(failure.status)
 
-/**
- * Every failure reaching the UI is an ApiError.
- *
- * A component should never have to ask whether it is holding an Axios error, a network
- * failure or a problem document — it asks for a code and a message.
- */
 export function toApiError(failure: unknown): ApiError {
   if (failure instanceof ApiError) return failure
   if (!axios.isAxiosError(failure)) {
-    return new ApiError({ ...FALLBACK, detail: String(failure) }, null)
+    return new ApiError({ type: '/errors/unexpected', title: 'INTERNAL', status: 0, detail: '' })
   }
-
-  const correlationId = (failure.response?.headers?.['x-correlation-id'] as string) ?? null
-  const body = failure.response?.data as Partial<Problem> | undefined
-  if (body && typeof body === 'object' && typeof body.title === 'string') {
-    return new ApiError({ ...FALLBACK, ...body }, correlationId)
+  const { response } = failure
+  const correlationId = (response?.headers?.['x-correlation-id'] as string | undefined) ?? null
+  const body = response?.data as Partial<Problem> | undefined
+  if (response && typeof body?.title === 'string') {
+    return new ApiError(
+      { type: '', detail: '', ...body, title: body.title, status: body.status ?? response.status },
+      correlationId,
+    )
   }
   return new ApiError(
-    { ...FALLBACK, status: failure.response?.status ?? 0, detail: FALLBACK.detail },
+    { type: '/errors/unreachable', title: 'UNREACHABLE', status: response?.status ?? 0, detail: '' },
     correlationId,
   )
+}
+
+/** The sentence to show: the server's own when it sent one, otherwise ours for the code. */
+export function messageOf(failure: unknown): string {
+  const error = toApiError(failure)
+  if (error.problem.detail && error.status < 500) return error.problem.detail
+  return i18n.t([`errors.${error.code}`, 'errors.INTERNAL'])
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFrames } from '../useEventStream'
+import { readFrames, staleAfter } from '../useEventStream'
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -12,16 +12,14 @@ function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
 }
 
 describe('reading the live stream', () => {
-  it('reads a named event with its payload', async () => {
+  it('reads the name of an event', async () => {
     const frames: unknown[] = []
     await readFrames(
       streamOf('event:reservation.seated\ndata:{"eventType":"reservation.seated"}\n\n'),
       (f) => frames.push(f),
     )
 
-    expect(frames).toEqual([
-      { event: 'reservation.seated', data: '{"eventType":"reservation.seated"}' },
-    ])
+    expect(frames).toEqual(['reservation.seated'])
   })
 
   it('survives a frame arriving in pieces', async () => {
@@ -30,7 +28,7 @@ describe('reading the live stream', () => {
     const frames: unknown[] = []
     await readFrames(streamOf('event:table.bl', 'ocked\ndata:{"a"', ':1}\n\n'), (f) => frames.push(f))
 
-    expect(frames).toEqual([{ event: 'table.blocked', data: '{"a":1}' }])
+    expect(frames).toEqual(['table.blocked'])
   })
 
   it('reads several frames from one chunk', async () => {
@@ -41,9 +39,37 @@ describe('reading the live stream', () => {
   })
 
   it('treats a comment as a heartbeat carrying no event', async () => {
-    const frames: { event: string | null }[] = []
+    const frames: (string | null)[] = []
     await readFrames(streamOf(':connected\n\n:ping\n\n'), (f) => frames.push(f))
 
-    expect(frames.map((f) => f.event)).toEqual([null, null])
+    expect(frames).toEqual([null, null])
+  })
+})
+
+describe('what an event makes out of date', () => {
+  // The names are the ones the services publish, not ones that sound right.
+  it.each([
+    ['session.opened', 'sessions'],
+    ['lines.added', 'session'],
+    ['line.voided', 'bills'],
+    ['payment.taken', 'bills'],
+    ['bill.settled', 'takings'],
+    ['reservation.confirmed', 'reservations'],
+    ['reservation.seated', 'day-grid'],
+    ['tables.assigned', 'reservations'],
+    ['table.divided', 'floor-plan'],
+    ['table.blocked', 'day-grid'],
+    ['businessday.overridden', 'days'],
+    ['today.edited', 'day-grid'],
+    ['turntimes.changed', 'turn-times'],
+    ['shift.published', 'roster'],
+    ['staff.deactivated', 'staff'],
+    ['restaurant.changed', 'restaurant'],
+  ])('%s refreshes %s', (event, key) => {
+    expect(staleAfter(event)).toContain(key)
+  })
+
+  it('refreshes everything for a name it does not know', () => {
+    expect(staleAfter('something.new')).toEqual(expect.arrayContaining(['reservations', 'sessions', 'floor-plan', 'timeline']))
   })
 })

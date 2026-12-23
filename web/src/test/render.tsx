@@ -5,7 +5,12 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { create } from '@bufbuild/protobuf'
 import '@/i18n'
 import { UserProfileSchema } from '@/api/gen/reservario/identity/v1/identity_service_pb.js'
+import { RestaurantSchema } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
+import { decode } from '@/api/decode'
+import { allows } from '@/auth/permissions'
 import { useSession } from '@/auth/session'
+import { HereContext } from '@/routes/here'
+import { RESTAURANT } from './data'
 
 /** The path the app is on, readable from a test. */
 function Where() {
@@ -28,6 +33,7 @@ export function profileOf(...scopes: { restaurantId?: string; roles: string[] }[
   return create(UserProfileSchema, {
     id: { value: 'user-1' },
     displayName: 'Ana Jovanović',
+    emailVerified: true,
     scopes: scopes.map(({ restaurantId, roles }) => ({
       ...(restaurantId ? { restaurantId: { value: restaurantId } } : {}),
       roles,
@@ -36,5 +42,26 @@ export function profileOf(...scopes: { restaurantId?: string; roles: string[] }[
 }
 
 export function signInAs(...scopes: Parameters<typeof profileOf>) {
-  useSession.setState({ accessToken: 'token', profile: profileOf(...scopes), restored: true })
+  useSession.setState({ accessToken: 'token', profile: profileOf(...scopes) })
+}
+
+/** Puts a piece of a staff or management page at a restaurant, for somebody with these permissions. */
+export function renderHere(ui: ReactNode, ...permissions: string[]) {
+  const restaurant = decode(RestaurantSchema, RESTAURANT)
+  return renderAt(
+    '/',
+    <HereContext
+      value={{
+        restaurant,
+        id: restaurant.id!.value,
+        slug: restaurant.slug,
+        timezone: restaurant.timezone,
+        currency: restaurant.currency,
+        can: (permission) => allows({ roles: [], permissions }, permission),
+        live: 'live',
+      }}
+    >
+      {ui}
+    </HereContext>,
+  )
 }

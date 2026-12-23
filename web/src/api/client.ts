@@ -1,26 +1,18 @@
-import axios, {
-  type AxiosInstance,
-  type AxiosRequestConfig,
-  type InternalAxiosRequestConfig,
-} from 'axios'
-import { sessionSnapshot, useSession } from '@/auth/session'
+import axios, { type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
+import { mayHaveSession, sessionSnapshot, useSession } from '@/auth/session'
+import { language } from '@/i18n'
 import { decode } from './decode'
-import { ApiError, toApiError } from './problem'
-import {
-  type AuthTokens,
-  UserProfileSchema,
-} from '@/api/gen/reservario/identity/v1/identity_service_pb.js'
+import { isStatus, toApiError } from './problem'
+import { UserProfileSchema, type UserProfile } from '@/api/gen/reservario/identity/v1/identity_service_pb.js'
 
-const BASE_URL = import.meta.env['VITE_API_URL'] ?? '/api'
-
-/** Marks a request that has already been retried once, so a loop cannot form. */
-interface Retryable extends InternalAxiosRequestConfig {
-  __retried?: boolean
-  __skipAuthRefresh?: boolean
+interface RequestOptions extends AxiosRequestConfig {
+  /** For requests whose 401 means "wrong password" or "no session", not "token expired". */
+  skipRefresh?: boolean
 }
+type Attempt = InternalAxiosRequestConfig & RequestOptions & { retried?: boolean }
 
-export const http: AxiosInstance = axios.create({
-  baseURL: BASE_URL,
+export const http = axios.create({
+  baseURL: import.meta.env['VITE_API_URL'] ?? '/api',
   // The refresh token is an httpOnly cookie; without this the browser never sends it.
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
@@ -29,139 +21,125 @@ export const http: AxiosInstance = axios.create({
 http.interceptors.request.use((config) => {
   const token = sessionSnapshot().accessToken
   if (token) config.headers.Authorization = `Bearer ${token}`
+  config.headers['Accept-Language'] = language()
   return config
 })
-
-/**
- * The refresh in flight, if any.
- *
- * One promise shared by everybody who needs a new token: every request that got a 401, and
- * the restore that runs when the page loads. A screen that fires six queries at once performs
- * one refresh and not six. Six would be worse than wasteful: refresh tokens rotate, so the
- * second one to arrive presents a token the first already spent — which identity-service
- * correctly reads as theft and revokes the whole family, signing the user out for doing
- * nothing but loading a page.
- */
-let refreshInFlight: Promise<Session> | null = null
-
-function refreshSession(): Promise<Session> {
-  refreshInFlight ??= oneTabAtATime(async () => {
-    const { data } = await http.post<unknown>(
-      '/auth/refresh',
-      {},
-      { __skipAuthRefresh: true } as AxiosRequestConfig,
-    )
-    return toSession(data)
-  }).finally(() => {
-    refreshInFlight = null
-  })
-  return refreshInFlight
-}
-
-/**
- * The cookie is shared by every tab, and the promise above is not. Browsers without Web Locks
- * go straight ahead, which is what all of them used to do.
- */
-async function oneTabAtATime(refresh: () => Promise<Session>): Promise<Session> {
-  return 'locks' in navigator ? await navigator.locks.request('reservario-refresh', refresh) : refresh()
-}
-
-/** Set by the router so a dead session lands on the login screen instead of a blank page. */
-let onSessionLost: (() => void) | null = null
-
-export function setSessionLostHandler(handler: () => void) {
-  onSessionLost = handler
-}
-
-async function refreshAccessToken(): Promise<string> {
-  try {
-    const session = await refreshSession()
-    useSession.getState().signedIn(session.accessToken, session.profile)
-    return session.accessToken
-  } catch (failure) {
-    useSession.getState().signedOut()
-    onSessionLost?.()
-    throw toApiError(failure)
-  }
-}
 
 http.interceptors.response.use(
   (response) => response,
   async (failure: unknown) => {
     if (!axios.isAxiosError(failure) || !failure.config) throw toApiError(failure)
-    const config = failure.config as Retryable
+    const attempt = failure.config as Attempt
+    const expired = failure.response?.status === 401 && !attempt.retried && !attempt.skipRefresh
+    if (!expired || !sessionSnapshot().accessToken) throw toApiError(failure)
 
-    const recoverable =
-      failure.response?.status === 401 && !config.__retried && !config.__skipAuthRefresh
-    if (!recoverable) throw toApiError(failure)
-
-    config.__retried = true
-    const token = await refreshAccessToken()
-    config.headers.Authorization = `Bearer ${token}`
-    return http.request(config)
+    attempt.retried = true
+    attempt.headers.Authorization = `Bearer ${await renewToken()}`
+    return http.request(attempt)
   },
 )
 
-/** Exposed for tests, which need each case to start with no refresh half-done. */
-export function resetAuthState() {
-  refreshInFlight = null
-}
-
-// ---- the shapes the auth endpoints return -----------------------------------
+const unauthenticated: RequestOptions = { skipRefresh: true }
 
 export interface Session {
   accessToken: string
-  expiresInSeconds: number
-  profile: ReturnType<typeof decode<typeof UserProfileSchema>>
+  profile: UserProfile
 }
 
 function toSession(data: unknown): Session {
-  const body = data as { accessToken: string; expiresInSeconds: number; profile: unknown }
-  return {
-    accessToken: body.accessToken,
-    expiresInSeconds: body.expiresInSeconds,
-    profile: decode(UserProfileSchema, body.profile),
+  const body = data as { accessToken: string; profile: unknown }
+  return { accessToken: body.accessToken, profile: decode(UserProfileSchema, body.profile) }
+}
+
+const ATTEMPT = 'reservario.refresh-attempt'
+
+/**
+ * Names this use of the refresh token until its answer has arrived.
+ *
+ * The token works once. When a page is closed before the answer comes, the next load repeats
+ * the same attempt and the server knows it for the same one, rather than for a stolen token.
+ */
+function attemptId(): string {
+  try {
+    const kept = localStorage.getItem(ATTEMPT)
+    if (kept) return kept
+    const fresh = crypto.randomUUID()
+    localStorage.setItem(ATTEMPT, fresh)
+    return fresh
+  } catch {
+    return crypto.randomUUID()
+  }
+}
+
+function attemptSettled() {
+  try {
+    localStorage.removeItem(ATTEMPT)
+  } catch {
+    // Nothing was kept.
+  }
+}
+
+/**
+ * One refresh at a time: in this tab through the shared promise, and across tabs through a
+ * lock, because they share the cookie. Two at once would spend the same token twice.
+ */
+let inFlight: Promise<Session> | null = null
+
+function refresh(): Promise<Session> {
+  inFlight ??= oneTabAtATime(async () => {
+    try {
+      const { data } = await http.post<unknown>('/auth/refresh', { attemptId: attemptId() }, unauthenticated)
+      attemptSettled()
+      return toSession(data)
+    } catch (failure) {
+      if (isStatus(failure, 401)) attemptSettled()
+      throw failure
+    }
+  }).finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+const oneTabAtATime = async (work: () => Promise<Session>): Promise<Session> =>
+  'locks' in navigator ? await navigator.locks.request('reservario-refresh', work) : work()
+
+/** Only the server saying so ends a session. Not reaching it does not. */
+export async function renewToken(): Promise<string> {
+  try {
+    const session = await refresh()
+    useSession.getState().signedIn(session.accessToken, session.profile)
+    return session.accessToken
+  } catch (failure) {
+    if (isStatus(failure, 401)) useSession.getState().signedOut()
+    throw failure
   }
 }
 
 export const auth = {
-  async register(input: {
-    email: string
-    password: string
-    displayName: string
-    phone?: string
-  }): Promise<Session> {
-    const { data } = await http.post('/auth/register', input, {
-      __skipAuthRefresh: true,
-    } as AxiosRequestConfig)
-    return toSession(data)
-  },
+  register: async (input: { email: string; password: string; displayName: string; phone?: string }) =>
+    toSession((await http.post('/auth/register', input, unauthenticated)).data),
 
-  async login(input: { email: string; password: string }): Promise<Session> {
-    const { data } = await http.post('/auth/login', input, {
-      __skipAuthRefresh: true,
-    } as AxiosRequestConfig)
-    return toSession(data)
-  },
+  login: async (input: { email: string; password: string }) =>
+    toSession((await http.post('/auth/login', input, unauthenticated)).data),
 
-  /**
-   * Restores a session from the cookie on a cold load.
-   *
-   * A failure here is the ordinary case for a visitor who has never signed in, so it
-   * resolves to null rather than throwing into an error boundary.
-   */
-  async restore(): Promise<Session | null> {
+  /** Picks up where the last page left off. Throws only when it could not find out. */
+  async restore(): Promise<void> {
+    if (!mayHaveSession()) return
     try {
-      return await refreshSession()
-    } catch {
-      return null
+      await renewToken()
+    } catch (failure) {
+      if (!isStatus(failure, 401)) throw failure
     }
   },
 
-  async logout(): Promise<void> {
-    await http.post('/auth/logout', {}, { __skipAuthRefresh: true } as AxiosRequestConfig)
-  },
+  logout: () => http.post('/auth/logout', {}, unauthenticated),
+  logoutEverywhere: () => http.post('/auth/logout-everywhere'),
+  forgotten: (email: string) => http.post('/auth/password/forgotten', { email }, unauthenticated),
+  resetPassword: (token: string, newPassword: string) =>
+    http.post('/auth/password/reset', { token, newPassword }, unauthenticated),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    http.post('/auth/password/change', { currentPassword, newPassword }),
+  sendVerification: () => http.post('/auth/email/send-link'),
+  verifyEmail: (token: string) => http.post('/auth/email/verify', { token }, unauthenticated),
 }
-
-export type { AuthTokens }
-export { ApiError }

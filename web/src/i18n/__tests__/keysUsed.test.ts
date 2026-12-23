@@ -8,47 +8,39 @@ type Tree = { [key: string]: string | Tree }
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry)
-    if (statSync(path).isDirectory()) return entry === 'gen' ? [] : sourceFiles(path)
-    return /\.tsx?$/.test(entry) && !entry.includes('.test.') ? [path] : []
+    if (statSync(path).isDirectory()) return ['gen', '__tests__'].includes(entry) ? [] : sourceFiles(path)
+    return /\.tsx?$/.test(entry) ? [path] : []
   })
 }
 
-/** Every literal key passed to t(), with the file it came from. */
-function keysUsed(): { key: string; file: string }[] {
-  return sourceFiles('src').flatMap((file) => {
-    const source = readFileSync(file, 'utf8')
-    return [...source.matchAll(/\bt\(\s*'([a-zA-Z][\w.]*)'/g)].map((match) => ({
-      key: match[1]!,
-      file,
-    }))
-  })
-}
+const keysOf = (tree: Tree, prefix = ''): string[] =>
+  Object.entries(tree).flatMap(([key, value]) => (typeof value === 'string' ? [prefix + key] : keysOf(value, `${prefix}${key}.`)))
 
-function lookup(key: string): string | Tree | undefined {
-  return key.split('.').reduce<string | Tree | undefined>((node, part) => {
-    if (node === undefined || typeof node === 'string') return undefined
-    return node[part]
-  }, sr as Tree)
-}
+/** A sentence with a number in it has a form for each kind of number, and is asked for without it. */
+const catalogue = new Set(keysOf(sr).map((key) => key.replace(/_(one|few|other)$/, '')))
 
-/**
- * A key that resolves to a group, not a string, renders as a raw error in the interface.
- *
- * `t('pos.method')` shipped as the label of a payment dropdown and printed
- * "key 'pos.method (sr)' returned an object instead of string" onto the till, because
- * `pos.method` is the group holding CASH, CARD and VOUCHER. Reusing a nearby key as a label
- * is easy to do and invisible until someone opens that screen.
- */
-describe('the keys the code actually uses', () => {
-  it('all exist in the catalogue', () => {
-    const missing = keysUsed().filter(({ key }) => lookup(key) === undefined)
+const sources = sourceFiles('src').map((file) => ({ file, text: readFileSync(file, 'utf8') }))
 
-    expect(missing.map((m) => `${m.key} (${m.file})`)).toEqual([])
+/** Every quoted text that starts like a key, because a call may choose between two. */
+const used = sources.flatMap(({ file, text }) =>
+  [...text.matchAll(/'([a-zA-Z]+(?:\.\w+)+)'/g)]
+    .map((match) => ({ key: match[1]!, file }))
+    .filter(({ key }) => key.split('.')[0]! in sr),
+)
+
+/** Keys put together from a value, like `floor.state.${state}`. */
+const patterns = sources.flatMap(({ text }) =>
+  [...text.matchAll(/t\(\s*\[?`([^`]+)`/g)].map((match) => new RegExp(`^${match[1]!.replace(/\$\{[^}]+\}/g, '\\w+')}$`)),
+)
+
+describe('the keys the code uses', () => {
+  it('are all in the catalogue, and are sentences rather than groups of them', () => {
+    expect(used.filter(({ key }) => !catalogue.has(key)).map(({ key, file }) => `${key} (${file})`)).toEqual([])
   })
 
-  it('none of them resolve to a group instead of a string', () => {
-    const groups = keysUsed().filter(({ key }) => typeof lookup(key) === 'object')
+  it('are all there is in the catalogue', () => {
+    const asked = new Set(used.map(({ key }) => key))
 
-    expect(groups.map((m) => `${m.key} (${m.file})`)).toEqual([])
+    expect([...catalogue].filter((key) => !asked.has(key) && !patterns.some((pattern) => pattern.test(key)))).toEqual([])
   })
 })

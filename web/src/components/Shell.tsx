@@ -1,117 +1,131 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { NavLink, Link, useLocation, matchPath } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { auth } from '@/api/client'
+import { restaurants } from '@/api/restaurants'
 import { useSession } from '@/auth/session'
-import { chooseTheme, readChoice, useTheme } from '@/styles/useTheme'
+import { homeAt, worksSomewhere } from '@/auth/workplace'
+import { chooseLanguage, language } from '@/i18n'
+import { chooseTheme, useTheme } from '@/styles/useTheme'
 import { NotificationBell } from './NotificationBell'
-import { StaffLinks } from './StaffLinks'
-import { Button } from './ui'
+import { Button, ErrorNotice } from './ui'
 
-/** The frame every screen sits in: who you are, and the way back out. */
+/** The frame around every page: where you can go, and who you are. */
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
-  useTheme()
+  const { pathname } = useLocation()
+  const dark = useTheme()
   const profile = useSession((s) => s.profile)
-  const signedOut = useSession((s) => s.signedOut)
-  const location = useLocation()
+  // Which page the menu was opened on, so that following a link closes it.
+  const [openedOn, setOpenedOn] = useState<string | null>(null)
+  const open = openedOn === pathname
 
-  const signOut = async () => {
-    await auth.logout().catch(() => undefined)
-    signedOut()
-    window.location.assign('/')
-  }
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 'var(--sp-4)',
-          padding: 'var(--sp-3) var(--sp-5)',
-          borderBottom: '1px solid var(--c-border)',
-          background: 'var(--c-surface)',
-          boxShadow: 'var(--shadow-sm)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 5,
-        }}
-      >
-        <Link
-          to="/"
-          style={{
-            fontWeight: 700,
-            fontSize: 'var(--fs-lg)',
-            letterSpacing: '-0.02em',
-            textDecoration: 'none',
-            color: 'var(--c-text)',
-          }}
-        >
+    <div className="shell">
+      <header className="topbar">
+        <Link to="/" className="topbar__brand">
           {t('app.name')}
         </Link>
-        <nav style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--sp-3)', alignItems: 'center' }}>
-          <ThemeToggle />
+        <nav aria-label={t('nav.main')} className={`topbar__links${open ? ' topbar__links--open' : ''}`}>
+          {worksSomewhere(profile) && <WorkLinks />}
+          <NavLink to={profile ? '/moje-rezervacije' : '/rezervacija'}>
+            {t(profile ? 'nav.myReservations' : 'nav.findBooking')}
+          </NavLink>
           {profile ? (
             <>
-              <StaffLinks />
-              <Link to="/moje-rezervacije" style={{ color: 'var(--c-text-dim)' }}>
-                {t('nav.myReservations')}
-              </Link>
-              <NotificationBell />
-              <span style={{ color: 'var(--c-text-dim)' }}>{profile.displayName}</span>
-              <Button onClick={() => void signOut()}>{t('nav.signOut')}</Button>
+              <NavLink to="/nalog">{profile.displayName}</NavLink>
+              <SignOut />
             </>
           ) : (
-            <Link to="/prijava" state={{ from: location.pathname }}>
+            <NavLink to="/prijava" state={{ from: pathname }}>
               {t('nav.signIn')}
-            </Link>
+            </NavLink>
           )}
         </nav>
+        <div className="topbar__tools">
+          <Button
+            variant="quiet"
+            aria-label={t('app.language')}
+            title={t('app.language')}
+            onClick={() => chooseLanguage(language() === 'sr' ? 'en' : 'sr')}
+          >
+            {language() === 'sr' ? 'EN' : 'SR'}
+          </Button>
+          <Button className="button--round" aria-label={t(dark ? 'app.themeLight' : 'app.themeDark')} onClick={() => chooseTheme(!dark)}>
+            {dark ? '☀' : '☾'}
+          </Button>
+          {profile && <NotificationBell />}
+          <Button className="topbar__menu" aria-expanded={open} onClick={() => setOpenedOn(open ? null : pathname)}>
+            {t('nav.menu')}
+          </Button>
+        </div>
       </header>
-      <main style={{ flex: 1 }}>{children}</main>
+      {profile && !profile.emailVerified && <VerifyReminder />}
+      <main className="grow">{children}</main>
     </div>
   )
 }
 
-/**
- * Lets someone override the area's default.
- *
- * A sun and a moon rather than words, because it sits in a header that already carries a
- * name and two links — but it is labelled for anyone who cannot see them.
- */
-function ThemeToggle() {
+/** Into the restaurant in the address, or the only one this account works at, or a list of them. */
+function WorkLinks() {
   const { t } = useTranslation()
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const { pathname } = useLocation()
+  const profile = useSession((s) => s.profile)
+  const mine = useQuery({ queryKey: ['my-restaurants', profile?.id?.value], staleTime: 60_000, queryFn: restaurants.mine })
+  const inAddress = ['/sala/:slug/*', '/uprava/:slug/*'].map((path) => matchPath(path, pathname)?.params.slug).find(Boolean)
 
-  useEffect(() => {
-    const observer = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')))
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    return () => observer.disconnect()
-  }, [])
+  const list = mine.data?.restaurants ?? []
+  const current = list.find((restaurant) => restaurant.slug === inAddress) ?? (list.length === 1 ? list[0] : undefined)
+  const runsIt = current && homeAt(profile, current).startsWith('/uprava')
 
   return (
-    <button
-      type="button"
-      aria-label={t(dark ? 'app.themeLight' : 'app.themeDark')}
-      title={t(dark ? 'app.themeLight' : 'app.themeDark')}
-      onClick={() => {
-        chooseTheme(!dark)
-        setDark(!dark)
-      }}
-      style={{
-        minWidth: 'var(--tap)',
-        minHeight: 'var(--tap)',
-        border: '1px solid var(--c-border)',
-        borderRadius: 'var(--radius-pill)',
-        background: 'transparent',
-        cursor: 'pointer',
-        fontSize: 16,
-        lineHeight: 1,
-      }}
-    >
-      {dark ? '☀' : '☾'}
-      <span className="sr-only">{readChoice() === null ? '' : ' '}</span>
-    </button>
+    <>
+      {current && <NavLink to={`/sala/${current.slug}`}>{t('nav.sala')}</NavLink>}
+      {current && runsIt && <NavLink to={`/uprava/${current.slug}`}>{t('nav.uprava')}</NavLink>}
+      <NavLink to="/moje-smene">{t('nav.myShifts')}</NavLink>
+      {list.length !== 1 && <NavLink to="/moji-restorani">{t('nav.myRestaurants')}</NavLink>}
+    </>
+  )
+}
+
+function SignOut() {
+  const { t } = useTranslation()
+  const signOut = useMutation({
+    mutationFn: auth.logout,
+    // The session ends here even when the server cannot be told.
+    onSettled: () => {
+      useSession.getState().signedOut()
+      window.location.assign('/')
+    },
+  })
+  return (
+    <Button variant="quiet" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+      {t('nav.signOut')}
+    </Button>
+  )
+}
+
+function VerifyReminder() {
+  const { t } = useTranslation()
+  const sendLink = useMutation({ mutationFn: auth.sendVerification })
+  return (
+    <div className="page no-print">
+      <div className="notice notice--warn">
+        <div className="row row--between">
+          <span>{sendLink.isSuccess ? t('auth.verificationSent') : t('auth.notVerified')}</span>
+          {!sendLink.isSuccess && (
+            <Button small disabled={sendLink.isPending} onClick={() => sendLink.mutate()}>
+              {t('auth.sendVerification')}
+            </Button>
+          )}
+        </div>
+        <ErrorNotice error={sendLink.error} />
+      </div>
+    </div>
   )
 }

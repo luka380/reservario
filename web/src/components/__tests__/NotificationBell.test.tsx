@@ -33,14 +33,14 @@ describe('the notification bell', () => {
     api(['Rezervacija je potvrđena', 'Rezervacija je izmenjena'])
     renderAt('/', <NotificationBell />)
 
-    expect(await screen.findByRole('button', { name: 'Obaveštenja, nepročitano: 2' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '2 nepročitana obaveštenja' })).toBeInTheDocument()
   })
 
   it('lists them, and clears the count when they are marked read', async () => {
     api(['Rezervacija je potvrđena'])
     renderAt('/', <NotificationBell />)
 
-    await userEvent.click(await screen.findByRole('button', { name: /nepročitano: 1/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '1 nepročitano obaveštenje' }))
     expect(await screen.findByText('Rezervacija je potvrđena')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Označi sve kao pročitano' }))
 
@@ -52,7 +52,7 @@ describe('the notification bell', () => {
     renderAt('/', <NotificationBell />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Obaveštenja' }))
-    expect(await screen.findByText('Nemate obaveštenja.')).toBeInTheDocument()
+    expect(await screen.findByText('Nema obaveštenja.')).toBeInTheDocument()
   })
 
   it('closes on Escape', async () => {
@@ -60,8 +60,8 @@ describe('the notification bell', () => {
     renderAt('/', <NotificationBell />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Obaveštenja' }))
-    await screen.findByText('Nemate obaveštenja.')
+    await screen.findByText('Nema obaveštenja.')
     await userEvent.keyboard('{Escape}')
-    expect(screen.queryByText('Nemate obaveštenja.')).toBeNull()
+    expect(screen.queryByText('Nema obaveštenja.')).toBeNull()
   })
 })

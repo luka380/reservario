@@ -2,31 +2,58 @@ import { create } from 'zustand'
 import type { UserProfile } from '@/api/gen/reservario/identity/v1/identity_service_pb.js'
 
 /**
- * The signed-in session.
+ * Who is signed in.
  *
- * The access token lives here and nowhere else — not in localStorage, not in a cookie the
- * page can read. A cross-site scripting bug can still act as the user while the tab is
- * open, but it cannot copy a credential out and use it tomorrow. Surviving a page refresh
- * is the refresh cookie's job, and that one the page cannot read at all.
+ * The access token lives in memory only, so a script injected into the page has nothing to
+ * take away with it. Surviving a reload is the refresh cookie's job, which no script can read.
  */
 interface SessionState {
   accessToken: string | null
   profile: UserProfile | null
-  /** Null until the first refresh attempt settles, so the app can wait rather than flash. */
-  restored: boolean
   signedIn: (accessToken: string, profile: UserProfile) => void
   signedOut: () => void
-  restoreSettled: () => void
+}
+
+const HINT = 'reservario.signed-in'
+
+/** The hint says only that there is probably a cookie worth trying; it carries nothing. */
+export const mayHaveSession = (): boolean => {
+  try {
+    return localStorage.getItem(HINT) !== null
+  } catch {
+    return true
+  }
+}
+
+function remember(signedIn: boolean) {
+  try {
+    if (signedIn) localStorage.setItem(HINT, '1')
+    else localStorage.removeItem(HINT)
+  } catch {
+    // Without storage every load asks the server, which works too.
+  }
 }
 
 export const useSession = create<SessionState>((set) => ({
   accessToken: null,
   profile: null,
-  restored: false,
-  signedIn: (accessToken, profile) => set({ accessToken, profile, restored: true }),
-  signedOut: () => set({ accessToken: null, profile: null, restored: true }),
-  restoreSettled: () => set({ restored: true }),
+  signedIn: (accessToken, profile) => {
+    remember(true)
+    set({ accessToken, profile })
+  },
+  signedOut: () => {
+    remember(false)
+    set({ accessToken: null, profile: null })
+  },
 }))
 
-/** Read outside React — the API client needs the token without a hook. */
 export const sessionSnapshot = () => useSession.getState()
+
+/** Signing out in one tab signs out the others. */
+export function followOtherTabs(): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === HINT && event.newValue === null) useSession.setState({ accessToken: null, profile: null })
+  }
+  window.addEventListener('storage', listener)
+  return () => window.removeEventListener('storage', listener)
+}
