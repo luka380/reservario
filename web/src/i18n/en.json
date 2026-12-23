@@ -18,6 +18,7 @@
   "nav": {
     "guest": "Reservations",
     "staff": "Floor",
+    "today": "Today",
     "manage": "Management",
     "signIn": "Sign in",
     "signOut": "Sign out",
@@ -161,6 +162,7 @@
     "reprint": "Reprint",
     "reprintNotice": "COPY",
     "closeSession": "Close table",
+    "closeNeedsPayment": "Settle every bill first",
     "emptyOrder": "Nothing ordered yet.",
     "methodLabel": "Payment method",
     "courseLabel": "Course",

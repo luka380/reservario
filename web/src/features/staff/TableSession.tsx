@@ -11,6 +11,7 @@ import { Button, ErrorNotice, Field, Panel, Spinner, inputStyle } from '@/compon
 import type { MenuItem, ModifierGroup } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
 import type { OrderLine } from '@/api/gen/reservario/ordering/v1/order_service_pb.js'
 import { BillPanel } from './BillPanel'
+import { CloseTable } from './CloseTable'
 
 export default function TableSession() {
   const { slug = '', sessionId = '' } = useParams()
@@ -136,6 +137,7 @@ export default function TableSession() {
         </Panel>
 
         <BillPanel restaurantId={restaurantId!} sessionId={sessionId} onChanged={invalidate} />
+        <CloseTable slug={slug} restaurantId={restaurantId!} session={open} />
       </div>
 
       {sheetItem && (

@@ -18,6 +18,7 @@
   "nav": {
     "guest": "Rezervacije",
     "staff": "Sala",
+    "today": "Danas",
     "manage": "Uprava",
     "signIn": "Prijava",
     "signOut": "Odjava",
@@ -161,6 +162,7 @@
     "reprint": "Ponovi štampu",
     "reprintNotice": "KOPIJA",
     "closeSession": "Zatvori sto",
+    "closeNeedsPayment": "Prvo naplatite sve račune",
     "emptyOrder": "Porudžbina je prazna.",
     "methodLabel": "Način plaćanja",
     "courseLabel": "Sled",

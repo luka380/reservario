@@ -8,6 +8,7 @@ import { useCan } from '@/auth/permissions'
 import { formatMoney } from '@/lib/format'
 import { MoneySchema } from '@/api/gen/reservario/common/v1/common_pb.js'
 import { Button, ErrorNotice, Field, Panel, Spinner, inputStyle } from '@/components/ui'
+import { outstandingOf } from './bills'
 import { ReceiptView } from './Receipt'
 import type { Bill, Receipt } from '@/api/gen/reservario/ordering/v1/billing_service_pb.js'
 
@@ -137,7 +138,7 @@ function BillRow({
   const payKey = useActionKey()
   const receiptKey = useActionKey()
 
-  const outstanding = Number(bill.total?.amountMinor ?? 0n) - Number(bill.paid?.amountMinor ?? 0n)
+  const outstanding = outstandingOf(bill)
   const tenderedMinor = Math.round((parseFloat(tendered) || 0) * 100)
   const change = method === 'CASH' && tenderedMinor > outstanding ? tenderedMinor - outstanding : 0
 
