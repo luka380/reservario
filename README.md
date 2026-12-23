@@ -70,7 +70,7 @@ flowchart TB
     pg -->|"transactional outbox"| kafka
     kafka --> reservation & timeline & notification & ordering
     kafka -.->|"live floor"| gw
-    notification --> mailhog["SMTP / Mailhog"]
+    notification --> mailpit["SMTP / Mailpit"]
 
     classDef ui fill:#f2ece4,stroke:#8b7b64,color:#241d16
     classDef svc fill:#fbf8f4,stroke:#8b7b64,color:#241d16
@@ -78,7 +78,7 @@ flowchart TB
     classDef edgeStyle fill:#7a4522,stroke:#5e3419,color:#fff9f3
     class spa ui
     class identity,restaurant,reservation,ordering,timeline,notification svc
-    class pg,mongo,redis,kafka,mailhog store
+    class pg,mongo,redis,kafka,mailpit store
     class gw edgeStyle
 ```
 
@@ -90,15 +90,15 @@ More [diagrams](docs/diagrams/) cover the booking sequence, schedule resolution 
 
 | | |
 |---|---|
-| Services | Kotlin 2.2, Spring Boot 3.5, JDK 21, gRPC and Protocol Buffers, Spring JDBC, Flyway |
+| Services | Kotlin 2.4, Spring Boot 4.2, JDK 21, gRPC and Protocol Buffers, Spring JDBC, Flyway |
 | Gateway | Spring WebFlux with coroutines: REST in, server-sent events out |
-| Data | PostgreSQL 17, MongoDB 7.0, Redis 7, Kafka 3.8 |
+| Data | PostgreSQL 17, MongoDB 7.0, Redis 7, Kafka 4.4 |
 | Web | React 19, TypeScript, Vite, TanStack Query |
 | Tests | JUnit 5, Testcontainers, Vitest, Playwright |
 
 ## Running it
 
-You need Docker, Node 22 or newer, and free ports 5173, 8080, 8025, 5432, 27017, 6379, 9092, 1025, 8101–8106 and 9101–9106.
+You need Docker, Node 24 or newer, and free ports 5173, 8080, 8025, 5432, 27017, 6379, 9092, 1025, 8101–8106 and 9101–9106.
 
 ```bash
 ./scripts/demo.sh                       # builds, starts and seeds everything
@@ -110,6 +110,8 @@ The first run builds seven images one at a time, so allow it several minutes. It
 **Those sign-ins are for local demos only.** Their passwords are in this repository, so never run the seed against anything other people can reach.
 
 To stop, run `docker compose -f deploy/docker-compose.yml --profile services down`. To delete the demo data and start over, run `./scripts/demo.sh --fresh`. The [demo script](docs/PRESENTATION.md) walks through the main flows.
+
+**Coming from an older checkout:** no database changed its major version, so existing volumes keep working. Kafka did, but it used to keep its log inside the container, so there is nothing to convert.
 
 ## Configuration
 
@@ -168,7 +170,7 @@ set -a; . deploy/.env; set +a
 - A bill cannot be split again once part of it is paid.
 - Reloading a page again before it has finished loading can sign you out. The interrupted request had already used up the refresh token, and a used token counts as stolen.
 - The add-staff form does not work: it has no way to say which account the person has.
-- The notification bell checks once a minute rather than live. Notifications otherwise go out by email, which the demo catches in Mailhog at `http://localhost:8025`.
+- The notification bell checks once a minute rather than live. Notifications otherwise go out by email, which the demo catches in Mailpit at `http://localhost:8025`.
 - Someone who works at two restaurants gets links to only one of them.
 
 ## Documentation

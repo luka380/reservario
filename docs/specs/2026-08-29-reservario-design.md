@@ -160,7 +160,7 @@ Full DDL, indexes and constraints: [database-design](2026-08-29-database-design.
 |---|---|---|
 | Language | Kotlin 2.x | Null safety, data classes, coroutines; the owner's target for this project |
 | Runtime | JDK 21 LTS, provisioned by the Gradle toolchain | The build must not depend on the JDK that happens to be installed |
-| Framework | Spring Boot 3.5.x, virtual threads enabled | Mature, familiar to reviewers |
+| Framework | Spring Boot 4.x, virtual threads enabled | Mature, familiar to reviewers |
 | Build | Gradle 9 with Kotlin DSL + convention plugins | Multi-module monorepo without copy-pasted build files |
 | Persistence | **Spring Data JDBC + `JdbcClient`** | Immutable Kotlin aggregates, explicit SQL for ranges, exclusions and `SKIP LOCKED`; no lazy-loading surprises, no codegen step. See [ADR-0005](../adr/0005-persistence-spring-data-jdbc.md) |
 | Migrations | Flyway | Versioned, reviewable, reversible-by-forward-fix |
