@@ -77,11 +77,7 @@ class RateLimitFilter(
 
     internal companion object Buckets {
         /**
-         * Split out from the request so it can be asserted directly.
-         *
-         * The booking bucket used to match `/api/reservations`, a path this gateway does not
-         * serve — bookings quietly fell into the general limit instead. A limit that matches
-         * nothing fails silently, so the mapping is tested rather than read.
+         * On its own so that it can be tested: a pattern that matches nothing fails silently.
          */
         fun bucketFor(
             path: String,
@@ -96,10 +92,10 @@ class RateLimitFilter(
             }
 
         /** Everything that takes a password, or sends somebody an email. */
-        private val GUESSABLE = Regex("^/api/auth/(login|register|password/.+|email/.+)$")
+        private val GUESSABLE = Regex("^/api/auth/(login|register|password/.+|email/send-link)$")
 
-        /** Asking whether a booking code or somebody's address exists. */
-        private val LOOKUPS = Regex("^/api/(reservations/lookup|restaurants/[^/]+/users/lookup)$")
+        /** Asking whether a booking code, a link or somebody's address exists. */
+        private val LOOKUPS = Regex("^/api/(reservations/lookup|auth/email/verify|restaurants/[^/]+/users/lookup)$")
         private val BOOKINGS = Regex("^/api/restaurants/[^/]+/(reservations|holds)$")
         const val AUTH = "auth"
         const val LOOKUP = "lookup"

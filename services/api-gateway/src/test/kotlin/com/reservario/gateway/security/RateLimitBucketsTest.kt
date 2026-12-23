@@ -31,6 +31,7 @@ class RateLimitBucketsTest {
     fun `asking whether a code or an address exists is held down too`() {
         assertEquals("lookup" to LOOKUP_LIMIT, bucketFor("/api/reservations/lookup", "POST"))
         assertEquals("lookup" to LOOKUP_LIMIT, bucketFor("/api/restaurants/$restaurant/users/lookup", "POST"))
+        assertEquals("lookup" to LOOKUP_LIMIT, bucketFor("/api/auth/email/verify", "POST"))
     }
 
     @Test
