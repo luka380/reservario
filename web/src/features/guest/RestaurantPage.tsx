@@ -6,7 +6,7 @@ import { restaurants } from '@/api/restaurants'
 import { schedules } from '@/api/schedules'
 import { Photo } from '@/components/Photo'
 import { Badge, ButtonLink, Loaded, Page, Panel } from '@/components/ui'
-import { addDays, instantOf, isoOf, todayIn } from '@/lib/dates'
+import { addDays, instantOf, isoOf, msOf, todayIn } from '@/lib/dates'
 import { formatDay, formatMoney, formatTime } from '@/lib/format'
 import type { Restaurant } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
 
@@ -112,7 +112,7 @@ function Hours({ id, timezone }: { id: string; timezone: string }) {
                     <span className="dim">{t('restaurant.closed')}</span>
                   ) : (
                     day.windows.map((window) => (
-                      <div key={window.id?.value}>
+                      <div key={msOf(window.opensAt)}>
                         {window.name} {formatTime(instantOf(window.opensAt), timezone)}–{formatTime(instantOf(window.closesAt), timezone)}
                       </div>
                     ))

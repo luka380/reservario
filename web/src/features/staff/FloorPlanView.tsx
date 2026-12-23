@@ -1,10 +1,13 @@
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHere } from '@/routes/here'
 import { formatTime } from '@/lib/format'
+import { useWidth } from '@/lib/useWidth'
 import type { FloorPlan } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
 import { UNIT_STATES, type FloorUnit } from './floorModel'
 
 const MARGIN = 40
+const SMALLEST_ZOOM = 0.65
 const ROUNDED: Record<string, string> = { ROUND: ' unit--round', BAR: ' unit--bar' }
 
 interface FloorProps {
@@ -21,9 +24,14 @@ export function FloorPlanView({ units, selected, onToggle }: FloorProps) {
   const width = Math.max(...tables.map((table) => table.posX + table.width)) - left + MARGIN / 2
   const height = Math.max(...tables.map((table) => table.posY + table.height)) - top + MARGIN / 2
 
+  const room = useRef<HTMLDivElement>(null)
+  const available = useWidth(room)
+  // The whole room on one screen when that leaves it legible, and scrolling when it does not.
+  const zoom = Math.max(SMALLEST_ZOOM, Math.min(1, available / width))
+
   return (
-    <div className="floor">
-      <div className="floor__plan" style={{ width, height }}>
+    <div ref={room} className="floor">
+      <div className="floor__plan" style={{ width, height, zoom }}>
         {tables.map((table) => (
           <div
             key={table.id!.value}

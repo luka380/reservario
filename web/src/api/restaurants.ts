@@ -38,8 +38,11 @@ export const restaurants = {
 }
 
 export const floorPlans = {
-  get: (id: string, includeRetired = false) =>
-    get(FloorPlanSchema, `/restaurants/${id}/floor-plan`, { includeRetired: includeRetired || undefined }),
+  get: async (id: string) => {
+    const plan = await get(FloorPlanSchema, `/restaurants/${id}/floor-plan`)
+    // S2 comes before S10.
+    return { ...plan, tables: [...plan.tables].sort((a, b) => a.label.localeCompare(b.label, 'sr-Latn', { numeric: true })) }
+  },
   saveArea: (id: string, body: MessageInitShape<typeof UpsertAreaRequestSchema>) =>
     put(AreaSchema, `/restaurants/${id}/areas`, message(UpsertAreaRequestSchema, body)),
   retireArea: (id: string, areaId: string) => send('delete', `/restaurants/${id}/areas/${areaId}`),

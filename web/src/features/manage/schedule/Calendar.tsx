@@ -6,7 +6,7 @@ import { fromDay, newWindow, toRequest, WindowsEditor } from '@/components/Windo
 import { Badge, Button, Empty, ErrorNotice, Field, Loaded, Sheet } from '@/components/ui'
 import { CloseDaySheet } from '@/features/staff/CloseDaySheet'
 import { useFloorPlan } from '@/features/staff/useFloor'
-import { addDays, instantOf, isoOf, todayIn, type IsoDate } from '@/lib/dates'
+import { addDays, instantOf, isoOf, msOf, todayIn, type IsoDate } from '@/lib/dates'
 import { formatDay, formatTime } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { BusinessDay } from '@/api/gen/reservario/restaurant/v1/schedule_service_pb.js'
@@ -61,7 +61,7 @@ function Hours({ day }: { day: BusinessDay }) {
   const { timezone } = useHere()
   if (day.status === 'CLOSED') return <div className="dim">{t('today.closed')}</div>
   return day.windows.map((window) => (
-    <div key={window.id?.value} className="num">
+    <div key={msOf(window.opensAt)} className="num">
       {formatTime(instantOf(window.opensAt), timezone)}–{formatTime(instantOf(window.closesAt), timezone)}
     </div>
   ))

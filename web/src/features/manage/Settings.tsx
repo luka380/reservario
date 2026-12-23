@@ -150,19 +150,24 @@ function Photos() {
                 <Field label={t('settings.caption')}>
                   <input className="input" maxLength={120} value={caption} onChange={(e) => setCaption(e.target.value)} />
                 </Field>
-                <Field label={t('settings.addPhoto')} hint={t(add.isPending ? 'app.sending' : 'settings.photoHint')}>
-                  <input
-                    className="input"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={add.isPending}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      event.target.value = ''
-                      if (file) add.mutate(file)
-                    }}
-                  />
-                </Field>
+                <div className="field">
+                  {/* The browser's own control speaks the browser's language, not the page's. */}
+                  <label className="button file">
+                    {t(add.isPending ? 'app.sending' : 'settings.addPhoto')}
+                    <input
+                      className="sr-only"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={add.isPending}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        event.target.value = ''
+                        if (file) add.mutate(file)
+                      }}
+                    />
+                  </label>
+                  <span className="field__hint">{t('settings.photoHint')}</span>
+                </div>
               </div>
             )}
             <ErrorNotice error={add.error ?? remove.error} />

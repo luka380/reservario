@@ -5,7 +5,7 @@ import { uuid, uuids } from '@/api/request'
 import { schedules } from '@/api/schedules'
 import { fromDay, toRequest, WindowsEditor } from '@/components/WindowsEditor'
 import { Badge, Button, Empty, ErrorNotice, Field, Loaded, Page, Panel, Sheet } from '@/components/ui'
-import { instantOf, type IsoDate } from '@/lib/dates'
+import { instantOf, msOf, type IsoDate } from '@/lib/dates'
 import { formatDay, formatTime } from '@/lib/format'
 import { useAction, useHere, useServiceDate } from '@/routes/here'
 import type { BusinessDay } from '@/api/gen/reservario/restaurant/v1/schedule_service_pb.js'
@@ -42,7 +42,7 @@ function DayPanels({ day, date }: { day: BusinessDay | undefined; date: IsoDate 
           {day && day.windows.length > 0 ? (
             <ul className="list list--tight">
               {day.windows.map((window) => (
-                <li key={window.id?.value} className="row row--between">
+                <li key={msOf(window.opensAt)} className="row row--between">
                   <strong>{window.name}</strong>
                   <span className="num">
                     {formatTime(instantOf(window.opensAt), timezone)}–{formatTime(instantOf(window.closesAt), timezone)}

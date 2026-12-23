@@ -29,7 +29,7 @@ export default function Landing() {
           page.restaurants.length === 0 ? (
             <Empty title={t(query ? 'landing.noResults' : 'landing.noRestaurants')} />
           ) : (
-            <ul className="cards list">
+            <ul className="cards plain">
               {page.restaurants.map((restaurant) => (
                 <li key={restaurant.id?.value}>
                   <Card restaurant={restaurant} />

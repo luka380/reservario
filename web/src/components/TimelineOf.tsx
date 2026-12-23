@@ -35,14 +35,13 @@ export function TimelineOf({
 }
 
 export function Entries({ entries, timezone }: { entries: TimelineEntry[]; timezone: string }) {
-  const { t } = useTranslation()
   return (
     <ul className="list list--tight">
       {entries.map((entry) => (
         <li key={entry.id?.value}>
           <div>{language() === 'en' && entry.summaryEn ? entry.summaryEn : entry.summary}</div>
           <div className="small dim">
-            {formatDateTime(instantOf(entry.occurredAt), timezone)} · {entry.actor?.displayName || t('history.system')}
+            {formatDateTime(instantOf(entry.occurredAt), timezone)}
           </div>
         </li>
       ))}

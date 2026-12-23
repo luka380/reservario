@@ -99,7 +99,7 @@ function ItemRow({ item, onEdit }: { item: MenuItem; onEdit: () => void }) {
   return (
     <li>
       <div className="row row--between row--top">
-        <div className="grow">
+        <div className="grow grow--text">
           <strong>{item.name}</strong> {!item.available && <Badge tone="warn">{t('till.soldOut')}</Badge>}
           {item.description && <div className="small dim">{item.description}</div>}
           {item.modifierGroups.length > 0 && <div className="small dim">{item.modifierGroups.map((group) => group.name).join(', ')}</div>}

@@ -35,6 +35,8 @@
 .row--top { align-items: flex-start; }
 .row--nowrap { flex-wrap: nowrap; }
 .grow { flex: 1; min-width: 0; }
+/* Takes a line of its own rather than being squeezed to a word a line. */
+.grow--text { flex-basis: 200px; }
 
 /* Two fields that belong together, one above the other when there is no room. */
 .pair { display: grid; gap: 0 var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
@@ -118,12 +120,18 @@
 @media (min-width: 700px) { .panel { padding: var(--sp-5); } }
 .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
 .panel__head h2 { margin: 0; font-size: var(--fs-lg); }
-.panel h3 { margin: 0; font-size: var(--fs-base); }
+.panel h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-base); }
 a.panel { color: inherit; text-decoration: none; }
 button.panel { width: 100%; color: inherit; text-align: left; cursor: pointer; }
 .note { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* A panel whose rows are pressed whole. */
+.panel.panel--rows { padding: 0; overflow: hidden; }
+.panel--rows > li + li { border-top: 1px solid var(--c-border); }
+.row-button { width: 100%; padding: var(--sp-3) var(--sp-4); border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.row-button:hover { background: var(--c-surface-2); }
 button.panel:hover, a.panel:hover { border-color: var(--c-border-strong); }
 
+.plain { list-style: none; margin: 0; padding: 0; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li { padding: var(--sp-3) 0; border-top: 1px solid var(--c-border); }
 .list > li:first-child { border-top: 0; padding-top: 0; }
@@ -170,11 +178,13 @@ button.panel:hover, a.panel:hover { border-color: var(--c-border-strong); }
 
 .stat { padding: var(--sp-4); border: 1px solid var(--c-border); border-radius: var(--radius-lg); background: var(--c-surface); }
 .stat__value { font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+@media (max-width: 600px) { .stat__value { font-size: var(--fs-lg); } }
 
 /* ---- forms ---- */
 
 .field { display: block; margin-bottom: var(--sp-3); }
 .field__label { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); }
+.file:focus-within { outline: 3px solid var(--c-accent); outline-offset: 2px; }
 .field__hint { display: block; margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--c-text-dim); }
 .input {
   width: 100%;

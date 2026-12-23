@@ -58,7 +58,7 @@ export function ReservationSheet({ reservation, onClose }: { reservation: Reserv
           {guest?.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}
         </div>
         <dl className="facts">
-          <dt>{t('booking.when')}</dt>
+          <dt>{t('booking.step.time')}</dt>
           <dd>
             {formatDateTime(instantOf(reservation.seatingAt), timezone)} – {formatTime(instantOf(reservation.endsAt), timezone)}
           </dd>

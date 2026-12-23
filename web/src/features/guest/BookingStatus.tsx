@@ -105,7 +105,7 @@ function Status({ found, contact }: { found: Reservation; contact: string }) {
       <Panel title={name} actions={<ReservationBadge status={found.status} />}>
         <p className="code">{found.code}</p>
         <dl className="facts">
-          <dt>{t('booking.when')}</dt>
+          <dt>{t('booking.step.time')}</dt>
           <dd>
             {formatDateTime(instantOf(found.seatingAt), timezone)}
             {found.status !== 'SEATED' && ` – ${formatTime(instantOf(found.endsAt), timezone)}`}

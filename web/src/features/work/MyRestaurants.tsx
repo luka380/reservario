@@ -32,7 +32,7 @@ export default function MyRestaurants() {
           if (area && list.length === 1) return <Navigate to={`${area}/${list[0]!.slug}`} replace />
           if (list.length === 0) return <Empty title={t('work.none')} hint={t('work.noneHint')} />
           return (
-            <ul className="cards list">
+            <ul className="cards plain">
               {list.map((restaurant) => (
                 <li key={restaurant.id?.value}>
                   <Link className="panel stack" to={area ? `${area}/${restaurant.slug}` : homeAt(profile, restaurant)}>

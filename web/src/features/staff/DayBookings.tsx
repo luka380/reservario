@@ -76,7 +76,7 @@ export default function DayBookings() {
               {found.length === 0 ? (
                 <Empty title={t(reservations.length === 0 ? 'bookings.none' : 'bookings.noMatch')} />
               ) : (
-                <ul className="list stack">
+                <ul className="panel panel--rows plain">
                   {found.map((reservation) => (
                     <li key={reservation.id?.value}>
                       <Row reservation={reservation} onOpen={() => setOpenId(reservation.id!.value)} />
@@ -110,7 +110,7 @@ function Row({ reservation, onOpen }: { reservation: Reservation; onOpen: () => 
   const { t } = useTranslation()
   const { timezone } = useHere()
   return (
-    <button type="button" className="panel row row--between" onClick={onOpen}>
+    <button type="button" className="row-button row row--between" onClick={onOpen}>
       <span className="row grow">
         <strong className="num large">{formatTime(instantOf(reservation.seatingAt), timezone)}</strong>
         <span className="grow break">
