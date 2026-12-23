@@ -1,6 +1,7 @@
 package com.reservario.restaurant.application
 
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.sql.ConstraintViolations
 import com.reservario.platform.core.time.RestaurantClock
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
@@ -16,7 +17,6 @@ import com.reservario.restaurant.domain.ScheduleChange
 import com.reservario.restaurant.domain.TurnTimeBand
 import com.reservario.restaurant.domain.WindowSpec
 import com.reservario.restaurant.infrastructure.BusinessDayRepository
-import com.reservario.restaurant.infrastructure.ConstraintViolations
 import com.reservario.restaurant.infrastructure.DaySource
 import com.reservario.restaurant.infrastructure.FloorPlanRepository
 import com.reservario.restaurant.infrastructure.RestaurantRepository

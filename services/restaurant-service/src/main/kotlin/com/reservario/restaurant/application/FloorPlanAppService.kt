@@ -6,6 +6,7 @@ import com.reservario.contracts.restaurant.v1.TableChanged
 import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.core.sql.ConstraintViolations
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.Area
@@ -15,7 +16,6 @@ import com.reservario.restaurant.domain.FloorPlan
 import com.reservario.restaurant.domain.LifecycleStatus
 import com.reservario.restaurant.domain.TableStatus
 import com.reservario.restaurant.domain.TableUnit
-import com.reservario.restaurant.infrastructure.ConstraintViolations
 import com.reservario.restaurant.infrastructure.FloorPlanRepository
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.RestaurantEvents

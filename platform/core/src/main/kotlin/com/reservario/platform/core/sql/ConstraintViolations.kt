@@ -1,7 +1,6 @@
-package com.reservario.restaurant.infrastructure
+package com.reservario.platform.core.sql
 
 import com.reservario.platform.core.error.DomainError
-import org.springframework.dao.DataIntegrityViolationException
 import java.sql.SQLException
 
 /**
@@ -22,7 +21,10 @@ object ConstraintViolations {
     ): T =
         try {
             block()
-        } catch (e: DataIntegrityViolationException) {
+        } catch (
+            // Whatever wrapped it: only the constraint underneath decides.
+            @Suppress("TooGenericExceptionCaught") e: RuntimeException,
+        ) {
             if (violates(e, constraint)) throw DomainError.Conflict(message) else throw e
         }
 

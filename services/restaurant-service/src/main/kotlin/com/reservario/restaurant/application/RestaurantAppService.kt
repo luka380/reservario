@@ -4,10 +4,10 @@ import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.contracts.restaurant.v1.RestaurantCreated
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.core.sql.ConstraintViolations
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.Restaurant
-import com.reservario.restaurant.infrastructure.ConstraintViolations
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.ReadinessRepository
 import com.reservario.restaurant.infrastructure.RestaurantEvents

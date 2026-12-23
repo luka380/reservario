@@ -6,6 +6,7 @@ import com.reservario.contracts.restaurant.v1.ShiftPublished
 import com.reservario.contracts.restaurant.v1.StaffDeactivated
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.core.sql.ConstraintViolations
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.Assignment
@@ -13,7 +14,6 @@ import com.reservario.restaurant.domain.ServiceSection
 import com.reservario.restaurant.domain.Shift
 import com.reservario.restaurant.domain.StaffMember
 import com.reservario.restaurant.domain.requireField
-import com.reservario.restaurant.infrastructure.ConstraintViolations
 import com.reservario.restaurant.infrastructure.FloorPlanRepository
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.RestaurantEvents
