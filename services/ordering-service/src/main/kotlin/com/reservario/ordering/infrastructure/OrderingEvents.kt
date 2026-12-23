@@ -104,7 +104,15 @@ class OrderingEventPublisher(
                             .setGuestCount(session.guestCount)
                             .setStatus(session.status)
                             .addAllTableLabels(session.tables.map { it.label })
-                            .build(),
+                            // reservation-service keeps a walk-in's table off the market by these.
+                            .addAllTableUnitIds(session.tables.map { uuid(it.unitId) })
+                            .apply { session.reservationId?.let { reservationId = uuid(it) } }
+                            .setOpenedAt(
+                                Timestamp
+                                    .newBuilder()
+                                    .setSeconds(session.openedAt.epochSecond)
+                                    .setNanos(session.openedAt.nano),
+                            ).build(),
                     ).build(),
         )
     }
