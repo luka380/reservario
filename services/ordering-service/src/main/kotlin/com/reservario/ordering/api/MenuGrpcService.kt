@@ -59,9 +59,10 @@ class MenuGrpcService(
         }
 
     override suspend fun upsertSection(request: UpsertSectionRequest): ProtoMenuSection =
-        managing(request.restaurantId.toUuidOrNull()) {
+        managing(request.restaurantId.toUuidOrNull()) { restaurantId ->
             val id =
                 menus.upsertSection(
+                    restaurantId,
                     requireId(request.menuId.toUuidOrNull()),
                     request.id.toUuidOrNull(),
                     request.name,
@@ -102,9 +103,9 @@ class MenuGrpcService(
         }
 
     override suspend fun setItemAvailability(request: SetItemAvailabilityRequest): ProtoMenuItem =
-        managing(request.restaurantId.toUuidOrNull()) {
+        managing(request.restaurantId.toUuidOrNull()) { restaurantId ->
             val itemId = requireId(request.itemId.toUuidOrNull())
-            menus.setAvailability(itemId, request.available)
+            menus.setAvailability(restaurantId, itemId, request.available)
             ProtoMenuItem
                 .newBuilder()
                 .setId(OrderingProtos.uuid(itemId))
@@ -113,8 +114,8 @@ class MenuGrpcService(
         }
 
     override suspend fun retireItem(request: RetireItemRequest): Empty =
-        managing(request.restaurantId.toUuidOrNull()) {
-            menus.retireItem(requireId(request.itemId.toUuidOrNull()))
+        managing(request.restaurantId.toUuidOrNull()) { restaurantId ->
+            menus.retireItem(restaurantId, requireId(request.itemId.toUuidOrNull()))
             Empty.getDefaultInstance()
         }
 
@@ -139,8 +140,9 @@ class MenuGrpcService(
         }
 
     override suspend fun setPrice(request: SetPriceRequest): Empty =
-        pricing(request.restaurantId.toUuidOrNull()) {
+        pricing(request.restaurantId.toUuidOrNull()) { restaurantId ->
             menus.setPrice(
+                restaurantId = restaurantId,
                 itemId = requireId(request.menuItemId.toUuidOrNull()),
                 priceListId = requireId(request.priceListId.toUuidOrNull()),
                 amount = request.amount.toDecimal(),

@@ -62,9 +62,13 @@ class BillingAppService(
      * bill would change what a receipt says was paid, and leave the line where no payment can
      * reach it.
      */
-    fun billsFor(sessionId: UUID): List<BillRow> =
+    fun billsFor(
+        caller: AccessToken,
+        sessionId: UUID,
+    ): List<BillRow> =
         transactions.execute {
             val session = sessions.require(sessionId)
+            permissions.require(caller, "order:create", session.restaurantId)
             val existing = bills.billsOf(sessionId)
             val claimed = existing.flatMap { bill -> bill.lines.map { it.orderLineId } }.toSet()
             val unclaimed = chargeableLines(session).filter { it.id !in claimed }
@@ -181,7 +185,7 @@ class BillingAppService(
             if (reason.isBlank()) throw DomainError.Invalid("reason", "Popust zahteva razlog")
             if (value.signum() <= 0) throw DomainError.Invalid("value", "Popust mora biti veći od nule")
 
-            bills.requireBill(billId)
+            requireDiscountable(session, billId, orderLineId)
             bills.addDiscount(
                 restaurantId = session.restaurantId,
                 billId = if (orderLineId == null) billId else null,
@@ -255,7 +259,17 @@ class BillingAppService(
             bills.findReceipt(billId)!!
         }!!
 
-    fun receipt(billId: UUID): ReceiptRow = bills.findReceipt(billId) ?: throw DomainError.NotFound("receipt", billId.toString())
+    fun receipt(
+        caller: AccessToken,
+        billId: UUID,
+    ): ReceiptRow {
+        val session = sessions.require(bills.requireBill(billId).sessionId)
+        permissions.require(caller, "receipt:issue", session.restaurantId)
+        return storedReceipt(billId)
+    }
+
+    private fun storedReceipt(billId: UUID): ReceiptRow =
+        bills.findReceipt(billId) ?: throw DomainError.NotFound("receipt", billId.toString())
 
     fun reprint(
         caller: AccessToken,
@@ -265,7 +279,7 @@ class BillingAppService(
             val bill = bills.requireBill(billId)
             val session = sessions.require(bill.sessionId)
             permissions.require(caller, "receipt:reprint", session.restaurantId)
-            val receipt = receipt(billId)
+            val receipt = storedReceipt(billId)
             bills.countReprint(billId)
             // The stored document, unchanged. Only the count of reprints moves.
             receipt.copy(reprintCount = receipt.reprintCount + 1)
@@ -285,7 +299,7 @@ class BillingAppService(
         transactions.execute {
             val session = sessions.requireOpen(sessionId)
             permissions.require(caller, "payment:take", session.restaurantId)
-            val outstanding = billsFor(sessionId).filter { it.outstanding().signum() > 0 }
+            val outstanding = billsFor(caller, sessionId).filter { it.outstanding().signum() > 0 }
             if (outstanding.isNotEmpty()) {
                 throw DomainError.Conflict("Sto ima ${outstanding.size} neplaćen(ih) račun(a)")
             }
@@ -296,6 +310,25 @@ class BillingAppService(
         }!!
 
     // ---- internals ---------------------------------------------------------
+
+    /**
+     * The bill and the line have to be this table's own, and still unpaid.
+     *
+     * A discount on another table's line would quietly lower that table's bill, and one on a
+     * settled bill would leave the total below what the receipt says was paid.
+     */
+    private fun requireDiscountable(
+        session: Session,
+        billId: UUID,
+        orderLineId: UUID?,
+    ) {
+        val bill = bills.requireBill(billId)
+        if (bill.sessionId != session.id) throw DomainError.NotFound("bill", billId.toString())
+        if (bill.status == "SETTLED") throw DomainError.Conflict("Račun je već plaćen")
+        if (orderLineId != null && bill.lines.none { it.orderLineId == orderLineId }) {
+            throw DomainError.NotFound("order line", orderLineId.toString())
+        }
+    }
 
     private fun chargeableLines(session: Session): List<OrderLine> = session.allLines().filter { it.status != LineStatus.VOID }
 

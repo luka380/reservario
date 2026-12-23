@@ -32,10 +32,8 @@ class BillingGrpcService(
 ) : BillingServiceGrpcKt.BillingServiceCoroutineImplBase() {
     override suspend fun getBills(request: GetBillsRequest): GetBillsResponse =
         mapDomainErrors {
-            response(
-                requireId(request.sessionId.toUuidOrNull()),
-                billing.billsFor(requireId(request.sessionId.toUuidOrNull())),
-            )
+            val sessionId = requireId(request.sessionId.toUuidOrNull())
+            response(sessionId, billing.billsFor(caller.require(), sessionId))
         }
 
     override suspend fun splitBill(request: SplitBillRequest): GetBillsResponse =
@@ -96,7 +94,9 @@ class BillingGrpcService(
         }
 
     override suspend fun getReceipt(request: GetReceiptRequest): ProtoReceipt =
-        mapDomainErrors { OrderingProtos.receipt(billing.receipt(requireId(request.billId.toUuidOrNull()))) }
+        mapDomainErrors {
+            OrderingProtos.receipt(billing.receipt(caller.require(), requireId(request.billId.toUuidOrNull())))
+        }
 
     override suspend fun reprintReceipt(request: ReprintReceiptRequest): ProtoReceipt =
         mapDomainErrors {

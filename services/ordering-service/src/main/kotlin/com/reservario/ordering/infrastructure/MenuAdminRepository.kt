@@ -79,6 +79,7 @@ class MenuAdminRepository(
         name: String,
         status: String,
     ): UUID {
+        requireNotForeign(Owned.MENU, restaurantId, id)
         val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
         return jdbc
             .sql(
@@ -96,11 +97,14 @@ class MenuAdminRepository(
     }
 
     fun upsertSection(
+        restaurantId: UUID,
         menuId: UUID,
         id: UUID?,
         name: String,
         displayOrder: Int,
     ): UUID {
+        requireOwned(Owned.MENU, restaurantId, menuId)
+        requireNotForeign(Owned.SECTION, restaurantId, id)
         val sectionId = id ?: Uuid7.generate()
         jdbc
             .sql(
@@ -132,6 +136,10 @@ class MenuAdminRepository(
         displayOrder: Int,
         modifierGroupIds: List<UUID>,
     ): UUID {
+        requireOwned(Owned.SECTION, restaurantId, sectionId)
+        taxRateId?.let { requireOwned(Owned.TAX_RATE, restaurantId, it) }
+        modifierGroupIds.forEach { requireOwned(Owned.MODIFIER_GROUP, restaurantId, it) }
+        requireNotForeign(Owned.ITEM, restaurantId, id)
         val itemId = id ?: Uuid7.generate()
         jdbc
             .sql(
@@ -171,9 +179,11 @@ class MenuAdminRepository(
     }
 
     fun setAvailability(
+        restaurantId: UUID,
         itemId: UUID,
         available: Boolean,
     ) {
+        requireOwned(Owned.ITEM, restaurantId, itemId)
         jdbc
             .sql("UPDATE menu_item SET available = :available WHERE id = :id")
             .param("id", itemId)
@@ -182,7 +192,11 @@ class MenuAdminRepository(
     }
 
     /** Retiring keeps the row: an order line from last night still points at it. */
-    fun retireItem(itemId: UUID) {
+    fun retireItem(
+        restaurantId: UUID,
+        itemId: UUID,
+    ) {
+        requireOwned(Owned.ITEM, restaurantId, itemId)
         jdbc.sql("UPDATE menu_item SET status = 'RETIRED', available = false WHERE id = :id").param("id", itemId).update()
     }
 
@@ -195,6 +209,7 @@ class MenuAdminRepository(
         from: LocalDate?,
         to: LocalDate?,
     ): UUID {
+        requireNotForeign(Owned.PRICE_LIST, restaurantId, id)
         val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
         return jdbc
             .sql(
@@ -223,11 +238,14 @@ class MenuAdminRepository(
      * still be explained by the prices that were in force yesterday.
      */
     fun setPrice(
+        restaurantId: UUID,
         itemId: UUID,
         priceListId: UUID,
         amount: BigDecimal,
         from: Instant,
     ) {
+        requireOwned(Owned.ITEM, restaurantId, itemId)
+        requireOwned(Owned.PRICE_LIST, restaurantId, priceListId)
         jdbc
             .sql(
                 """
@@ -260,6 +278,8 @@ class MenuAdminRepository(
         maxSelect: Int,
         options: List<Triple<UUID?, String, BigDecimal>>,
     ): UUID {
+        requireNotForeign(Owned.MODIFIER_GROUP, restaurantId, id)
+        options.forEach { (optionId) -> requireNotForeign(Owned.MODIFIER_OPTION, restaurantId, optionId) }
         val groupId = id ?: Uuid7.generate()
         jdbc
             .sql(
@@ -315,6 +335,7 @@ class MenuAdminRepository(
         percent: BigDecimal,
         isDefault: Boolean,
     ): UUID {
+        requireNotForeign(Owned.TAX_RATE, restaurantId, id)
         val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
         return jdbc
             .sql(
@@ -355,6 +376,62 @@ class MenuAdminRepository(
             priceListName = menu.activePriceListName(restaurantId, at),
             sections = sectionsOf(header.id, items),
         )
+    }
+
+    /**
+     * What an id in a request can name, and how to find the restaurant it belongs to.
+     *
+     * The caller's permission is checked for the restaurant they *say* they are working in.
+     * These ids are the other half: without them, that restaurant and somebody else's item
+     * would together be enough to change the item.
+     */
+    private enum class Owned(
+        val label: String,
+        val ownerQuery: String,
+    ) {
+        MENU("menu", "SELECT restaurant_id FROM menu WHERE id = :id"),
+        SECTION(
+            "menu section",
+            "SELECT m.restaurant_id FROM menu_section s JOIN menu m ON m.id = s.menu_id WHERE s.id = :id",
+        ),
+        ITEM("menu item", "SELECT restaurant_id FROM menu_item WHERE id = :id"),
+        PRICE_LIST("price list", "SELECT restaurant_id FROM price_list WHERE id = :id"),
+        TAX_RATE("tax rate", "SELECT restaurant_id FROM tax_rate WHERE id = :id"),
+        MODIFIER_GROUP("modifier group", "SELECT restaurant_id FROM modifier_group WHERE id = :id"),
+        MODIFIER_OPTION(
+            "modifier option",
+            "SELECT g.restaurant_id FROM modifier_option o JOIN modifier_group g ON g.id = o.group_id WHERE o.id = :id",
+        ),
+    }
+
+    private fun ownerOf(
+        kind: Owned,
+        id: UUID,
+    ): UUID? =
+        jdbc
+            .sql(kind.ownerQuery)
+            .param("id", id)
+            .query(UUID::class.java)
+            .optional()
+            .orElse(null)
+
+    /** For a row that must exist already. Somebody else's is "not found": its existence is theirs too. */
+    private fun requireOwned(
+        kind: Owned,
+        restaurantId: UUID,
+        id: UUID,
+    ) {
+        if (ownerOf(kind, id) != restaurantId) throw DomainError.NotFound(kind.label, id.toString())
+    }
+
+    /** For an upsert, where an id nobody has used yet is a new row rather than a mistake. */
+    private fun requireNotForeign(
+        kind: Owned,
+        restaurantId: UUID,
+        id: UUID?,
+    ) {
+        val owner = id?.let { ownerOf(kind, it) } ?: return
+        if (owner != restaurantId) throw DomainError.NotFound(kind.label, id.toString())
     }
 
     private data class MenuHeader(

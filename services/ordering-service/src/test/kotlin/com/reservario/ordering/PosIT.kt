@@ -122,14 +122,14 @@ class PosIT {
         assertEquals(
             Money.ZERO,
             bills
-                .billsFor(sessionId)
+                .billsFor(server, sessionId)
                 .single()
                 .totals.total,
         )
 
         order("Šopska salata")
 
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         assertEquals(1, bill.lines.size, "the line must be claimed by the open bill")
         assertTrue(bill.totals.total > Money.ZERO, "and it must be charged for")
     }
@@ -137,11 +137,11 @@ class PosIT {
     @Test
     fun `every ordered line ends up on exactly one bill`() {
         order("Šopska salata")
-        bills.billsFor(sessionId)
+        bills.billsFor(server, sessionId)
         order("Pljeskavica", modifiers = listOf(menu.option("Kajmak")))
         order("Vino 0.75")
 
-        val claimed = bills.billsFor(sessionId).flatMap { it.lines }.map { it.orderLineId }
+        val claimed = bills.billsFor(server, sessionId).flatMap { it.lines }.map { it.orderLineId }
 
         assertEquals(3, claimed.size)
         assertEquals(claimed.toSet().size, claimed.size, "no line may be claimed twice")
@@ -173,7 +173,7 @@ class PosIT {
         assertEquals(
             Money.of("600.00"),
             bills
-                .billsFor(sessionId)
+                .billsFor(server, sessionId)
                 .single()
                 .totals.total,
         )
@@ -306,7 +306,7 @@ class PosIT {
         assertEquals(
             Money.ZERO,
             bills
-                .billsFor(sessionId)
+                .billsFor(server, sessionId)
                 .single()
                 .totals.total,
         )
@@ -326,7 +326,7 @@ class PosIT {
         order("Pljeskavica")
         order("Šopska salata")
 
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
 
         assertEquals(Money.of("930.00"), bill.totals.total)
         assertEquals(2, bill.lines.size)
@@ -338,7 +338,7 @@ class PosIT {
         order("Šopska salata")
         val whole =
             bills
-                .billsFor(sessionId)
+                .billsFor(server, sessionId)
                 .single()
                 .totals.total
 
@@ -406,7 +406,7 @@ class PosIT {
     @Test
     fun `a table cannot be re-split once somebody has paid`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
         assertFailsWith<DomainError.Conflict> { bills.split(server, sessionId, "EVENLY", 2, emptyList()) }
@@ -417,7 +417,7 @@ class PosIT {
     @Test
     fun `a server cannot give a discount`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
 
         assertFailsWith<DomainError.PermissionDenied> {
             bills.applyDiscount(server, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("10"), "Stalni gost")
@@ -427,7 +427,7 @@ class PosIT {
     @Test
     fun `a manager's discount reduces the bill and its tax`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
 
         val discounted =
             bills.applyDiscount(manager, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("50"), "Pola cene")
@@ -437,10 +437,77 @@ class PosIT {
         assertEquals(discounted.totals.total, discounted.totals.subtotal.add(discounted.totals.taxTotal))
     }
 
+    /** Someone with the same role at a different restaurant. */
+    private fun outsider(role: String) =
+        AccessToken(
+            subject = UUID.randomUUID(),
+            sessionId = UUID.randomUUID(),
+            displayName = "Neko drugi",
+            scopes = listOf(RestaurantScope(UUID.randomUUID(), setOf(role))),
+            permVersion = 1,
+        )
+
+    @Test
+    fun `staff of another restaurant cannot read a table's bills`() {
+        order("Pljeskavica")
+
+        assertFailsWith<DomainError.PermissionDenied> { bills.billsFor(outsider("SERVER"), sessionId) }
+    }
+
+    @Test
+    fun `staff of another restaurant cannot read a receipt`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(server, sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+        bills.issueReceipt(server, bill.id)
+
+        assertFailsWith<DomainError.PermissionDenied> { bills.receipt(outsider("SERVER"), bill.id) }
+        assertEquals(bill.id, bills.receipt(server, bill.id).billId)
+    }
+
+    @Test
+    fun `a discount cannot reach a bill or a line on another table`() {
+        order("Pljeskavica")
+        val mine = bills.billsFor(server, sessionId).single()
+        val otherSession =
+            orders
+                .open(menu.restaurantId, null, listOf(SessionTable(UUID.randomUUID(), "T13")), 2, UUID.randomUUID())
+                .id
+        orders.addLines(server, otherSession, listOf(NewLine(menu.item("Pljeskavica"), BigDecimal.ONE)))
+        val theirs = bills.billsFor(server, otherSession).single()
+        val ten = BigDecimal("10")
+
+        assertFailsWith<DomainError.NotFound> {
+            bills.applyDiscount(manager, sessionId, theirs.id, null, DiscountKind.PERCENT, ten, "Pogrešan račun")
+        }
+        assertFailsWith<DomainError.NotFound> {
+            val line = theirs.lines.single().orderLineId
+            bills.applyDiscount(manager, sessionId, mine.id, line, DiscountKind.PERCENT, ten, "Pogrešna stavka")
+        }
+        assertEquals(
+            theirs.totals.total,
+            bills
+                .billsFor(server, otherSession)
+                .single()
+                .totals.total,
+        )
+    }
+
+    @Test
+    fun `a bill that is already paid cannot be discounted`() {
+        order("Pljeskavica")
+        val bill = bills.billsFor(server, sessionId).single()
+        bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
+
+        assertFailsWith<DomainError.Conflict> {
+            bills.applyDiscount(manager, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("10"), "Kasno")
+        }
+    }
+
     @Test
     fun `cash overpayment records the change`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
 
         val paid = bills.takePayment(server, bill.id, "CASH", Money.of("600.00"), Money.of("1000.00"), null)
 
@@ -451,7 +518,7 @@ class PosIT {
     @Test
     fun `a partly paid bill stays open`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
 
         val paid = bills.takePayment(server, bill.id, "CARD", Money.of("200.00"), null, "auth-123")
 
@@ -462,7 +529,7 @@ class PosIT {
     @Test
     fun `paying an already settled bill is refused`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
         assertFailsWith<DomainError.Conflict> {
@@ -475,7 +542,7 @@ class PosIT {
     @Test
     fun `a receipt cannot be issued before the bill is paid`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
 
         assertFailsWith<DomainError.Conflict> { bills.issueReceipt(server, bill.id) }
     }
@@ -483,7 +550,7 @@ class PosIT {
     @Test
     fun `a settled bill produces a numbered receipt`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
         val receipt = bills.issueReceipt(server, bill.id)
@@ -504,7 +571,7 @@ class PosIT {
     @Test
     fun `a reprint reproduces the receipt exactly`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
         val original = bills.issueReceipt(server, bill.id)
 
@@ -520,7 +587,7 @@ class PosIT {
     @Test
     fun `issuing twice returns the same receipt rather than a second number`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
         val first = bills.issueReceipt(server, bill.id)
@@ -544,7 +611,7 @@ class PosIT {
                             openedBy = UUID.randomUUID(),
                         ).id
                 orders.addLines(server, id, listOf(NewLine(menu.item("Pljeskavica"), BigDecimal.ONE)))
-                val bill = bills.billsFor(id).single()
+                val bill = bills.billsFor(server, id).single()
                 bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
                 bill.id
             }
@@ -576,7 +643,7 @@ class PosIT {
     @Test
     fun `a table cannot be closed while a bill is unpaid`() {
         order("Pljeskavica")
-        bills.billsFor(sessionId)
+        bills.billsFor(server, sessionId)
 
         assertFailsWith<DomainError.Conflict> { bills.closeSession(server, sessionId) }
     }
@@ -584,7 +651,7 @@ class PosIT {
     @Test
     fun `a table closes once everything is paid`() {
         order("Pljeskavica")
-        val bill = bills.billsFor(sessionId).single()
+        val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
         assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
@@ -593,7 +660,7 @@ class PosIT {
     /** A table opened by mistake has a bill for nothing, which can never be settled by paying it. */
     @Test
     fun `a table that ordered nothing can still be closed`() {
-        bills.billsFor(sessionId)
+        bills.billsFor(server, sessionId)
 
         assertEquals("CLOSED", bills.closeSession(server, sessionId).status)
     }
@@ -614,11 +681,11 @@ class PosIT {
     @Test
     fun `a round ordered after paying goes on a bill of its own`() {
         order("Pljeskavica")
-        val first = bills.billsFor(sessionId).single()
+        val first = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, first.id, "CASH", first.totals.total, null, null)
 
         order("Šopska salata")
-        val second = bills.billsFor(sessionId).single { it.id != first.id }
+        val second = bills.billsFor(server, sessionId).single { it.id != first.id }
 
         assertEquals("OPEN", second.status)
         assertTrue(second.outstanding() > Money.ZERO, "the new round must be payable")

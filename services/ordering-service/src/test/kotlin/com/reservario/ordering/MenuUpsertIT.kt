@@ -2,6 +2,7 @@ package com.reservario.ordering
 
 import com.reservario.ordering.infrastructure.MenuAdminRepository
 import com.reservario.ordering.infrastructure.MenuRepository
+import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.testing.Containers
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -9,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import java.math.BigDecimal
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -120,6 +122,56 @@ class MenuUpsertIT {
                 .sql("SELECT priority FROM price_list WHERE id = :id")
                 .param("id", first)
                 .query(Int::class.java)
+                .single(),
+        )
+    }
+
+    /**
+     * Permission is checked against the restaurant in the request, so an id from somewhere
+     * else has to be refused here: otherwise a manager could reprice a competitor's menu by
+     * naming their own restaurant and the other one's item.
+     */
+    @Test
+    fun `another restaurant's menu cannot be changed by naming its ids`() {
+        val theirs = TestMenu(jdbc).also { it.seed() }
+        val item = theirs.item("Pljeskavica")
+        val before = menus.view(theirs.restaurantId, theirs.menuId, java.time.Instant.now(), includeUnavailable = true)
+
+        assertFailsWith<DomainError.NotFound> { menus.setAvailability(restaurantId, item, available = false) }
+        assertFailsWith<DomainError.NotFound> { menus.retireItem(restaurantId, item) }
+        assertFailsWith<DomainError.NotFound> {
+            menus.setPrice(restaurantId, item, theirs.priceListId, BigDecimal.ONE, java.time.Instant.now())
+        }
+        assertFailsWith<DomainError.NotFound> { menus.upsertSection(restaurantId, theirs.menuId, null, "Tuđe", 1) }
+        assertFailsWith<DomainError.NotFound> {
+            menus.upsertMenu(restaurantId, theirs.menuId, "Preuzeto", "ACTIVE")
+        }
+        assertFailsWith<DomainError.NotFound> {
+            menus.upsertTaxRate(restaurantId, theirs.pdv20, "Preuzeto", BigDecimal.ZERO, isDefault = false)
+        }
+        assertFailsWith<DomainError.NotFound> {
+            menus.upsertPriceList(restaurantId, theirs.priceListId, "Preuzeto", 1, null, null)
+        }
+
+        val after = menus.view(theirs.restaurantId, theirs.menuId, java.time.Instant.now(), includeUnavailable = true)
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun `an item of one's own can be taken off, repriced and retired`() {
+        val menu = TestMenu(jdbc).also { it.seed() }
+        val item = menu.item("Pljeskavica")
+
+        menus.setAvailability(menu.restaurantId, item, available = false)
+        menus.setPrice(menu.restaurantId, item, menu.priceListId, BigDecimal("650.00"), java.time.Instant.now())
+        menus.retireItem(menu.restaurantId, item)
+
+        assertEquals(
+            "RETIRED",
+            jdbc
+                .sql("SELECT status FROM menu_item WHERE id = :id")
+                .param("id", item)
+                .query(String::class.java)
                 .single(),
         )
     }
