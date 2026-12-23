@@ -34,7 +34,10 @@
     "fromTime": "From",
     "toTime": "To",
     "sr": "Srpski",
-    "en": "English"
+    "en": "English",
+    "broken": "Something went wrong",
+    "brokenHint": "This page is not working right now. Load it again.",
+    "reload": "Load again"
   },
   "nav": {
     "main": "Main navigation",
@@ -117,7 +120,6 @@
       "time": "Time",
       "details": "Details"
     },
-    "when": "When are you coming?",
     "date": "Date",
     "partySize": "Number of guests",
     "biggerParty": "For a larger party, call {{phone}}.",
@@ -459,7 +461,6 @@
   "history": {
     "title": "History",
     "subtitle": "What was done, when and by whom. Nothing here is ever deleted.",
-    "system": "System",
     "empty": "No entries.",
     "what": "What",
     "who": "Who",

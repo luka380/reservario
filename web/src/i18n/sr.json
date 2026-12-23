@@ -34,7 +34,10 @@
     "fromTime": "Od",
     "toTime": "Do",
     "sr": "Srpski",
-    "en": "English"
+    "en": "English",
+    "broken": "Nešto se pokvarilo",
+    "brokenHint": "Ova stranica trenutno ne radi. Učitajte je ponovo.",
+    "reload": "Učitaj ponovo"
   },
   "nav": {
     "main": "Glavna navigacija",
@@ -117,7 +120,6 @@
       "time": "Vreme",
       "details": "Podaci"
     },
-    "when": "Kada dolazite?",
     "date": "Datum",
     "partySize": "Broj gostiju",
     "biggerParty": "Za veće društvo pozovite {{phone}}.",
@@ -459,7 +461,6 @@
   "history": {
     "title": "Istorija",
     "subtitle": "Šta je urađeno, kada i ko. Ništa se odavde ne briše.",
-    "system": "Sistem",
     "empty": "Nema zapisa.",
     "what": "Šta",
     "who": "Ko",

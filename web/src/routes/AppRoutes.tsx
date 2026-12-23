@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType } from 'react'
 import { Route, Routes } from 'react-router-dom'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Spinner } from '@/components/ui'
 import { Needs, PAGES, RequireSignIn, Workplace, type PageKey } from './Workplace'
 
@@ -56,40 +57,42 @@ const pagesOf = (area: 'sala' | 'uprava') =>
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<Spinner />}>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/r/:slug" element={<RestaurantPage />} />
-        <Route path="/r/:slug/rezervacija" element={<BookingFlow />} />
-        <Route path="/rezervacija" element={<FindBooking />} />
-        <Route path="/rezervacija/:code" element={<BookingStatus />} />
+    <ErrorBoundary>
+      <Suspense fallback={<Spinner />}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/r/:slug" element={<RestaurantPage />} />
+          <Route path="/r/:slug/rezervacija" element={<BookingFlow />} />
+          <Route path="/rezervacija" element={<FindBooking />} />
+          <Route path="/rezervacija/:code" element={<BookingStatus />} />
 
-        <Route path="/prijava" element={<SignIn />} />
-        <Route path="/registracija" element={<SignUp />} />
-        <Route path="/zaboravljena-lozinka" element={<ForgottenPassword />} />
-        <Route path="/nova-lozinka" element={<NewPassword />} />
-        <Route path="/potvrda-emaila" element={<VerifyEmail />} />
+          <Route path="/prijava" element={<SignIn />} />
+          <Route path="/registracija" element={<SignUp />} />
+          <Route path="/zaboravljena-lozinka" element={<ForgottenPassword />} />
+          <Route path="/nova-lozinka" element={<NewPassword />} />
+          <Route path="/potvrda-emaila" element={<VerifyEmail />} />
 
-        <Route path="/moje-rezervacije" element={<RequireSignIn children={<MyReservations />} />} />
-        <Route path="/nalog" element={<RequireSignIn children={<Account />} />} />
-        <Route path="/moji-restorani" element={<RequireSignIn children={<MyRestaurants />} />} />
-        <Route path="/novi-restoran" element={<RequireSignIn children={<NewRestaurant />} />} />
-        <Route path="/moje-smene" element={<RequireSignIn children={<MyShifts />} />} />
-        <Route path="/sala" element={<RequireSignIn children={<MyRestaurants />} />} />
-        <Route path="/uprava" element={<RequireSignIn children={<MyRestaurants />} />} />
+          <Route path="/moje-rezervacije" element={<RequireSignIn children={<MyReservations />} />} />
+          <Route path="/nalog" element={<RequireSignIn children={<Account />} />} />
+          <Route path="/moji-restorani" element={<RequireSignIn children={<MyRestaurants />} />} />
+          <Route path="/novi-restoran" element={<RequireSignIn children={<NewRestaurant />} />} />
+          <Route path="/moje-smene" element={<RequireSignIn children={<MyShifts />} />} />
+          <Route path="/sala" element={<RequireSignIn children={<MyRestaurants />} />} />
+          <Route path="/uprava" element={<RequireSignIn children={<MyRestaurants />} />} />
 
-        <Route path="/sala/:slug" element={<RequireSignIn children={<Workplace area="sala" />} />}>
-          {pagesOf('sala')}
-          <Route path="sto/:sessionId" element={<Needs permission="order:create" children={<TableSession />} />} />
+          <Route path="/sala/:slug" element={<RequireSignIn children={<Workplace area="sala" />} />}>
+            {pagesOf('sala')}
+            <Route path="sto/:sessionId" element={<Needs permission="order:create" children={<TableSession />} />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
+          <Route path="/uprava/:slug" element={<RequireSignIn children={<Workplace area="uprava" />} />}>
+            {pagesOf('uprava')}
+            <Route path="*" element={<NotFound />} />
+          </Route>
+
           <Route path="*" element={<NotFound />} />
-        </Route>
-        <Route path="/uprava/:slug" element={<RequireSignIn children={<Workplace area="uprava" />} />}>
-          {pagesOf('uprava')}
-          <Route path="*" element={<NotFound />} />
-        </Route>
-
-        <Route path="*" element={<NotFound />} />
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
   )
 }

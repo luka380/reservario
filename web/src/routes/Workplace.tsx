@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -87,9 +87,15 @@ function AreaTabs({ area }: { area: Area }) {
   const pages = (Object.entries(PAGES) as [PageKey, (typeof PAGES)[PageKey]][]).filter(
     ([, page]) => page.area === area && can(page.permission),
   )
+  const { pathname } = useLocation()
+  const tabs = useRef<HTMLElement>(null)
+  // On a phone the tabs do not all fit, and the one that is open should be among those that show.
+  useEffect(() => {
+    void tabs.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [pathname])
   if (pages.length < 2) return null
   return (
-    <nav className="tabs" aria-label={t(`nav.${area}`)}>
+    <nav ref={tabs} className="tabs" aria-label={t(`nav.${area}`)}>
       {pages.map(([key, page]) => (
         <NavLink key={key} to={`/${area}/${slug}${page.path && `/${page.path}`}`} end>
           {t(`pages.${key}`)}
