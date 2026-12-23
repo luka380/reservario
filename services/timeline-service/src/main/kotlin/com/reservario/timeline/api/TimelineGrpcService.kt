@@ -10,6 +10,7 @@ import com.reservario.contracts.timeline.v1.TimelinePage
 import com.reservario.contracts.timeline.v1.TimelineServiceGrpcKt
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.CallContext
+import com.reservario.platform.grpc.WireValues
 import com.reservario.platform.grpc.mapDomainErrors
 import com.reservario.platform.security.JwtVerifier
 import com.reservario.platform.security.PermissionEvaluator
@@ -132,7 +133,7 @@ class TimelineGrpcService(
 
     private fun uuid(value: UUID) = ProtoUuid.newBuilder().setValue(value.toString()).build()
 
-    private fun ProtoUuid.toUuidOrNull(): UUID? = value.takeIf(String::isNotBlank)?.let(UUID::fromString)
+    private fun ProtoUuid.toUuidOrNull(): UUID? = WireValues.uuidOrNull(value)
 
     private fun requireId(value: UUID?): UUID = value ?: throw DomainError.Invalid("id", "Obavezan")
 

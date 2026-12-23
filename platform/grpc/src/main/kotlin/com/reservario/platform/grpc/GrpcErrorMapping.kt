@@ -1,6 +1,7 @@
 package com.reservario.platform.grpc
 
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.grpc.mapDomainErrors
 import io.grpc.Metadata
 import io.grpc.Status
 import io.grpc.StatusRuntimeException

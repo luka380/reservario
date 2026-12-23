@@ -33,6 +33,7 @@ import com.reservario.identity.application.Profile
 import com.reservario.identity.application.RoleAdminService
 import com.reservario.identity.domain.ScopeType
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.grpc.WireValues
 import com.reservario.platform.grpc.mapDomainErrors
 import com.reservario.platform.security.PermissionEvaluator
 import org.springframework.stereotype.Component
@@ -222,7 +223,7 @@ class IdentityGrpcService(
         runCatching { ScopeType.valueOf(raw) }
             .getOrElse { throw DomainError.Invalid("scopeType", "Nepoznat opseg: $raw") }
 
-    private fun ProtoUuid.toUuid(): UUID? = value.takeIf(String::isNotBlank)?.let(UUID::fromString)
+    private fun ProtoUuid.toUuid(): UUID? = WireValues.uuidOrNull(value)
 
     private fun protoUuid(value: UUID) = ProtoUuid.newBuilder().setValue(value.toString()).build()
 

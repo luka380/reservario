@@ -1,6 +1,8 @@
 package com.reservario.ordering.api
 
 import com.google.protobuf.Timestamp
+import com.reservario.ordering.api.OrderingProtos.toLocalDateOrNull
+import com.reservario.ordering.api.OrderingProtos.toUuidOrNull
 import com.reservario.ordering.domain.Money
 import com.reservario.ordering.domain.OrderLine
 import com.reservario.ordering.infrastructure.BillRow
@@ -8,6 +10,7 @@ import com.reservario.ordering.infrastructure.MenuView
 import com.reservario.ordering.infrastructure.ModifierGroupView
 import com.reservario.ordering.infrastructure.ReceiptRow
 import com.reservario.ordering.infrastructure.Session
+import com.reservario.platform.grpc.WireValues
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -33,9 +36,9 @@ import com.reservario.contracts.ordering.v1.TableSession as ProtoSession
 object OrderingProtos {
     fun uuid(value: UUID): ProtoUuid = ProtoUuid.newBuilder().setValue(value.toString()).build()
 
-    fun ProtoUuid.toUuidOrNull(): UUID? = value.takeIf(String::isNotBlank)?.let(UUID::fromString)
+    fun ProtoUuid.toUuidOrNull(): UUID? = WireValues.uuidOrNull(value)
 
-    fun ProtoDate.toLocalDateOrNull(): LocalDate? = if (year == 0) null else LocalDate.of(year, month, day)
+    fun ProtoDate.toLocalDateOrNull(): LocalDate? = WireValues.dateOrNull(year, month, day)
 
     fun money(value: BigDecimal): ProtoMoney =
         ProtoMoney

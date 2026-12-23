@@ -13,6 +13,7 @@ import com.reservario.notification.infrastructure.NotificationRepository
 import com.reservario.notification.infrastructure.StoredNotification
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.CallContext
+import com.reservario.platform.grpc.WireValues
 import com.reservario.platform.grpc.mapDomainErrors
 import com.reservario.platform.security.JwtVerifier
 import org.springframework.stereotype.Component
@@ -45,9 +46,7 @@ class NotificationGrpcService(
     override suspend fun markRead(request: MarkReadRequest): Empty =
         mapDomainErrors {
             val id =
-                request.id.value
-                    .takeIf(String::isNotBlank)
-                    ?.let(UUID::fromString)
+                WireValues.uuidOrNull(request.id.value)
                     ?: throw DomainError.Invalid("id", "Obavezan")
             notifications.markRead(caller(), id)
             Empty.getDefaultInstance()
@@ -57,9 +56,7 @@ class NotificationGrpcService(
         mapDomainErrors {
             notifications.markAllRead(
                 caller(),
-                request.restaurantId.value
-                    .takeIf(String::isNotBlank)
-                    ?.let(UUID::fromString),
+                WireValues.uuidOrNull(request.restaurantId.value),
             )
             Empty.getDefaultInstance()
         }
