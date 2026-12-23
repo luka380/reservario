@@ -1,22 +1,15 @@
 package com.reservario.identity.infrastructure
 
 import com.google.protobuf.Message
-import com.google.protobuf.Timestamp
-import com.reservario.contracts.common.v1.ActorRef
-import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.identity.v1.RoleAssigned
 import com.reservario.contracts.identity.v1.RoleRevoked
 import com.reservario.identity.domain.ScopeType
 import com.reservario.identity.domain.UserAccount
-import com.reservario.platform.core.id.Uuid7
-import com.reservario.platform.grpc.CallContext
-import com.reservario.platform.messaging.OutboxRecord
+import com.reservario.platform.events.DomainEvents
 import com.reservario.platform.messaging.OutboxRepository
 import org.springframework.stereotype.Component
 import java.time.Clock
-import java.time.Instant
 import java.util.UUID
-import com.google.protobuf.Any as ProtoAny
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 
 /**
@@ -26,18 +19,20 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
  */
 @Component
 class IdentityEvents(
-    private val outbox: OutboxRepository,
-    private val clock: Clock = Clock.systemUTC(),
-) {
+    outbox: OutboxRepository,
+    clock: Clock,
+) : DomainEvents(outbox, clock, topic = "reservario.identity.events.v1", aggregateType = "user") {
     fun roleAssigned(
         user: UserAccount,
         roleKey: String,
         scopeType: ScopeType,
         scopeId: UUID?,
         actorName: String? = null,
-    ) = publish(
+    ) = publishRole(
         eventType = "role.assigned",
-        streamId = user.id,
+        user = user,
+        scopeType = scopeType,
+        scopeId = scopeId,
         payload =
             RoleAssigned
                 .newBuilder()
@@ -56,9 +51,11 @@ class IdentityEvents(
         scopeType: ScopeType,
         scopeId: UUID?,
         actorName: String? = null,
-    ) = publish(
+    ) = publishRole(
         eventType = "role.revoked",
-        streamId = user.id,
+        user = user,
+        scopeType = scopeType,
+        scopeId = scopeId,
         payload =
             RoleRevoked
                 .newBuilder()
@@ -71,52 +68,21 @@ class IdentityEvents(
         actorName = actorName,
     )
 
-    fun publish(
+    private fun publishRole(
         eventType: String,
-        streamId: UUID,
+        user: UserAccount,
+        scopeType: ScopeType,
+        scopeId: UUID?,
         payload: Message,
-        actorName: String? = null,
-    ) {
-        val now = Instant.now(clock)
-        val envelope =
-            EventEnvelope
-                .newBuilder()
-                .setEventId(protoUuid(Uuid7.generate()))
-                .setEventType(eventType)
-                .setStreamId(protoUuid(streamId))
-                .setStreamSeq(0)
-                .setOccurredAt(
-                    Timestamp
-                        .newBuilder()
-                        .setSeconds(now.epochSecond)
-                        .setNanos(now.nano)
-                        .build(),
-                ).setActor(
-                    ActorRef
-                        .newBuilder()
-                        .setDisplayName(actorName ?: CallContext.actorName().orEmpty())
-                        .build(),
-                ).setCorrelationId(protoUuid(CallContext.correlationId()))
-                .setPayload(ProtoAny.pack(payload))
-                .build()
-
-        outbox.stash(
-            OutboxRecord(
-                id = UUID.fromString(envelope.eventId.value),
-                aggregateType = "user",
-                aggregateId = streamId,
-                eventType = eventType,
-                topic = TOPIC,
-                partitionKey = streamId.toString(),
-                payload = envelope.toByteArray(),
-                headers = mapOf("correlationId" to CallContext.correlationId().toString()),
-            ),
-        )
-    }
+        actorName: String?,
+    ) = publish(
+        eventType = eventType,
+        // A role held at a restaurant is part of that restaurant's history too.
+        restaurantId = scopeId.takeIf { scopeType == ScopeType.RESTAURANT },
+        streamId = user.id,
+        payload = payload,
+        actorName = actorName,
+    )
 
     private fun protoUuid(value: UUID): ProtoUuid = ProtoUuid.newBuilder().setValue(value.toString()).build()
-
-    private companion object {
-        const val TOPIC = "reservario.identity.events.v1"
-    }
 }

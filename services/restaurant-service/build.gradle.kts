@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":platform:security"))
     implementation(project(":platform:identity-client"))
     implementation(project(":platform:messaging"))
+    implementation(project(":platform:events"))
 
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")

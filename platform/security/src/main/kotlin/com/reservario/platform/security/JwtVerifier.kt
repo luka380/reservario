@@ -95,8 +95,22 @@ class JwtVerifier(
         }
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Who a token says it is, *without checking it*.
+         *
+         * Only for putting a name to something done by a caller who has already been verified,
+         * where the token itself is all that is left to hand.
+         */
+        fun subjectOf(raw: String): UUID? =
+            runCatching {
+                SignedJWT
+                    .parse(raw)
+                    .jwtClaimsSet.subject
+                    ?.let(UUID::fromString)
+            }.getOrNull()
+
         /** Containers drift. Half a minute of skew is tolerated; a stolen token is not. */
-        val DEFAULT_LEEWAY: Duration = Duration.ofSeconds(30)
+        private val DEFAULT_LEEWAY: Duration = Duration.ofSeconds(30)
     }
 }

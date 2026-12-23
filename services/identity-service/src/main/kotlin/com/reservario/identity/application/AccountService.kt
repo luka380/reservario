@@ -172,6 +172,7 @@ class AccountService(
             users.markEmailVerified(userId)
             events.publish(
                 eventType = "email.verified",
+                restaurantId = null,
                 streamId = userId,
                 payload = EmailVerified.newBuilder().setUserId(protoUuid(userId)).build(),
                 actorName = user.displayName,
@@ -184,6 +185,7 @@ class AccountService(
         byReset: Boolean,
     ) = events.publish(
         eventType = "password.changed",
+        restaurantId = null,
         streamId = user.id,
         payload =
             PasswordChanged

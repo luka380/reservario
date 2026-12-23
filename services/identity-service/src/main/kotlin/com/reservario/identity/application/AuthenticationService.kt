@@ -86,6 +86,7 @@ class AuthenticationService(
 
         events.publish(
             eventType = "user.registered",
+            restaurantId = null,
             streamId = user.id,
             payload =
                 UserRegistered

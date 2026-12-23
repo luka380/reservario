@@ -13,6 +13,7 @@ include(
     ":platform:security",
     ":platform:identity-client",
     ":platform:messaging",
+    ":platform:events",
     ":platform:testing",
     ":services:identity-service",
     ":services:restaurant-service",
