@@ -8,10 +8,13 @@ import com.reservario.reservation.domain.Guest
 import com.reservario.reservation.domain.Reservation
 import org.springframework.stereotype.Component
 import java.util.UUID
+import com.reservario.contracts.reservation.v1.Guest as ProtoGuest
+import com.reservario.contracts.reservation.v1.Reservation as ProtoReservation
 
 @Component
 class ReservationEventPublisher(
     private val events: ReservationEvents,
+    private val guests: GuestRepository,
 ) {
     fun reservationChanged(
         reservation: Reservation,
@@ -25,10 +28,30 @@ class ReservationEventPublisher(
                 ReservationChanged
                     .newBuilder()
                     .setRestaurantId(ReservationProtos.uuid(reservation.restaurantId))
-                    .setReservation(ReservationProtos.reservation(reservation))
+                    .setReservation(withAccount(reservation))
                     .setChange(change)
                     .build(),
         )
+    }
+
+    /**
+     * The booking, and whose account it is, so that a message can reach them in the app.
+     *
+     * Ids only. The guest's record also holds what the staff wrote about them, and an event
+     * is kept for longer, and read by more services, than that should be.
+     */
+    private fun withAccount(reservation: Reservation): ProtoReservation {
+        val booking = ReservationProtos.reservation(reservation)
+        val guest = reservation.guestId?.let(guests::find) ?: return booking
+        val account = guest.userId ?: return booking
+        return booking
+            .toBuilder()
+            .setGuest(
+                ProtoGuest
+                    .newBuilder()
+                    .setId(ReservationProtos.uuid(guest.id))
+                    .setUserId(ReservationProtos.uuid(account)),
+            ).build()
     }
 
     /** Merge, divide and move all report the labels before and after, for the timeline. */

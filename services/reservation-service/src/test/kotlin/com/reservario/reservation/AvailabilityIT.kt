@@ -75,7 +75,7 @@ class AvailabilityIT {
             replica,
             ReservationRepository(jdbc),
             GuestRepository(jdbc),
-            ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock)),
+            ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), GuestRepository(jdbc)),
             transactions,
             clock,
         )

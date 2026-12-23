@@ -50,7 +50,7 @@ class BookingConcurrencyIT {
             replica = replica,
             reservations = reservations,
             guests = guests,
-            events = ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock)),
+            events = ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), GuestRepository(jdbc)),
             transactions = transactions,
             clock = clock,
         )

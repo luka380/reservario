@@ -1,5 +1,7 @@
 package com.reservario.reservation
 
+import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.contracts.reservation.v1.ReservationChanged
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.testing.Containers
@@ -35,7 +37,7 @@ class ReservationLifecycleIT {
     private val replica = ReplicaRepository(jdbc)
     private val reservations = ReservationRepository(jdbc)
     private val guests = GuestRepository(jdbc)
-    private val events = ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock))
+    private val events = ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), GuestRepository(jdbc))
     private val booking = BookingService(replica, reservations, guests, events, transactions, clock)
     private val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, transactions, clock)
 
@@ -51,6 +53,7 @@ class ReservationLifecycleIT {
         party: Int = 2,
         name: String = "Marko Petrović",
         units: List<UUID> = emptyList(),
+        account: UUID? = null,
     ) = booking.book(
         BookingRequest(
             restaurantId = restaurant.id,
@@ -60,6 +63,7 @@ class ReservationLifecycleIT {
             requestedUnitIds = units,
             contactName = name,
             contactPhone = "+381600000${name.length}",
+            guestUserId = account,
         ),
     )
 
@@ -84,6 +88,24 @@ class ReservationLifecycleIT {
         lifecycle.complete(reservation.id)
 
         assertEquals(1, guests.find(reservation.guestId!!)!!.visitsCount)
+    }
+
+    /** notification-service has only the event to go on, so this is what puts a message in the app. */
+    @Test
+    fun `the event says whose account a booking belongs to`() {
+        val account = UUID.randomUUID()
+        val reservation = book(account = account)
+
+        val payload =
+            jdbc
+                .sql("SELECT payload FROM outbox_event WHERE aggregate_id = :id AND event_type = 'reservation.confirmed'")
+                .param("id", reservation.id)
+                .query(ByteArray::class.java)
+                .single()
+        val event = EventEnvelope.parseFrom(payload).payload.unpack(ReservationChanged::class.java)
+
+        assertEquals(account.toString(), event.reservation.guest.userId.value)
+        assertEquals("", event.reservation.guest.note, "the log is not the place for what the staff wrote")
     }
 
     @Test
