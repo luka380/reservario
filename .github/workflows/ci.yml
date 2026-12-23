@@ -70,6 +70,63 @@ jobs:
         run: npm test
         working-directory: web
 
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+        working-directory: web
+
+      - name: Lint the contracts
+        run: web/node_modules/.bin/buf lint contracts
+
+      - name: No breaking change against the branch this is headed for
+        if: github.event_name == 'pull_request'
+        run: >
+          web/node_modules/.bin/buf breaking contracts
+          --against '.git#ref=refs/remotes/origin/${{ github.base_ref }},subdir=contracts/src/main/proto'
+
+  # Builds the images, starts everything and goes through the main flows in a browser.
+  browser:
+    runs-on: ubuntu-latest
+    needs: [build, web]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: web
+
+      - name: Start the stack
+        run: ./scripts/demo.sh
+
+      - name: Browser tests
+        run: npx playwright test
+        working-directory: web
+
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-traces
+          path: web/test-results
+          retention-days: 7
+
   diagrams:
     runs-on: ubuntu-latest
     steps:
