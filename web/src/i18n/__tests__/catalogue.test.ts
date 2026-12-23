@@ -33,7 +33,7 @@ describe('the string catalogue', () => {
   })
 
   it('has no empty strings, which render as a blank label', () => {
-    const blanks = Object.entries(placeholdersOf(sr as Tree))
+    const blanks = Object.entries(placeholdersOf(sr))
       .map(([key]) => key)
       .filter((key) => {
         const value = key.split('.').reduce<unknown>((node, part) => (node as Tree)[part], sr)
