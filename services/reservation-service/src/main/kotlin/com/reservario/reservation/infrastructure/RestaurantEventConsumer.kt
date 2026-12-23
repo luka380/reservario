@@ -83,6 +83,16 @@ class RestaurantEventConsumer(
     companion object {
         const val TOPIC = "reservario.restaurant.events.v1"
 
+        private val applyArea: RestaurantEventConsumer.(EventEnvelope) -> Unit = {
+            val event = it.payload.unpack(AreaChanged::class.java)
+            writer.upsertArea(UUID.fromString(event.restaurantId.value), event.area)
+        }
+
+        private val applyCombination: RestaurantEventConsumer.(EventEnvelope) -> Unit = {
+            val event = it.payload.unpack(CombinationChanged::class.java)
+            writer.upsertCombination(UUID.fromString(event.restaurantId.value), event.combination)
+        }
+
         /**
          * What this version knows how to apply.
          *
@@ -95,10 +105,8 @@ class RestaurantEventConsumer(
                 "restaurant.changed" to {
                     writer.upsertRestaurant(it.payload.unpack(RestaurantChanged::class.java).restaurant)
                 },
-                "area.upserted" to {
-                    val event = it.payload.unpack(AreaChanged::class.java)
-                    writer.upsertArea(UUID.fromString(event.restaurantId.value), event.area)
-                },
+                "area.upserted" to applyArea,
+                "area.retired" to applyArea,
                 "table.changed" to {
                     val event = it.payload.unpack(TableChanged::class.java)
                     writer.upsertTable(UUID.fromString(event.restaurantId.value), event.table)
@@ -112,10 +120,8 @@ class RestaurantEventConsumer(
                         ),
                     )
                 },
-                "combination.defined" to {
-                    val event = it.payload.unpack(CombinationChanged::class.java)
-                    writer.upsertCombination(UUID.fromString(event.restaurantId.value), event.combination)
-                },
+                "combination.defined" to applyCombination,
+                "combination.retired" to applyCombination,
                 "turntimes.changed" to {
                     val event = it.payload.unpack(TurnTimesChanged::class.java)
                     writer.replaceTurnTimes(UUID.fromString(event.restaurantId.value), event.bandsList)

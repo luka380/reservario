@@ -86,8 +86,9 @@ class SeatingPlanner(
     fun requireUnits(
         restaurantId: UUID,
         unitIds: List<UUID>,
+        openedTableIds: Set<UUID> = emptySet(),
     ): List<BookableUnit> {
-        val known = replica.allUnits(restaurantId).associateBy { it.unitId }
+        val known = replica.allUnits(restaurantId, openedTableIds).associateBy { it.unitId }
         return unitIds.distinct().map {
             known[it] ?: throw DomainError.Invalid("tableUnitIds", "Neki od stolova ne postoje u ovom restoranu")
         }
@@ -169,15 +170,20 @@ class SeatingPlanner(
     ): List<UUID> {
         val free =
             replica
-                .availableUnits(request.restaurantId, request.seatingAt, endsAt, day.closedTablesBefore(endsAt))
-                .filter { service.uses(it.areaId) }
-        if (request.requestedUnitIds.isNotEmpty()) return requested(request, free)
+                .availableUnits(
+                    restaurantId = request.restaurantId,
+                    from = request.seatingAt,
+                    to = endsAt,
+                    excludedTableIds = day.closedTablesBefore(endsAt),
+                    openedTableIds = day.openedTables,
+                ).filter { service.uses(it.areaId) }
+        if (request.requestedUnitIds.isNotEmpty()) return requested(request, day, free)
 
         val offers = offers(request.partySize, free, request.restaurantId)
         val current = request.currentUnitIds.toSet()
         return offers.firstOrNull { it.unitIds.toSet() == current }?.unitIds
             ?: offers.firstOrNull()?.unitIds
-            ?: throw nothingFits(request)
+            ?: throw nothingFits(request, day)
     }
 
     /**
@@ -189,9 +195,10 @@ class SeatingPlanner(
      */
     private fun requested(
         request: SeatingRequest,
+        day: ReplicaDay,
         free: List<BookableUnit>,
     ): List<UUID> {
-        val wanted = requireUnits(request.restaurantId, request.requestedUnitIds).map { it.unitId }
+        val wanted = requireUnits(request.restaurantId, request.requestedUnitIds, day.openedTables).map { it.unitId }
         val freeIds = free.map { it.unitId }.toSet()
         if (!freeIds.containsAll(wanted)) throw DomainError.SlotTaken()
         if (request.byStaff) return wanted
@@ -214,8 +221,11 @@ class SeatingPlanner(
      * A guest who could never be seated deserves a different answer from one who arrived a
      * minute too late.
      */
-    private fun nothingFits(request: SeatingRequest): DomainError {
-        val everyUnit = replica.allUnits(request.restaurantId)
+    private fun nothingFits(
+        request: SeatingRequest,
+        day: ReplicaDay,
+    ): DomainError {
+        val everyUnit = replica.allUnits(request.restaurantId, day.openedTables)
         if (offers(request.partySize, everyUnit, request.restaurantId).isNotEmpty()) return DomainError.SlotTaken()
         val largestMerge = replica.combinations(request.restaurantId).maxOfOrNull { it.seatsMax } ?: 0
         return DomainError.PartyTooLarge(maxOf(everyUnit.maxOfOrNull { it.seats } ?: 0, largestMerge))

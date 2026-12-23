@@ -143,17 +143,15 @@ class AvailabilityService(
         seatingAt: Instant,
     ) {
         val restaurant = replica.restaurant(restaurantId) ?: throw DomainError.NotFound("restaurant", restaurantId.toString())
-        val here = replica.allUnits(restaurantId).map { it.unitId }.toSet()
+        val zone = ZoneId.of(restaurant.timezone)
+        val date = seatingAt.atZone(zone).toLocalDate()
+        val days = listOf(date.minusDays(1), date).mapNotNull { replica.day(restaurantId, it) }.filter { it.status == "OPEN" }
+        val here = replica.allUnits(restaurantId, days.flatMap { it.openedTables }.toSet()).map { it.unitId }.toSet()
         if (!here.containsAll(unitIds)) {
             throw DomainError.Invalid("tableUnitIds", "Neki od stolova ne postoje u ovom restoranu")
         }
-        val zone = ZoneId.of(restaurant.timezone)
-        val date = seatingAt.atZone(zone).toLocalDate()
         val served =
-            listOf(date.minusDays(1), date)
-                .mapNotNull { replica.day(restaurantId, it) }
-                .filter { it.status == "OPEN" }
-                .any { day -> day.windows.any { it.toService().offers(seatingAt) } }
+            days.any { day -> day.windows.any { it.toService().offers(seatingAt) } }
         if (!served || seatingAt.isBefore(Instant.now(clock))) throw DomainError.OutsideServiceHours(seatingAt.toString())
     }
 

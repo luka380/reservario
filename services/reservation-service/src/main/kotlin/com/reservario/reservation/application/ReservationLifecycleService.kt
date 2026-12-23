@@ -266,7 +266,8 @@ class ReservationLifecycleService(
                 throw DomainError.Conflict("Rezervacija je ${reservation.status.name}")
             }
             val previousLabels = reservation.tables.map { it.label() }
-            val chosen = planner.requireUnits(reservation.restaurantId, unitIds)
+            val opened = replica.day(reservation.restaurantId, reservation.businessDate)?.openedTables.orEmpty()
+            val chosen = planner.requireUnits(reservation.restaurantId, unitIds, opened)
             reservations.releaseFor(id, Instant.now(clock))
             // Somebody already eating needs the other table from now, not from when they sat down.
             val from =

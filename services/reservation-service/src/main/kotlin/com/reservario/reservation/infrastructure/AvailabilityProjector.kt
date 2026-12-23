@@ -68,7 +68,7 @@ class AvailabilityProjector(
                             areaIds = it.areaIds,
                         )
                     },
-                units = unitsWithBusyRanges(restaurantId, dayStart, dayEnd, day?.closures.orEmpty()),
+                units = unitsWithBusyRanges(restaurantId, dayStart, dayEnd, day),
                 combinations =
                     replica.combinations(restaurantId).map {
                         CombinationView(it.id, it.label, it.unitIds, it.seatsMin, it.seatsMax, it.autoAssignable)
@@ -149,36 +149,45 @@ class AvailabilityProjector(
         restaurantId: UUID,
         from: Instant,
         to: Instant,
-        closures: Map<UUID, Instant?>,
+        day: ReplicaDay?,
     ): List<UnitView> {
-        val busy =
+        val taken =
             jdbc
                 .sql(
                     """
-                    SELECT id, table_unit_id, lower(period) AS busy_from, upper(period) AS busy_to,
-                           kind, reservation_id, reason
-                    FROM table_occupancy
-                    WHERE restaurant_id = :restaurant AND state = 'ACTIVE'
-                      AND period && tstzrange(:from, :to, '[)')
+                    SELECT o.id, o.table_unit_id, u.table_id, u.status AS unit_status,
+                           lower(o.period) AS busy_from, upper(o.period) AS busy_to,
+                           o.kind, o.reservation_id, o.reason
+                    FROM table_occupancy o
+                    JOIN rep_table_unit u ON u.id = o.table_unit_id
+                    WHERE o.restaurant_id = :restaurant AND o.state = 'ACTIVE'
+                      AND o.period && tstzrange(:from, :to, '[)')
                     """.trimIndent(),
                 ).param("restaurant", restaurantId)
                 .param("from", java.sql.Timestamp.from(from))
                 .param("to", java.sql.Timestamp.from(to))
                 .query { rs, _ ->
-                    rs.getObject("table_unit_id", UUID::class.java) to
-                        BusyRange(
-                            from = rs.getTimestamp("busy_from").toInstant(),
-                            to = rs.getTimestamp("busy_to").toInstant(),
-                            kind = rs.getString("kind"),
-                            occupancyId = rs.getObject("id", UUID::class.java),
-                            reservationId = rs.getObject("reservation_id", UUID::class.java),
-                            reason = rs.getString("reason"),
-                        )
+                    TakenUnit(
+                        unitId = rs.getObject("table_unit_id", UUID::class.java),
+                        tableId = rs.getObject("table_id", UUID::class.java),
+                        pieceIsGone = rs.getString("unit_status") == "RETIRED",
+                        range =
+                            BusyRange(
+                                from = rs.getTimestamp("busy_from").toInstant(),
+                                to = rs.getTimestamp("busy_to").toInstant(),
+                                kind = rs.getString("kind"),
+                                occupancyId = rs.getObject("id", UUID::class.java),
+                                reservationId = rs.getObject("reservation_id", UUID::class.java),
+                                reason = rs.getString("reason"),
+                            ),
+                    )
                 }.list()
-                .groupBy({ it.first }, { it.second })
+        val byUnit = taken.groupBy({ it.unitId }, { it.range })
+        // Booked as one piece and since divided, or the other way round: it takes the whole table.
+        val byTable = taken.filter { it.pieceIsGone }.groupBy({ it.tableId }, { it.range })
 
         return replica
-            .allUnits(restaurantId)
+            .allUnits(restaurantId, day?.openedTables.orEmpty())
             .map {
                 UnitView(
                     unitId = it.unitId,
@@ -190,10 +199,19 @@ class AvailabilityProjector(
                     seats = it.seats,
                     tableSeatsMin = it.tableSeatsMin,
                     combinable = it.combinable,
-                    busy = busy[it.unitId].orEmpty() + closure(it.tableId, closures, from, to),
+                    busy =
+                        byUnit[it.unitId].orEmpty() + byTable[it.tableId].orEmpty() +
+                            closure(it.tableId, day?.closures.orEmpty(), from, to),
                 )
             }
     }
+
+    private data class TakenUnit(
+        val unitId: UUID,
+        val tableId: UUID,
+        val pieceIsGone: Boolean,
+        val range: BusyRange,
+    )
 
     /** A closed table stays on the floor plan, shown as closed, rather than vanishing from it. */
     private fun closure(

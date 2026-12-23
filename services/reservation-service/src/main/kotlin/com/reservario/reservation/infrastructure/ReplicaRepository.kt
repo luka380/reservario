@@ -7,6 +7,7 @@ import com.reservario.reservation.domain.ServiceWindow
 import com.reservario.reservation.domain.TurnTime
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.ResultSet
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -41,6 +42,8 @@ data class ReplicaDay(
     val windows: List<ReplicaWindow>,
     /** Tables out of service that day, and from when. */
     val closures: Map<UUID, Instant?>,
+    /** Tables normally out of service that were brought back for that day. */
+    val openedTables: Set<UUID> = emptySet(),
 ) {
     /** The tables that cannot be used at any point before [until]. */
     fun closedTablesBefore(until: Instant): Set<UUID> = closures.filterValues { it == null || it.isBefore(until) }.keys
@@ -121,16 +124,34 @@ class ReplicaRepository(
                     )
                 }.list()
 
-        val closed =
-            jdbc
-                .sql("SELECT table_id, effective_from FROM rep_table_exception WHERE business_day_id = :id AND kind = 'CLOSED'")
-                .param("id", day.first)
-                .query { rs, _ -> rs.getObject("table_id", UUID::class.java) to rs.getTimestamp("effective_from")?.toInstant() }
-                .list()
-                .toMap()
-
-        return ReplicaDay(day.first, day.second, day.third, windows, closed)
+        val exceptions = exceptionsOn(day.first)
+        return ReplicaDay(
+            id = day.first,
+            date = day.second,
+            status = day.third,
+            windows = windows,
+            closures = exceptions.filter { it.kind == "CLOSED" }.associate { it.tableId to it.from },
+            openedTables = exceptions.filter { it.kind == "ADDED" }.map { it.tableId }.toSet(),
+        )
     }
+
+    private data class TableExceptionRow(
+        val tableId: UUID,
+        val kind: String,
+        val from: Instant?,
+    )
+
+    private fun exceptionsOn(dayId: UUID): List<TableExceptionRow> =
+        jdbc
+            .sql("SELECT table_id, kind, effective_from FROM rep_table_exception WHERE business_day_id = :id")
+            .param("id", dayId)
+            .query { rs, _ ->
+                TableExceptionRow(
+                    tableId = rs.getObject("table_id", UUID::class.java),
+                    kind = rs.getString("kind"),
+                    from = rs.getTimestamp("effective_from")?.toInstant(),
+                )
+            }.list()
 
     /** Makes bookings for one service take turns, for as long as this transaction lasts. */
     fun lockService(
@@ -157,79 +178,91 @@ class ReplicaRepository(
      * This is the anti-join the availability projection is built from, and the fallback when
      * the projection is cold. The GiST index turns the overlap test into an index probe
      * rather than a scan.
+     *
+     * A table that was divided or put back together after it was booked still has its booking on
+     * a piece that no longer exists, and that booking takes the whole table.
      */
     fun availableUnits(
         restaurantId: UUID,
         from: Instant,
         to: Instant,
         excludedTableIds: Set<UUID> = emptySet(),
+        openedTableIds: Set<UUID> = emptySet(),
     ): List<BookableUnit> =
         jdbc
             .sql(
                 """
-                SELECT u.id AS unit_id, u.label AS unit_label, u.seats,
-                       t.id AS table_id, t.label AS table_label, t.seats_min, t.combinable,
-                       a.id AS area_id, coalesce(a.name, '') AS area_name
-                FROM rep_table_unit u
-                JOIN rep_dining_table t ON t.id = u.table_id AND t.status = 'ACTIVE'
-                LEFT JOIN rep_dining_area a ON a.id = t.area_id AND a.status = 'ACTIVE'
-                WHERE u.restaurant_id = :restaurant
-                  AND u.status = 'ACTIVE'
+                $UNITS
                   AND NOT (t.id = ANY(CAST(:excluded AS uuid[])))
                   AND NOT EXISTS (
                       SELECT 1 FROM table_occupancy o
-                      WHERE o.table_unit_id = u.id
+                      JOIN rep_table_unit taken ON taken.id = o.table_unit_id
+                      WHERE taken.table_id = u.table_id
+                        AND (taken.id = u.id OR taken.status = 'RETIRED')
                         AND o.state = 'ACTIVE'
                         AND o.period && tstzrange(:from, :to, '[)')
                   )
                 ORDER BY u.seats, t.label
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
+            .param("opened", SqlArrays.uuids(openedTableIds))
             .param("from", java.sql.Timestamp.from(from))
             .param("to", java.sql.Timestamp.from(to))
             .param("excluded", SqlArrays.uuids(excludedTableIds))
-            .query { rs, _ ->
-                BookableUnit(
-                    unitId = rs.getObject("unit_id", UUID::class.java),
-                    tableId = rs.getObject("table_id", UUID::class.java),
-                    tableLabel = rs.getString("table_label"),
-                    unitLabel = rs.getString("unit_label"),
-                    areaId = rs.getObject("area_id", UUID::class.java),
-                    areaName = rs.getString("area_name"),
-                    seats = rs.getInt("seats"),
-                    tableSeatsMin = rs.getInt("seats_min"),
-                    combinable = rs.getBoolean("combinable"),
-                )
-            }.list()
+            .query(::mapUnit)
+            .list()
 
-    /** Every active unit, regardless of what is booked. Used to tell "full" from "too big". */
-    fun allUnits(restaurantId: UUID): List<BookableUnit> =
+    /**
+     * Every unit in use, regardless of what is booked. Used to tell "full" from "too big".
+     *
+     * A table out of service is not among them, unless it was brought back for the day in
+     * question ([openedTableIds]).
+     */
+    fun allUnits(
+        restaurantId: UUID,
+        openedTableIds: Set<UUID> = emptySet(),
+    ): List<BookableUnit> =
+        jdbc
+            .sql("$UNITS ORDER BY u.seats, t.label")
+            .param("restaurant", restaurantId)
+            .param("opened", SqlArrays.uuids(openedTableIds))
+            .query(::mapUnit)
+            .list()
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun mapUnit(
+        rs: ResultSet,
+        rowNum: Int,
+    ) = BookableUnit(
+        unitId = rs.getObject("unit_id", UUID::class.java),
+        tableId = rs.getObject("table_id", UUID::class.java),
+        tableLabel = rs.getString("table_label"),
+        unitLabel = rs.getString("unit_label"),
+        areaId = rs.getObject("area_id", UUID::class.java),
+        areaName = rs.getString("area_name"),
+        seats = rs.getInt("seats"),
+        tableSeatsMin = rs.getInt("seats_min"),
+        combinable = rs.getBoolean("combinable"),
+    )
+
+    /** Which of [unitIds] are still part of this restaurant, whether or not guests may book them. */
+    fun unitsHere(
+        restaurantId: UUID,
+        unitIds: Collection<UUID>,
+    ): Set<UUID> =
         jdbc
             .sql(
                 """
-                SELECT u.id AS unit_id, u.label AS unit_label, u.seats,
-                       t.id AS table_id, t.label AS table_label, t.seats_min, t.combinable,
-                       a.id AS area_id, coalesce(a.name, '') AS area_name
-                FROM rep_table_unit u
-                JOIN rep_dining_table t ON t.id = u.table_id AND t.status = 'ACTIVE'
-                LEFT JOIN rep_dining_area a ON a.id = t.area_id AND a.status = 'ACTIVE'
-                WHERE u.restaurant_id = :restaurant AND u.status = 'ACTIVE'
-                ORDER BY u.seats, t.label
+                SELECT u.id FROM rep_table_unit u JOIN rep_dining_table t ON t.id = u.table_id
+                WHERE u.restaurant_id = :restaurant AND u.id = ANY(CAST(:ids AS uuid[]))
+                  AND u.status = 'ACTIVE' AND t.status <> 'RETIRED'
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
-            .query { rs, _ ->
-                BookableUnit(
-                    unitId = rs.getObject("unit_id", UUID::class.java),
-                    tableId = rs.getObject("table_id", UUID::class.java),
-                    tableLabel = rs.getString("table_label"),
-                    unitLabel = rs.getString("unit_label"),
-                    areaId = rs.getObject("area_id", UUID::class.java),
-                    areaName = rs.getString("area_name"),
-                    seats = rs.getInt("seats"),
-                    tableSeatsMin = rs.getInt("seats_min"),
-                    combinable = rs.getBoolean("combinable"),
-                )
-            }.list()
+            .param("ids", SqlArrays.uuids(unitIds))
+            .query(UUID::class.java)
+            .list()
+            .filterNotNull()
+            .toSet()
 
     fun combinations(restaurantId: UUID): List<BookableCombination> {
         val members =
@@ -302,4 +335,17 @@ class ReplicaRepository(
                 .list()
                 .filterNotNull()
         }
+
+    private companion object {
+        const val UNITS = """
+            SELECT u.id AS unit_id, u.label AS unit_label, u.seats,
+                   t.id AS table_id, t.label AS table_label, t.seats_min, t.combinable,
+                   a.id AS area_id, coalesce(a.name, '') AS area_name
+            FROM rep_table_unit u
+            JOIN rep_dining_table t ON t.id = u.table_id
+            LEFT JOIN rep_dining_area a ON a.id = t.area_id AND a.status = 'ACTIVE'
+            WHERE u.restaurant_id = :restaurant AND u.status = 'ACTIVE'
+              AND (t.status = 'ACTIVE' OR (t.status = 'OUT_OF_SERVICE' AND t.id = ANY(CAST(:opened AS uuid[]))))
+        """
+    }
 }

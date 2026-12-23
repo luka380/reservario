@@ -1,6 +1,7 @@
 package com.reservario.reservation.infrastructure
 
 import com.google.protobuf.Timestamp
+import com.reservario.platform.grpc.WireValues
 import com.reservario.reservation.domain.Guest
 import com.reservario.reservation.domain.Offer
 import com.reservario.reservation.domain.Reservation
@@ -18,7 +19,7 @@ import com.reservario.contracts.reservation.v1.Reservation as ProtoReservation
 object ReservationProtos {
     fun uuid(value: UUID): ProtoUuid = ProtoUuid.newBuilder().setValue(value.toString()).build()
 
-    fun ProtoUuid.toUuidOrNull(): UUID? = value.takeIf(String::isNotBlank)?.let(UUID::fromString)
+    fun ProtoUuid.toUuidOrNull(): UUID? = WireValues.uuidOrNull(value)
 
     fun date(value: LocalDate): ProtoDate =
         ProtoDate
@@ -28,7 +29,7 @@ object ReservationProtos {
             .setDay(value.dayOfMonth)
             .build()
 
-    fun ProtoDate.toLocalDateOrNull(): LocalDate? = if (year == 0) null else LocalDate.of(year, month, day)
+    fun ProtoDate.toLocalDateOrNull(): LocalDate? = WireValues.dateOrNull(year, month, day)
 
     fun timestamp(value: Instant): Timestamp =
         Timestamp

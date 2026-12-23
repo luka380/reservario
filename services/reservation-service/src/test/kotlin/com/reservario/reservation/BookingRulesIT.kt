@@ -71,6 +71,56 @@ class BookingRulesIT {
         assertFailsWith<DomainError.Invalid> { world.book(restaurant, units = listOf(restaurant.unit("T1")), source = "STAFF") }
     }
 
+    private fun setTable(
+        label: String,
+        status: String,
+    ) = world.jdbc
+        .sql("UPDATE rep_dining_table SET status = :status WHERE id = (SELECT table_id FROM rep_table_unit WHERE id = :unit)")
+        .param("status", status)
+        .param("unit", restaurant.unit(label))
+        .update()
+
+    @Test
+    fun `a table out of service is bookable on a day it was brought back for`() {
+        setTable("T1", "OUT_OF_SERVICE")
+        assertFalse(world.search(restaurant).offers.any { it.offer.label == "T1" })
+
+        world.jdbc
+            .sql(
+                """
+                INSERT INTO rep_table_exception (business_day_id, table_id, kind)
+                SELECT :day, table_id, 'ADDED' FROM rep_table_unit WHERE id = :unit
+                """.trimIndent(),
+            ).param("day", restaurant.businessDayId)
+            .param("unit", restaurant.unit("T1"))
+            .update()
+        world.availability.forgetAll(restaurant.id)
+
+        assertTrue(world.search(restaurant).offers.any { it.offer.label == "T1" })
+        val booked = world.book(restaurant, units = listOf(restaurant.unit("T1")))
+        assertEquals(listOf("T1"), booked.tables.map { it.tableLabel })
+    }
+
+    /** Somebody booked T20 as one table; dividing it afterwards must not sell their seats again. */
+    @Test
+    fun `a booking on a piece that is gone keeps the whole table`() {
+        val half = restaurant.unit("T20/A")
+        world.book(restaurant, party = 6, units = listOf(half), source = "PHONE")
+        assertTrue(world.search(restaurant, party = 6).offers.any { it.offer.label.startsWith("T20") })
+
+        world.jdbc
+            .sql("UPDATE rep_table_unit SET status = 'RETIRED' WHERE id = :id")
+            .param("id", half)
+            .update()
+        world.availability.forgetAll(restaurant.id)
+
+        val labels = world.search(restaurant, party = 6, at = restaurant.seatingAt).offers.map { it.offer.label }
+        assertTrue(labels.none { it.startsWith("T20") }, "offered $labels")
+        assertFailsWith<DomainError.SlotTaken> {
+            world.book(restaurant, party = 6, units = listOf(restaurant.unit("T20/B")), source = "PHONE")
+        }
+    }
+
     @Test
     fun `releasing a block needs a block, and one of ours`() {
         val reservation = world.book(restaurant)

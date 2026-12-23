@@ -34,9 +34,7 @@ class WalkInTables(
         if (party.from.isBefore(now.minus(LONGEST_SITTING))) return
         val turnMinutes = TurnTime.forParty(party.guests, replica.turnTimeBands(party.restaurantId))
         val planned = party.from.plus(Duration.ofMinutes(turnMinutes.toLong()))
-        val here = replica.allUnits(party.restaurantId).map { it.unitId }.toSet()
-
-        party.unitIds.distinct().filter { it in here }.forEach { unitId ->
+        replica.unitsHere(party.restaurantId, party.unitIds).forEach { unitId ->
             // The table is free only until the next party is due, so that is all that is taken.
             val until = reservations.nextOccupied(unitId, party.from, planned) ?: planned
             if (!until.isAfter(party.from)) {

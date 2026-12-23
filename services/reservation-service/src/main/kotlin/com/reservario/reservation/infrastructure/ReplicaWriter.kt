@@ -272,7 +272,8 @@ class ReplicaWriter(
                     """
                     INSERT INTO rep_table_exception (business_day_id, table_id, kind, effective_from)
                     VALUES (:day, :table, :kind, :from)
-                    ON CONFLICT (business_day_id, table_id) DO UPDATE SET kind = excluded.kind
+                    ON CONFLICT (business_day_id, table_id) DO UPDATE
+                    SET kind = excluded.kind, effective_from = excluded.effective_from
                     """.trimIndent(),
                 ).param("day", storedId)
                 .param("table", uuid(exception.tableId.value))
