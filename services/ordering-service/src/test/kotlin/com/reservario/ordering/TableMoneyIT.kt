@@ -134,8 +134,9 @@ class TableMoneyIT {
     fun `a discount given before the bill is divided is still given after`() {
         order("Pljeskavica")
         order("Vino 0.75")
-        bills.applyDiscount(manager, table, bill().id, amount("100.00"))
-        bills.applyDiscount(manager, table, bill().id, percent("10"))
+        val boss = manager
+        bills.applyDiscount(boss, table, bill().id, amount("100.00"))
+        bills.applyDiscount(boss, table, bill().id, percent("10"))
         val owed = bill().totals.total
 
         val divided = bills.split(waiter, table, "EVENLY", 3, emptyList())
@@ -149,8 +150,23 @@ class TableMoneyIT {
                 .map { it.value }
                 .reduce(BigDecimal::add),
         )
-        // Which bill's discount would the next division keep? Nobody could say, so it asks.
-        assertFailsWith<DomainError.Conflict> { bills.split(waiter, table, "EVENLY", 2, emptyList()) }
+        assertEquals(setOf(boss.subject), divided.flatMap { it.discounts }.map { it.authorizedBy }.toSet(), "the waiter only divided it")
+
+        val again = bills.split(waiter, table, "EVENLY", 2, emptyList())
+        assertEquals(owed, again.together())
+        val one = bills.split(waiter, table, "TOGETHER", 0, emptyList()).single()
+        assertEquals(owed, one.totals.total)
+        assertEquals(setOf("100.00", "10.00"), one.discounts.map { it.value.toPlainString() }.toSet())
+    }
+
+    @Test
+    fun `a discount only some of the bills have is not spread over the others`() {
+        order("Pljeskavica")
+        val first = bills.split(waiter, table, "EVENLY", 2, emptyList()).first()
+        bills.applyDiscount(manager, table, first.id, percent("10"))
+
+        // Whose would it be on one bill? Nobody could say, so it asks.
+        assertFailsWith<DomainError.Conflict> { bills.split(waiter, table, "TOGETHER", 0, emptyList()) }
     }
 
     // ---- discounts ---------------------------------------------------------

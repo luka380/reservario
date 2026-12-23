@@ -40,6 +40,8 @@ data class Discount(
     val reason: String,
     val orderLineId: UUID? = null,
     val id: UUID = Uuid7.generate(),
+    /** Whoever answers for it, which is not whoever later divided the bill. */
+    val authorizedBy: UUID? = null,
 ) {
     fun validate() {
         requireField(reason.isNotBlank(), "reason", "Popust zahteva razlog")
@@ -156,6 +158,29 @@ data class BillContents(
         val value: BigDecimal,
         val nth: Int,
     )
+}
+
+/**
+ * What was given to the table as a whole, read back from the bills it was divided into, or
+ * null when nobody could say.
+ *
+ * Amounts add up to what was promised. A percentage was given to the table only if every bill
+ * has it.
+ */
+fun discountsOfTheWhole(bills: List<List<Discount>>): List<Discount>? {
+    if (bills.size < 2) return bills.flatten()
+    val (percentages, amounts) = bills.flatten().partition { it.kind == DiscountKind.PERCENT }
+    val promised =
+        amounts.groupBy { it.authorizedBy to it.reason }.values.map { parts ->
+            parts.first().copy(id = Uuid7.generate(), value = parts.sumOf { it.value })
+        }
+    val shared =
+        percentages.groupBy { Triple(it.value.stripTrailingZeros(), it.reason, it.authorizedBy) }.values.map { same ->
+            val onEach = bills.map { bill -> bill.count { it in same } }.distinct()
+            if (onEach.size > 1) return null
+            same.take(onEach.single())
+        }
+    return promised + shared.flatten()
 }
 
 /**

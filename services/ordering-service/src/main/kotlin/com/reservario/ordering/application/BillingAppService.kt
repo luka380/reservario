@@ -5,6 +5,7 @@ import com.reservario.ordering.domain.DiscountKind
 import com.reservario.ordering.domain.LineStatus
 import com.reservario.ordering.domain.Money
 import com.reservario.ordering.domain.OrderLine
+import com.reservario.ordering.domain.discountsOfTheWhole
 import com.reservario.ordering.domain.requireField
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.ordering.infrastructure.BillingRepository
@@ -12,6 +13,7 @@ import com.reservario.ordering.infrastructure.OrderingEventPublisher
 import com.reservario.ordering.infrastructure.Session
 import com.reservario.ordering.infrastructure.SessionRepository
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
 import org.springframework.stereotype.Service
@@ -111,10 +113,9 @@ class BillingAppService(
             if (before.any { it.payments.isNotEmpty() || !it.isOpen }) {
                 throw DomainError.Conflict("Račun je već delimično plaćen i ne može se ponovo deliti")
             }
-            val discounts = before.flatMap { it.discounts }.filter { it.orderLineId == null }
-            if (before.size > 1 && discounts.isNotEmpty()) {
-                throw DomainError.Conflict("Uklonite popust sa podeljenih računa, pa ih ponovo podelite")
-            }
+            val discounts =
+                discountsOfTheWhole(before.map { bill -> bill.discounts.filter { it.orderLineId == null } })
+                    ?: throw DomainError.Conflict("Samo neki od računa imaju popust. Uklonite ga, pa ponovo podelite račun.")
             val lines = chargeableLines(session)
             if (lines.isEmpty()) throw DomainError.Conflict("Nema stavki za podelu")
             bills.clearBills(sessionId)
@@ -160,8 +161,8 @@ class BillingAppService(
                     DiscountKind.AMOUNT -> Money.apportion(discount.value, divided.map { it.totals.total })
                 }
             divided.zip(values).filter { (_, value) -> value.signum() > 0 }.forEach { (bill, value) ->
-                val share = Discount(discount.kind, value, discount.reason)
-                bills.addDiscount(session.restaurantId, bill.id, orderLineId = null, share, caller.subject)
+                val share = discount.copy(id = Uuid7.generate(), value = value)
+                bills.addDiscount(session.restaurantId, bill.id, orderLineId = null, share, discount.authorizedBy ?: caller.subject)
             }
         }
     }

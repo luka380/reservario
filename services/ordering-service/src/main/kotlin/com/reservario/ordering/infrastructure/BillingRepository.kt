@@ -279,7 +279,7 @@ class BillingRepository(
         jdbc
             .sql(
                 """
-                SELECT DISTINCT b.id AS on_bill, d.id, d.kind, d.value, d.reason, d.order_line_id
+                SELECT DISTINCT b.id AS on_bill, d.id, d.kind, d.value, d.reason, d.order_line_id, d.authorized_by
                 FROM bill b
                 LEFT JOIN bill_line bl ON bl.bill_id = b.id
                 JOIN discount d ON d.bill_id = b.id OR d.order_line_id = bl.order_line_id
@@ -295,6 +295,7 @@ class BillingRepository(
                         value = rs.getBigDecimal("value"),
                         reason = rs.getString("reason"),
                         orderLineId = rs.getObject("order_line_id", UUID::class.java),
+                        authorizedBy = rs.getObject("authorized_by", UUID::class.java),
                     )
             }.list()
             .groupBy({ it.first }, { it.second })
