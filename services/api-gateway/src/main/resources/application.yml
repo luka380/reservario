@@ -14,9 +14,10 @@ spring:
       port: ${REDIS_PORT:6379}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
-  codec:
-    # Nothing the browser sends is large; a cap keeps a runaway body from filling the heap.
-    max-in-memory-size: 1MB
+  http:
+    codecs:
+      # Nothing the browser sends is large; a cap keeps a runaway body from filling the heap.
+      max-in-memory-size: 1MB
 
 server:
   port: ${HTTP_PORT:8080}

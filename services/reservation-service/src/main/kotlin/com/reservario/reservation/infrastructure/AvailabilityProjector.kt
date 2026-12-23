@@ -1,6 +1,5 @@
 package com.reservario.reservation.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.query.Criteria
@@ -8,6 +7,7 @@ import org.springframework.data.mongodb.core.query.Query
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate

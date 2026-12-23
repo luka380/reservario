@@ -2,9 +2,9 @@ package com.reservario.platform.testing
 
 import org.flywaydb.core.Flyway
 import org.testcontainers.containers.GenericContainer
-import org.testcontainers.containers.MongoDBContainer
-import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.kafka.KafkaContainer
+import org.testcontainers.mongodb.MongoDBContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 import javax.sql.DataSource
 
@@ -17,8 +17,8 @@ import javax.sql.DataSource
  * Images match deploy/docker-compose.yml so tests exercise the versions that actually ship.
  */
 object Containers {
-    val postgres: PostgreSQLContainer<*> by lazy {
-        PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine"))
+    val postgres: PostgreSQLContainer by lazy {
+        PostgreSQLContainer(DockerImageName.parse("postgres:17.12-alpine"))
             .withDatabaseName("reservario_test")
             .withUsername("reservario")
             .withPassword("reservario")
@@ -26,15 +26,15 @@ object Containers {
     }
 
     val mongo: MongoDBContainer by lazy {
-        MongoDBContainer(DockerImageName.parse("mongo:7.0")).also { it.start() }
+        MongoDBContainer(DockerImageName.parse("mongo:7.0.50")).also { it.start() }
     }
 
     val redis: GenericContainer<*> by lazy {
-        GenericContainer(DockerImageName.parse("redis:7-alpine")).withExposedPorts(REDIS_PORT).also { it.start() }
+        GenericContainer(DockerImageName.parse("redis:7.4.12-alpine")).withExposedPorts(REDIS_PORT).also { it.start() }
     }
 
     val kafka: KafkaContainer by lazy {
-        KafkaContainer(DockerImageName.parse("apache/kafka:3.8.1")).also { it.start() }
+        KafkaContainer(DockerImageName.parse("apache/kafka:4.4.0")).also { it.start() }
     }
 
     fun redisHost(): String = redis.host

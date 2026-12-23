@@ -9,10 +9,10 @@ spring:
     password: ${POSTGRES_APP_PASSWORD}
   flyway:
     enabled: true
+  mongodb:
+    # The driver refuses to guess how to encode a UUID, and every id in the read model is one.
+    uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
   data:
-    mongodb:
-      # The driver refuses to guess how to encode a UUID, and every id in the read model is one.
-      uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}

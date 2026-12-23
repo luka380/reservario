@@ -12,7 +12,7 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder
 class PasswordHasher(
     private val encoder: Argon2PasswordEncoder = defaultEncoder(),
 ) {
-    fun hash(rawPassword: String): String = encoder.encode(rawPassword)
+    fun hash(rawPassword: String): String = checkNotNull(encoder.encode(rawPassword)) { "nothing to hash" }
 
     fun matches(
         rawPassword: String,

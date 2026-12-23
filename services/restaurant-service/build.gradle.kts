@@ -9,12 +9,11 @@ dependencies {
     implementation(project(":platform:security"))
     implementation(project(":platform:messaging"))
 
-    implementation("org.springframework.boot:spring-boot-starter-web")
-    implementation("org.springframework.boot:spring-boot-starter-data-jdbc")
-    implementation("org.springframework.boot:spring-boot-starter-validation")
-    implementation(libs.spring.kafka)
-    implementation(libs.flyway.core)
-    implementation(libs.flyway.postgres)
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    runtimeOnly(libs.flyway.postgres)
     runtimeOnly(libs.postgresql)
     implementation(libs.grpc.netty.shaded)
 

@@ -80,7 +80,7 @@ class IdentityConfiguration {
      */
     @Bean
     fun jwkSource(signingKeys: SigningKeys): JwkSource =
-        JwkSource { kid -> signingKeys.publishable().firstOrNull { it.first == kid }?.second as RSAPublicKey? }
+        JwkSource { kid -> signingKeys.publishable().firstOrNull { it.first == kid }?.second }
 
     @Bean
     fun jwtVerifier(

@@ -5,19 +5,13 @@ plugins {
 
 dependencies {
     api(platform(libs.grpc.bom))
-    api(libs.protobuf.java)
     api(libs.protobuf.kotlin)
     // JsonFormat: the timeline stores each event as readable JSON, not as opaque bytes.
-    api("com.google.protobuf:protobuf-java-util:4.34.2")
+    api(libs.protobuf.java.util)
     api(libs.grpc.protobuf)
     api(libs.grpc.stub)
     api(libs.grpc.kotlin.stub)
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    // grpc-java's generated code references javax.annotation.Generated, which left the JDK in 11.
-    compileOnly("org.apache.tomcat:annotations-api:6.0.53")
-
-    testImplementation(libs.grpc.inprocess)
-    testImplementation(libs.grpc.testing)
+    api(libs.coroutines.core)
 }
 
 protobuf {

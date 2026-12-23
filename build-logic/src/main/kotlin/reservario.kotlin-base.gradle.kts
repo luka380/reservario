@@ -4,12 +4,15 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint")
 }
 
+// Precompiled script plugins get no `libs` accessor of their own.
+val catalog = the<VersionCatalogsExtension>().named("libs")
+
 repositories {
     mavenCentral()
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(catalog.findVersion("java").get().requiredVersion.toInt())
     compilerOptions {
         freeCompilerArgs.addAll("-Xjsr305=strict")
     }
@@ -22,7 +25,7 @@ detekt {
 }
 
 ktlint {
-    version.set("1.6.0")
+    version.set(catalog.findVersion("ktlint").get().requiredVersion)
     filter {
         // Generated protobuf/gRPC sources are not ours to format.
         exclude { it.file.path.contains("/generated/") }
@@ -31,6 +34,11 @@ ktlint {
 
 dependencies {
     add("testImplementation", kotlin("test"))
+    // Only where something already brings them in.
+    constraints {
+        add("implementation", catalog.findLibrary("lz4").get())
+        add("implementation", catalog.findLibrary("snappy").get())
+    }
 }
 
 tasks.withType<Test>().configureEach {
@@ -51,14 +59,6 @@ val integrationTest =
         classpath = sourceSets["test"].runtimeClasspath
         useJUnitPlatform { includeTags("integration") }
         shouldRunAfter(tasks.named("test"))
-
-        // Docker Engine 29 refuses API versions below 1.40, while the docker-java bundled with
-        // Testcontainers 1.21 still negotiates 1.32 — every connection strategy then fails with
-        // an opaque HTTP 400 from /info. 1.43 is accepted by every daemon this project targets.
-        if (System.getenv("DOCKER_API_VERSION") == null) {
-            environment("DOCKER_API_VERSION", "1.43")
-            systemProperty("api.version", "1.43")
-        }
 
         // Docker Desktop on macOS listens on a per-user socket, which Testcontainers only finds
         // when the "default Docker socket" option is enabled — often it is not.

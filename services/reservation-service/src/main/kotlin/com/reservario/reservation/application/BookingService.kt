@@ -67,7 +67,7 @@ class BookingService(
      */
     fun book(request: BookingRequest): Reservation =
         try {
-            transactions.execute { create(request) }!!
+            transactions.execute { create(request) }
         } catch (taken: DomainError.SlotTaken) {
             throw DomainError.SlotTaken(alternativesFor(request)).apply { initCause(taken) }
         }
@@ -156,7 +156,7 @@ class BookingService(
     }
 
     /** Times near the requested one where this party would still fit. */
-    private fun alternativesFor(request: BookingRequest): List<String> = transactions.execute { alternatives(request) } ?: emptyList()
+    private fun alternativesFor(request: BookingRequest): List<String> = transactions.execute { alternatives(request) }
 
     private fun alternatives(request: BookingRequest): List<String> {
         val turnMinutes = TurnTime.forParty(request.partySize, replica.turnTimeBands(request.restaurantId))

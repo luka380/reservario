@@ -1,7 +1,5 @@
 package com.reservario.ordering
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.ItemAssignment
 import com.reservario.ordering.application.NewLine
@@ -29,6 +27,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.util.UUID
@@ -45,15 +44,22 @@ class PosIT {
     private val jdbc = JdbcClient.create(dataSource)
     private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
     private val clock = Clock.systemUTC()
-    private val json = ObjectMapper().registerKotlinModule()
+    private val json = jacksonObjectMapper()
 
     private val catalog =
         PermissionCatalog { role ->
             when (role) {
-                "MANAGER" -> setOf("*")
-                "SERVER" ->
+                "MANAGER" -> {
+                    setOf("*")
+                }
+
+                "SERVER" -> {
                     setOf("order:create", "order:modify", "payment:take", "receipt:issue", "bill:split")
-                else -> emptySet()
+                }
+
+                else -> {
+                    emptySet()
+                }
             }
         }
     private val permissions = PermissionEvaluator(catalog)
@@ -558,14 +564,14 @@ class PosIT {
 
         assertTrue(receipt.number.endsWith("-000001"), "first receipt of the year: ${receipt.number}")
         val document = json.readTree(receipt.document)
-        assertEquals("600.00", document.path("total").asText())
+        assertEquals("600.00", document.path("total").asString())
         assertEquals(
             "Pljeskavica",
             document
                 .path("lines")
                 .first()
                 .path("name")
-                .asText(),
+                .asString(),
         )
     }
 

@@ -7,10 +7,10 @@ dependencies {
     api("org.springframework:spring-jdbc")
     api("org.springframework:spring-tx")
     api("org.springframework.kafka:spring-kafka")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
-    implementation("org.slf4j:slf4j-api:2.0.17")
+    implementation("tools.jackson.module:jackson-module-kotlin")
+    implementation(libs.slf4j.api)
 
     testImplementation(project(":platform:testing"))
     testImplementation(libs.postgresql)
-    testImplementation("ch.qos.logback:logback-classic:1.5.18")
+    testImplementation(libs.logback.classic)
 }

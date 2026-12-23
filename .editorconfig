@@ -12,6 +12,9 @@ max_line_length = 140
 [*.{kt,kts}]
 ktlint_standard_function-naming = disabled
 ktlint_standard_backing-property-naming = disabled
+# A one-line branch next to a longer one stays one line.
+ktlint_standard_when-entry-bracing = disabled
+ktlint_standard_blank-line-between-when-conditions = disabled
 
 [*.{json,yml,yaml,ts,tsx,js,jsx,css,html}]
 indent_size = 2

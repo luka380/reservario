@@ -1,6 +1,6 @@
 package com.reservario.timeline.domain
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 
 private typealias Render = (String, Actor, JsonNode) -> String
 
@@ -111,7 +111,7 @@ object EventNarrator {
 
     /** The items ordered, as a person would list them. */
     private fun items(payload: JsonNode): String {
-        val names = payload.path("itemNames").mapNotNull { it.asText().takeIf(String::isNotBlank) }
+        val names = payload.path("itemNames").mapNotNull { it.asString().takeIf(String::isNotBlank) }
         return if (names.isEmpty()) "stavke" else names.joinToString(", ")
     }
 
@@ -148,7 +148,7 @@ object EventNarrator {
      * stored: a receipt from two years ago must still say what it said then.
      */
     private fun money(node: JsonNode): String {
-        val minor = node.path("amountMinor").asText("0").toLongOrNull() ?: 0L
+        val minor = node.path("amountMinor").asString("0").toLongOrNull() ?: 0L
         val currency = text(node, "currency", "RSD")
         val whole = minor / MINOR_UNITS
         val cents = (if (minor < 0) -minor else minor) % MINOR_UNITS
@@ -193,7 +193,7 @@ object EventNarrator {
     private const val CENT_DIGITS = 2
 
     private fun tables(payload: JsonNode): String {
-        val labels = reservation(payload).path("tableLabels").mapNotNull { it.asText().takeIf(String::isNotBlank) }
+        val labels = reservation(payload).path("tableLabels").mapNotNull { it.asString().takeIf(String::isNotBlank) }
         return if (labels.isEmpty()) "bez stola" else labels.joinToString(" + ")
     }
 
@@ -201,7 +201,7 @@ object EventNarrator {
         payload: JsonNode,
         field: String,
     ): String {
-        val values = payload.path(field).mapNotNull { it.asText().takeIf(String::isNotBlank) }
+        val values = payload.path(field).mapNotNull { it.asString().takeIf(String::isNotBlank) }
         return if (values.isEmpty()) "—" else values.joinToString(" + ")
     }
 
@@ -215,5 +215,5 @@ object EventNarrator {
         payload: JsonNode,
         field: String,
         fallback: String,
-    ): String = payload.path(field).asText("").ifBlank { fallback }
+    ): String = payload.path(field).asString("").ifBlank { fallback }
 }

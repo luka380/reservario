@@ -118,6 +118,7 @@ class ReplicaRepository(
                 .param("id", day.first)
                 .query(UUID::class.java)
                 .list()
+                .filterNotNull()
                 .toSet()
 
         return ReplicaDay(day.first, day.second, day.third, windows, closed)
@@ -272,5 +273,6 @@ class ReplicaRepository(
                 .param("ids", SqlArrays.uuids(tableIds))
                 .query(UUID::class.java)
                 .list()
+                .filterNotNull()
         }
 }

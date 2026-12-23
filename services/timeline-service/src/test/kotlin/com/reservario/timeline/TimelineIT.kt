@@ -1,6 +1,5 @@
 package com.reservario.timeline
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.google.protobuf.Message
 import com.google.protobuf.Timestamp
 import com.google.protobuf.TypeRegistry
@@ -23,6 +22,7 @@ import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
@@ -235,7 +235,7 @@ class TimelineIT {
 
         val payload = json.readTree(repository.stream(StreamType.RESERVATION, reservationId, 10, null).single().payloadJson)
 
-        assertEquals("RSV-8F3K2", payload.path("reservation").path("code").asText())
+        assertEquals("RSV-8F3K2", payload.path("reservation").path("code").asString())
         assertEquals(4, payload.path("reservation").path("partySize").asInt())
     }
 

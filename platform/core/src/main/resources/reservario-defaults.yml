@@ -25,5 +25,3 @@ spring:
     # migrations inside platform:messaging, so they always sort before a service's own.
     locations: classpath:db/shared,classpath:db/migration
     validate-on-migrate: true
-  jpa:
-    open-in-view: false

@@ -112,8 +112,8 @@ class ProblemDetails {
                 // A taken table is a conflict, not a bad request: nothing about the request was wrong.
                 "SLOT_TAKEN" to HttpStatus.CONFLICT,
                 "STALE_VERSION" to HttpStatus.CONFLICT,
-                "IDEMPOTENCY_KEY_REUSE" to HttpStatus.UNPROCESSABLE_ENTITY,
-                "PARTY_TOO_LARGE" to HttpStatus.UNPROCESSABLE_ENTITY,
+                "IDEMPOTENCY_KEY_REUSE" to HttpStatus.UNPROCESSABLE_CONTENT,
+                "PARTY_TOO_LARGE" to HttpStatus.UNPROCESSABLE_CONTENT,
                 // 401, not 403: the client's move is to refresh its token and try again, which
                 // is exactly the distinction PERMISSION_DENIED does not carry.
                 "UNAUTHENTICATED" to HttpStatus.UNAUTHORIZED,
@@ -125,7 +125,7 @@ class ProblemDetails {
                 Status.Code.PERMISSION_DENIED to HttpStatus.FORBIDDEN,
                 Status.Code.UNAUTHENTICATED to HttpStatus.UNAUTHORIZED,
                 Status.Code.INVALID_ARGUMENT to HttpStatus.BAD_REQUEST,
-                Status.Code.OUT_OF_RANGE to HttpStatus.UNPROCESSABLE_ENTITY,
+                Status.Code.OUT_OF_RANGE to HttpStatus.UNPROCESSABLE_CONTENT,
                 Status.Code.FAILED_PRECONDITION to HttpStatus.CONFLICT,
                 Status.Code.ALREADY_EXISTS to HttpStatus.CONFLICT,
                 Status.Code.ABORTED to HttpStatus.CONFLICT,

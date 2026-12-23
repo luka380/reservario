@@ -61,5 +61,5 @@ class ReminderJob(
             }
             if (sent > 0) log.info("sent {} reminder(s)", sent)
             sent
-        } ?: 0
+        }
 }

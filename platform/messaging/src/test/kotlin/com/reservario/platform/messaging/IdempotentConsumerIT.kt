@@ -39,8 +39,8 @@ class IdempotentConsumerIT {
     fun `reports whether the handler ran`() {
         val eventId = UUID.randomUUID()
 
-        assertTrue(transactions.execute { consumer.once(eventId, "test.topic") { } }!!)
-        assertFalse(transactions.execute { consumer.once(eventId, "test.topic") { } }!!)
+        assertTrue(transactions.execute { consumer.once(eventId, "test.topic") { } })
+        assertFalse(transactions.execute { consumer.once(eventId, "test.topic") { } })
     }
 
     @Test

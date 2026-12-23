@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -33,6 +34,7 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
  * the time it reaches a person.
  */
 @Tag("integration")
+@AutoConfigureWebTestClient
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestIdentityConfiguration::class)
 class GatewayIT {
@@ -262,7 +264,7 @@ class GatewayIT {
             .bodyValue(mapOf("partySize" to 20, "contactName" to "Ana"))
             .exchange()
             .expectStatus()
-            .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY)
+            .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
             .expectBody()
             .jsonPath("$.max")
             .isEqualTo("8")
@@ -346,7 +348,7 @@ class GatewayIT {
             .bodyValue(mapOf("partySize" to 6, "contactName" to "Ana"))
             .exchange()
             .expectStatus()
-            .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY)
+            .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
             .expectBody()
             .jsonPath("$.title")
             .isEqualTo("IDEMPOTENCY_KEY_REUSE")
@@ -364,7 +366,7 @@ class GatewayIT {
             .bodyValue(mapOf("partySize" to 20, "contactName" to "Ana"))
             .exchange()
             .expectStatus()
-            .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY)
+            .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
 
         client
             .post()

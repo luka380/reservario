@@ -203,7 +203,7 @@ class BookingConcurrencyIT {
                 .exceptionOrNull()
 
         assertTrue(failure is DomainError.SlotTaken, "expected SLOT_TAKEN, got $failure")
-        val alternatives = (failure as DomainError.SlotTaken).metadata.getValue("alternatives")
+        val alternatives = failure.metadata.getValue("alternatives")
         assertTrue(alternatives.isNotBlank(), "a guest who lost a race deserves somewhere else to sit")
     }
 

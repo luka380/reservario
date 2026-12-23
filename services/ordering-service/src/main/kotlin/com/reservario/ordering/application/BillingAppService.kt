@@ -1,6 +1,5 @@
 package com.reservario.ordering.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.reservario.ordering.domain.BillCalculator
 import com.reservario.ordering.domain.Discount
 import com.reservario.ordering.domain.DiscountKind
@@ -20,6 +19,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -81,7 +81,7 @@ class BillingAppService(
             }
 
             recalculate(session)
-        }!!
+        }
 
     /**
      * Splits the table's bill.
@@ -117,7 +117,7 @@ class BillingAppService(
             val result = recalculate(session)
             events.billSplit(session, mode, result.size)
             result
-        }!!
+        }
 
     private fun splitEvenly(
         sessionId: UUID,
@@ -205,7 +205,7 @@ class BillingAppService(
             )
             events.discountApplied(session.restaurantId, billId, kind.name, value.toPlainString(), reason)
             recalculate(session).first { it.id == billId }
-        }!!
+        }
 
     /**
      * Takes money against a bill, settling it once the total is covered.
@@ -239,7 +239,7 @@ class BillingAppService(
             }
             events.paymentTaken(session.restaurantId, billId, method, amount)
             bills.requireBill(billId)
-        }!!
+        }
 
     /**
      * Issues the receipt.
@@ -267,7 +267,7 @@ class BillingAppService(
             events.receiptIssued(session.restaurantId, billId, number, bill.totals.total)
             log.info("receipt {} issued for bill {}", number, billId)
             bills.findReceipt(billId)!!
-        }!!
+        }
 
     fun receipt(
         caller: AccessToken,
@@ -293,7 +293,7 @@ class BillingAppService(
             bills.countReprint(billId)
             // The stored document, unchanged. Only the count of reprints moves.
             receipt.copy(reprintCount = receipt.reprintCount + 1)
-        }!!
+        }
 
     /**
      * Closes the table, once nobody at it owes anything.
@@ -317,7 +317,7 @@ class BillingAppService(
             val closed = sessions.require(sessionId)
             events.sessionChanged(closed, "closed")
             closed
-        }!!
+        }
 
     // ---- internals ---------------------------------------------------------
 

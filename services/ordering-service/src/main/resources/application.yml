@@ -9,9 +9,6 @@ spring:
     password: ${POSTGRES_APP_PASSWORD}
   flyway:
     enabled: true
-  data:
-    mongodb:
-      uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     producer:

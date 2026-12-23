@@ -1,12 +1,12 @@
 package com.reservario.timeline.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.reservario.timeline.domain.Actor
 import com.reservario.timeline.domain.StreamType
 import com.reservario.timeline.domain.TimelineEntry
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import tools.jackson.databind.ObjectMapper
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
@@ -184,7 +184,7 @@ class TimelineRepository(
         field: String,
     ): String =
         raw
-            ?.let { runCatching { json.readTree(it).path(field).asText("") }.getOrDefault("") }
+            ?.let { runCatching { json.readTree(it).path(field).asString("") }.getOrDefault("") }
             .orEmpty()
 
     private companion object {

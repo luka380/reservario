@@ -1,8 +1,8 @@
 package com.reservario.platform.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import tools.jackson.databind.ObjectMapper
 import java.sql.ResultSet
 import java.util.UUID
 

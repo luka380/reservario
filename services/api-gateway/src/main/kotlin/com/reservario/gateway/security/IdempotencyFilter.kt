@@ -131,7 +131,7 @@ class IdempotencyFilter(
         fingerprint: String,
     ): Mono<Void> {
         if (stored.substringBefore(SEPARATOR) != fingerprint) {
-            return write(exchange.response, HttpStatus.UNPROCESSABLE_ENTITY, KEY_REUSE_BODY)
+            return write(exchange.response, HttpStatus.UNPROCESSABLE_CONTENT, KEY_REUSE_BODY)
         }
         val cached = stored.substringAfter(SEPARATOR)
         if (cached.isBlank()) {

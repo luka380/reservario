@@ -112,6 +112,7 @@ class RoleRepository(
             .param("id", restaurantId)
             .query(UUID::class.java)
             .list()
+            .filterNotNull()
 
     @Suppress("UNUSED_PARAMETER")
     private fun mapAssignment(

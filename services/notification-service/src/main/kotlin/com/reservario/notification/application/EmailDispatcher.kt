@@ -54,7 +54,7 @@ class EmailDispatcher(
                 }
             }
             sent
-        } ?: 0
+        }
 
     private fun compose(
         to: String,

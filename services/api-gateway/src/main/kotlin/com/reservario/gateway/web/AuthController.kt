@@ -1,7 +1,5 @@
 package com.reservario.gateway.web
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.google.protobuf.Empty
 import com.reservario.contracts.identity.v1.AuthTokens
 import com.reservario.contracts.identity.v1.AuthenticateRequest
@@ -21,6 +19,8 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 
 data class RegisterBody(

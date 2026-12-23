@@ -169,6 +169,7 @@ class IdentitySchemaIT {
             ).param("role", role)
             .query(String::class.java)
             .list()
+            .filterNotNull()
             .toSet()
 
     @Test

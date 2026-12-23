@@ -36,6 +36,8 @@ class DomainErrorTest {
 
     @Test
     fun `domain errors are exceptions so they can cross a call boundary`() {
-        assertTrue(DomainError.PermissionDenied("order:void") is RuntimeException)
+        val error: Throwable = DomainError.PermissionDenied("order:void")
+
+        assertTrue(error is RuntimeException)
     }
 }

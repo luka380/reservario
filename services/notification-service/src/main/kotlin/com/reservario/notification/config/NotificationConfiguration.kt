@@ -59,7 +59,7 @@ class NotificationConfiguration {
         consumerFactory: ConsumerFactory<String, ByteArray>,
     ): ConcurrentKafkaListenerContainerFactory<String, ByteArray> =
         ConcurrentKafkaListenerContainerFactory<String, ByteArray>().apply {
-            this.consumerFactory = consumerFactory
+            setConsumerFactory(consumerFactory)
         }
 
     @Bean(destroyMethod = "shutdownNow")

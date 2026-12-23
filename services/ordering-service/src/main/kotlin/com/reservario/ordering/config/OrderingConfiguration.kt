@@ -1,9 +1,5 @@
 package com.reservario.ordering.config
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.reservario.ordering.infrastructure.IdentityClient
 import com.reservario.platform.grpc.GrpcServerRunner
 import com.reservario.platform.messaging.IdempotentConsumer
@@ -33,6 +29,8 @@ import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Clock
 
 @Configuration
@@ -45,11 +43,7 @@ class OrderingConfiguration {
     fun transactionTemplate(manager: PlatformTransactionManager) = TransactionTemplate(manager)
 
     @Bean
-    fun objectMapper(): ObjectMapper =
-        ObjectMapper()
-            .registerKotlinModule()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    fun objectMapper(): ObjectMapper = jacksonMapperBuilder().build()
 
     @Bean
     fun outboxRepository(jdbc: JdbcClient) = OutboxRepository(jdbc)
@@ -88,7 +82,7 @@ class OrderingConfiguration {
         consumerFactory: ConsumerFactory<String, ByteArray>,
     ): ConcurrentKafkaListenerContainerFactory<String, ByteArray> =
         ConcurrentKafkaListenerContainerFactory<String, ByteArray>().apply {
-            this.consumerFactory = consumerFactory
+            setConsumerFactory(consumerFactory)
         }
 
     @Bean(destroyMethod = "shutdownNow")

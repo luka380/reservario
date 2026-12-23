@@ -48,7 +48,7 @@ class ReservationLifecycleService(
             val seated = reservations.require(id)
             events.reservationChanged(seated, "seated")
             seated
-        }!!
+        }
 
     /** The party has left, so the table is free now rather than when their booking would have ended. */
     fun complete(id: UUID): Reservation =
@@ -63,7 +63,7 @@ class ReservationLifecycleService(
             val completed = reservations.require(id)
             events.reservationChanged(completed, "completed")
             completed
-        }!!
+        }
 
     /**
      * Cancelling frees the table at once.
@@ -88,7 +88,7 @@ class ReservationLifecycleService(
             events.reservationChanged(cancelled, "cancelled")
             log.info("reservation {} cancelled, tables released", cancelled.code)
             cancelled
-        }!!
+        }
 
     fun markNoShow(id: UUID): Reservation =
         transactions.execute {
@@ -102,7 +102,7 @@ class ReservationLifecycleService(
             val noShow = reservations.require(id)
             events.reservationChanged(noShow, "no_show")
             noShow
-        }!!
+        }
 
     fun modify(
         id: UUID,
@@ -149,7 +149,7 @@ class ReservationLifecycleService(
             val modified = reservations.require(id)
             events.reservationChanged(modified, "modified")
             modified
-        }!!
+        }
 
     /**
      * Replaces the tables a reservation holds. Merge, divide and move are all this one call.
@@ -200,7 +200,7 @@ class ReservationLifecycleService(
             val divided = unitIds.size == 1 && labels.getValue(unitIds.single()).second != "whole"
             events.tablesReassigned(reassigned, previousLabels, merged, divided)
             reassigned
-        }!!
+        }
     }
 
     /** Takes a table out of service for a period without inventing a fake reservation. */

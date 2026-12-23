@@ -1,9 +1,5 @@
 package com.reservario.reservation
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.testing.Containers
 import com.reservario.reservation.application.AvailabilityService
@@ -27,6 +23,7 @@ import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Duration
 import kotlin.test.assertEquals
@@ -47,10 +44,7 @@ class AvailabilityIT {
     private val clock = Clock.systemUTC()
 
     private val json =
-        ObjectMapper()
-            .registerKotlinModule()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        jacksonObjectMapper()
 
     // uuidRepresentation must be stated: the driver refuses to guess how to encode a UUID,
     // and every id in this document is one.

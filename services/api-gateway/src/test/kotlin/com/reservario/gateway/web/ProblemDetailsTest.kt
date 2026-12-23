@@ -50,7 +50,7 @@ class ProblemDetailsTest {
     fun `a party that fits nowhere reports the largest table in the room`() {
         val response = translate(DomainError.PartyTooLarge(12))
 
-        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, HttpStatus.valueOf(response.statusCode.value()))
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, HttpStatus.valueOf(response.statusCode.value()))
         assertEquals("12", response.body?.properties?.get("max"))
     }
 
@@ -58,7 +58,7 @@ class ProblemDetailsTest {
     fun `a date past the horizon says how far ahead bookings open`() {
         val response = translate(DomainError.BeyondBookingHorizon(60))
 
-        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, HttpStatus.valueOf(response.statusCode.value()))
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, HttpStatus.valueOf(response.statusCode.value()))
         assertEquals("60", response.body?.properties?.get("horizonDays"))
     }
 

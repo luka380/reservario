@@ -1,9 +1,5 @@
 package com.reservario.reservation.config
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.reservario.platform.grpc.GrpcServerRunner
 import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.messaging.KafkaEventPublisher
@@ -28,6 +24,8 @@ import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Clock
 
 @Configuration
@@ -42,11 +40,7 @@ class ReservationConfiguration {
     /** Instants and dates go into Mongo and Redis as ISO strings, not as epoch numbers. */
     @Bean
     @Qualifier("projectionObjectMapper")
-    fun projectionObjectMapper(): ObjectMapper =
-        ObjectMapper()
-            .registerKotlinModule()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    fun projectionObjectMapper(): JsonMapper = jacksonMapperBuilder().build()
 
     @Bean
     fun outboxRepository(jdbc: JdbcClient) = OutboxRepository(jdbc)

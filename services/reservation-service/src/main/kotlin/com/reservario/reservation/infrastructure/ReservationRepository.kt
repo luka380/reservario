@@ -302,6 +302,7 @@ class ReservationRepository(
             .param("id", reservationId)
             .query(UUID::class.java)
             .list()
+            .filterNotNull()
 
     private fun tablesOf(reservationId: UUID): List<ReservationTable> =
         jdbc

@@ -1,6 +1,5 @@
 package com.reservario.timeline.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.google.protobuf.InvalidProtocolBufferException
 import com.google.protobuf.util.JsonFormat
 import com.reservario.contracts.common.v1.EventEnvelope
@@ -13,6 +12,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

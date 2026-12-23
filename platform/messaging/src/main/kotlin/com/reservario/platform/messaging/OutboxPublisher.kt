@@ -39,7 +39,7 @@ class OutboxPublisher(
             }
             repository.markPublished(published)
             published.size
-        } ?: 0
+        }
 
     private companion object {
         const val DEFAULT_BATCH_SIZE = 100

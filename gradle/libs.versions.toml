@@ -1,70 +1,71 @@
+# Every version in the build, build-logic included. Libraries without one here are versioned by
+# the Spring Boot BOM, which is the combination Spring tests together.
 [versions]
-kotlin = "2.2.0"
-springBoot = "3.5.3"
-springDepMgmt = "1.1.7"
-springGrpc = "0.8.0"
-grpc = "1.73.0"
-protobuf = "4.34.2"
-grpcKotlin = "1.4.3"
-protobufPlugin = "0.9.5"
-flyway = "11.8.2"
-postgres = "42.7.7"
-testcontainers = "1.21.3"
-mockk = "1.14.3"
+java = "21"
+kotlin = "2.4.21"
+springBoot = "4.2.1"
+grpc = "1.86.0"
+grpcKotlin = "1.5.0"
+protobuf = "4.37.1"
+protobufPlugin = "0.10.1"
+coroutines = "1.11.0"
+slf4j = "2.0.20"
+logback = "1.6.8"
+logstashEncoder = "9.0"
+nimbusJose = "10.11.1"
+bouncycastle = "1.87"
+postgres = "42.7.15"
+flyway = "12.11.0"
+testcontainers = "2.0.5"
+# Kafka's compression codecs, raised past advisories its own release still ships with.
+lz4 = "1.11.4"
+snappy = "1.1.10.9"
+# The same, for something the build plugins bring in.
+commonsLang = "3.20.0"
 detekt = "1.23.8"
-ktlintPlugin = "12.3.0"
-bouncycastle = "1.81"
-kotlinLogging = "7.0.7"
-logstashEncoder = "8.0"
-nimbusJose = "10.0.2"
+ktlint = "1.8.0"
+ktlintPlugin = "15.0.1"
 
 [libraries]
-spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter" }
-spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web" }
-spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
-spring-boot-starter-jdbc = { module = "org.springframework.boot:spring-boot-starter-data-jdbc" }
-spring-boot-starter-mongodb = { module = "org.springframework.boot:spring-boot-starter-data-mongodb" }
-spring-boot-starter-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
-spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
-spring-boot-starter-mail = { module = "org.springframework.boot:spring-boot-starter-mail" }
-spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
-spring-kafka = { module = "org.springframework.kafka:spring-kafka" }
-spring-security-crypto = { module = "org.springframework.security:spring-security-crypto" }
-bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
-nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbusJose" }
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 
-spring-grpc-bom = { module = "org.springframework.grpc:spring-grpc-dependencies", version.ref = "springGrpc" }
-spring-grpc-server = { module = "org.springframework.grpc:spring-grpc-spring-boot-starter" }
-spring-grpc-client = { module = "org.springframework.grpc:spring-grpc-client-spring-boot-starter" }
 grpc-bom = { module = "io.grpc:grpc-bom", version.ref = "grpc" }
 grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
+grpc-services = { module = "io.grpc:grpc-services" }
 grpc-stub = { module = "io.grpc:grpc-stub" }
 grpc-netty-shaded = { module = "io.grpc:grpc-netty-shaded" }
 grpc-inprocess = { module = "io.grpc:grpc-inprocess" }
-grpc-testing = { module = "io.grpc:grpc-testing" }
 grpc-kotlin-stub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
-protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
+protobuf-java-util = { module = "com.google.protobuf:protobuf-java-util", version.ref = "protobuf" }
 protobuf-kotlin = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
+
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-reactor = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactor", version.ref = "coroutines" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+logstash-encoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstashEncoder" }
+bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbusJose" }
+
+lz4 = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4" }
+snappy = { module = "org.xerial.snappy:snappy-java", version.ref = "snappy" }
 
 flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
 flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgres" }
-kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlinLogging" }
-logstash-encoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstashEncoder" }
-micrometer-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
 
 testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version.ref = "testcontainers" }
-testcontainers-postgres = { module = "org.testcontainers:postgresql" }
-testcontainers-mongodb = { module = "org.testcontainers:mongodb" }
-testcontainers-kafka = { module = "org.testcontainers:kafka" }
-testcontainers-junit = { module = "org.testcontainers:junit-jupiter" }
-mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+testcontainers-postgres = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-mongodb = { module = "org.testcontainers:testcontainers-mongodb" }
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka" }
+
+# Applied by the convention plugins in build-logic.
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+kotlin-allopen = { module = "org.jetbrains.kotlin:kotlin-allopen", version.ref = "kotlin" }
+spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "springBoot" }
+detekt-gradle-plugin = { module = "io.gitlab.arturbosch.detekt:detekt-gradle-plugin", version.ref = "detekt" }
+commons-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "commonsLang" }
+ktlint-gradle-plugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlintPlugin" }
 
 [plugins]
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
-spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
-spring-depmgmt = { id = "io.spring.dependency-management", version.ref = "springDepMgmt" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }
-detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
-ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintPlugin" }

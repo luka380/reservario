@@ -73,7 +73,7 @@ class OrderAppService(
             events.sessionChanged(opened, "opened")
             log.info("session {} opened on {}", opened.id, tables.joinToString { it.label })
             opened
-        }!!
+        }
 
     fun get(id: UUID): Session = sessions.require(id)
 
@@ -98,7 +98,7 @@ class OrderAppService(
             val moved = sessions.require(sessionId)
             events.sessionChanged(moved, "moved")
             moved
-        }!!
+        }
 
     fun addLines(
         caller: AccessToken,
@@ -143,7 +143,7 @@ class OrderAppService(
                 added.fold(Money.ZERO) { running, line -> running.add(line.gross()) },
             )
             updated
-        }!!
+        }
 
     fun updateLine(
         caller: AccessToken,
@@ -158,7 +158,7 @@ class OrderAppService(
             requireLineInSession(sessionId, lineId)
             sessions.updateLine(lineId, quantity, note)
             sessions.require(sessionId)
-        }!!
+        }
 
     /**
      * Voids a line.
@@ -186,7 +186,7 @@ class OrderAppService(
             val updated = sessions.require(sessionId)
             events.lineVoided(updated, line.itemName, reason, caller.displayName)
             updated
-        }!!
+        }
 
     fun fireCourse(
         caller: AccessToken,
@@ -201,7 +201,7 @@ class OrderAppService(
             val updated = sessions.require(sessionId)
             events.courseFired(updated, courseNo)
             updated
-        }!!
+        }
 
     fun serveLine(
         caller: AccessToken,
@@ -214,7 +214,7 @@ class OrderAppService(
             requireLineInSession(sessionId, lineId)
             sessions.setLineStatus(lineId, LineStatus.SERVED)
             sessions.require(sessionId)
-        }!!
+        }
 
     private fun requireLineInSession(
         sessionId: UUID,
