@@ -1,0 +1,8 @@
+# What the service images are built from is the source, and never a secret.
+.git
+**/.gradle
+**/build
+**/.env*
+docs
+web
+deploy

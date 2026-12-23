@@ -9,6 +9,17 @@ x-secrets:
   - &postgres-app-password ${POSTGRES_APP_PASSWORD:?run ./scripts/demo.sh, or copy deploy/.env.example to deploy/.env and fill it in}
   - &key-encryption-secret ${KEY_ENCRYPTION_SECRET:?run ./scripts/demo.sh, or copy deploy/.env.example to deploy/.env and fill it in}
 
+# Mailpit catches every message unless deploy/.env names a real server.
+x-mail: &mail
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_AUTH: ${SMTP_AUTH:-false}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+  MAIL_FROM: ${MAIL_FROM:-rezervacije@reservario.local}
+  WEB_URL: ${WEB_URL:-http://localhost:5173}
+
 services:
   postgres:
     image: postgres:17.12-alpine
@@ -72,6 +83,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Kept for good: a new database fills its copies by reading the log from the beginning.
+      KAFKA_LOG_RETENTION_HOURS: -1
     volumes: [kafkadata:/var/lib/kafka/data]
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
@@ -95,9 +108,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
     environment:
+      <<: *mail
       POSTGRES_HOST: postgres
       POSTGRES_APP_PASSWORD: *postgres-app-password
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-600}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-30d}
+      RESET_LINK_TTL: ${RESET_LINK_TTL:-30m}
+      VERIFICATION_LINK_TTL: ${VERIFICATION_LINK_TTL:-48h}
+      SIGNING_KEY_MAX_AGE: ${SIGNING_KEY_MAX_AGE:-90d}
       KEY_ENCRYPTION_SECRET: *key-encryption-secret
       KAFKA_BOOTSTRAP: kafka:29092
     ports:
@@ -119,6 +140,8 @@ services:
         SERVICE: restaurant-service
     depends_on:
       postgres:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
       identity-service:
         condition: service_healthy
@@ -211,13 +234,12 @@ services:
       kafka: { condition: service_healthy }
       identity-service: { condition: service_healthy }
     environment:
+      <<: *mail
       POSTGRES_HOST: postgres
       POSTGRES_APP_PASSWORD: *postgres-app-password
       KAFKA_BOOTSTRAP: kafka:29092
       IDENTITY_GRPC_HOST: identity-service
       IDENTITY_GRPC_PORT: 9101
-      SMTP_HOST: mailpit
-      SMTP_PORT: 1025
     ports: ["127.0.0.1:9106:9106", "127.0.0.1:8106:8106"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8106/actuator/health | grep -q UP"]
@@ -235,11 +257,13 @@ services:
         SERVICE: ordering-service
     depends_on:
       postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
       kafka: { condition: service_healthy }
       identity-service: { condition: service_healthy }
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_APP_PASSWORD: *postgres-app-password
+      MONGO_URI: mongodb://mongo:27017/reservario_read
       KAFKA_BOOTSTRAP: kafka:29092
       IDENTITY_GRPC_HOST: identity-service
       IDENTITY_GRPC_PORT: 9101
@@ -277,6 +301,7 @@ services:
       TIMELINE_GRPC_HOST: timeline-service
       NOTIFICATION_GRPC_HOST: notification-service
       WEB_ORIGINS: ${WEB_ORIGINS:-http://localhost:5173,http://localhost:4173}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports: ["127.0.0.1:8080:8080"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
