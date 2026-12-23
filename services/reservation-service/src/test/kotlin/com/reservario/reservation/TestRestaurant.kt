@@ -17,10 +17,10 @@ import java.util.UUID
 class TestRestaurant(
     private val jdbc: JdbcClient,
     val timezone: String = "Europe/Belgrade",
+    val date: LocalDate = LocalDate.now(ZoneId.of(timezone)).plusDays(1),
 ) {
     val id: UUID = UUID.randomUUID()
     val areaId: UUID = UUID.randomUUID()
-    val date: LocalDate = LocalDate.now(ZoneId.of(timezone)).plusDays(1)
     val seatingAt: Instant = date.atTime(19, 0).atZone(ZoneId.of(timezone)).toInstant()
 
     private val units = mutableMapOf<String, UUID>()
