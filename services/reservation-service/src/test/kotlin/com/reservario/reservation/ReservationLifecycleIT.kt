@@ -87,6 +87,17 @@ class ReservationLifecycleIT {
     }
 
     @Test
+    fun `the guests behind a list of bookings come back together`() {
+        val first = book(name = "Ana")
+        val second = book(name = "Milica")
+
+        val found = guests.findAll(listOfNotNull(first.guestId, second.guestId))
+
+        assertEquals(setOf("Ana", "Milica"), found.values.map { it.fullName }.toSet())
+        assertTrue(guests.findAll(emptyList()).isEmpty())
+    }
+
+    @Test
     fun `a cancelled reservation cannot be seated`() {
         val reservation = book()
         lifecycle.cancel(reservation.id, "gost otkazao", null)

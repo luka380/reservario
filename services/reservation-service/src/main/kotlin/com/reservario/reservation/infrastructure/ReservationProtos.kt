@@ -59,6 +59,9 @@ object ReservationProtos {
             .setRequiresMerge(offer.requiresMerge)
             .build()
 
+    /** Without the staff's note, or the guest record with its tags, note and no-show count. */
+    fun reservationForGuest(reservation: Reservation): ProtoReservation = reservation(reservation.copy(staffNote = null))
+
     fun reservation(
         reservation: Reservation,
         guest: Guest? = null,

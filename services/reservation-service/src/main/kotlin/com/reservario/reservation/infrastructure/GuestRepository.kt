@@ -85,6 +85,19 @@ class GuestRepository(
             .update()
     }
 
+    /** All of them in one query, for a day's worth of bookings. */
+    fun findAll(ids: Collection<UUID>): Map<UUID, Guest> =
+        if (ids.isEmpty()) {
+            emptyMap()
+        } else {
+            jdbc
+                .sql("SELECT * FROM guest WHERE id IN (:ids)")
+                .param("ids", ids)
+                .query(::map)
+                .list()
+                .associateBy { it.id }
+        }
+
     fun find(id: UUID): Guest? =
         jdbc
             .sql("SELECT * FROM guest WHERE id = :id")

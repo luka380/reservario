@@ -122,7 +122,7 @@ class ReservationGrpcService(
                     val date = request.date.toLocalDateOrNull() ?: throw DomainError.Invalid("date", "Obavezan")
                     reservations.listByDay(restaurantId, date, request.status.ifBlank { null }?.let(::statusOf))
                 }
-            ListReservationsResponse.newBuilder().addAllReservations(found.map(::toProto)).build()
+            ListReservationsResponse.newBuilder().addAllReservations(toProtos(found)).build()
         }
 
     override suspend fun modifyReservation(request: ModifyReservationRequest): ProtoReservation =
@@ -284,7 +284,29 @@ class ReservationGrpcService(
         runCatching { ReservationStatus.valueOf(raw) }
             .getOrElse { throw DomainError.Invalid("status", "Nepoznat status: $raw") }
 
-    private fun toProto(reservation: Reservation) = ReservationProtos.reservation(reservation, reservation.guestId?.let(guests::find))
+    /**
+     * The reservation as this caller may see it.
+     *
+     * What the staff write about a guest is for the staff. A guest reading their own booking,
+     * or anyone holding its code, gets the booking without it.
+     */
+    private fun toProtos(found: List<Reservation>): List<ProtoReservation> {
+        val actor = caller.optional()
+        val staffAt =
+            found.map { it.restaurantId }.distinct().filter { restaurant ->
+                actor != null && permissions.has(actor, "reservation:read", restaurant)
+            }
+        val guestById = guests.findAll(found.filter { it.restaurantId in staffAt }.mapNotNull { it.guestId }.distinct())
+        return found.map { reservation ->
+            if (reservation.restaurantId in staffAt) {
+                ReservationProtos.reservation(reservation, guestById[reservation.guestId])
+            } else {
+                ReservationProtos.reservationForGuest(reservation)
+            }
+        }
+    }
+
+    private fun toProto(reservation: Reservation): ProtoReservation = toProtos(listOf(reservation)).single()
 
     private fun requireId(value: UUID?): UUID = value ?: throw DomainError.Invalid("id", "Obavezan")
 
