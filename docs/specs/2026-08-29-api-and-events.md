@@ -164,7 +164,7 @@ One model, three representations.
 | `STALE_VERSION` | `ABORTED` | 409 | `/errors/stale-version` |
 | `NOT_FOUND` | `NOT_FOUND` | 404 | `/errors/not-found` |
 | `CONFLICT` | `FAILED_PRECONDITION` | 409 | `/errors/conflict` (the message says what is in the way) |
-| `INVALID` | `INVALID_ARGUMENT` | 422 | `/errors/invalid` (carries the field) |
+| `INVALID` | `INVALID_ARGUMENT` | 400 | `/errors/invalid` (carries the field) |
 | `RATE_LIMITED` | `RESOURCE_EXHAUSTED` | 429 | `/errors/rate-limited` |
 
 `UNAUTHENTICATED` and `PERMISSION_DENIED` are kept apart deliberately: the first means the

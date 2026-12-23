@@ -10,7 +10,7 @@ const PORT = process.env['WEB_PORT'] ?? '5173'
  */
 export default defineConfig({
   testDir: './e2e',
-  // Pictures for the README are made on request: SCREENSHOTS=1 npx playwright test screenshots
+  // Makes the pictures in the README: SCREENSHOTS=1 npx playwright test screenshots
   testIgnore: process.env['SCREENSHOTS'] ? [] : ['**/screenshots.spec.ts'],
   fullyParallel: false,
   workers: 1,

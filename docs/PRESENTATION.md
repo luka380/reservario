@@ -55,7 +55,7 @@ picks one with what they had typed still in place.
 
 ## 2 · Every kind of opening hours is one mechanism (3 min)
 
-Sign in as the manager and open **Uprava → Raspored**.
+Sign in as the manager and open **Uprava → Radno vreme**.
 
 One plan, three rules. On weekdays there are fixed sittings every half hour. At the weekend the
 guest picks any quarter of an hour. New Year's Eve is a rule for one date, with one sitting,
