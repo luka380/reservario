@@ -29,6 +29,7 @@ data class AccessToken(
     val permVersion: Int,
     /** Whether they have shown that their email address is theirs. */
     val emailVerified: Boolean = false,
+    val issuedAt: Instant = Instant.EPOCH,
     val expiresAt: Instant = Instant.MAX,
 ) {
     /** Roles that apply at [restaurantId], including any held globally. */

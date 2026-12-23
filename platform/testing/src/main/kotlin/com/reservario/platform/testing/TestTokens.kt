@@ -34,6 +34,7 @@ object TestTokens {
         scopes: List<Pair<UUID?, List<String>>> = emptyList(),
         emailVerified: Boolean = true,
         expiresAt: Instant = Instant.now().plusSeconds(VALID_SECONDS),
+        issuedAt: Instant = Instant.now(),
     ): String {
         val claims =
             JWTClaimsSet
@@ -51,7 +52,8 @@ object TestTokens {
                             put("roles", roles)
                         }
                     },
-                ).expirationTime(Date.from(expiresAt))
+                ).issueTime(Date.from(issuedAt))
+                .expirationTime(Date.from(expiresAt))
                 .build()
         return SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build(), claims)
             .apply { sign(RSASSASigner(pair.private as RSAPrivateKey)) }

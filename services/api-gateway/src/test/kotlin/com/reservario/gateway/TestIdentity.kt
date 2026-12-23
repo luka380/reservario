@@ -32,7 +32,8 @@ object TestIdentity {
         displayName: String = "Marko Petrović",
         scopes: List<Pair<UUID?, List<String>>> = emptyList(),
         expiresAt: Instant = Instant.now().plusSeconds(600),
-    ): String = TestTokens.sign(userId, displayName, scopes, expiresAt = expiresAt)
+        issuedAt: Instant = Instant.now(),
+    ): String = TestTokens.sign(userId, displayName, scopes, expiresAt = expiresAt, issuedAt = issuedAt)
 }
 
 @TestConfiguration

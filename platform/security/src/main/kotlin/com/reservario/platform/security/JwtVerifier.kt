@@ -12,7 +12,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-/** Resolves a `kid` to a public key. Backed by identity-service's JWKS endpoint, cached in Redis. */
+/** Resolves a `kid` to a public key, which identity-service publishes. */
 fun interface JwkSource {
     fun publicKey(kid: String): RSAPublicKey?
 }
@@ -82,6 +82,7 @@ class JwtVerifier(
             permVersion = (claims.getClaim("perm_ver") as? Number)?.toInt() ?: 0,
             scopes = readScopes(claims.getClaim("scopes")),
             emailVerified = claims.getClaim("email_verified") == true,
+            issuedAt = claims.issueTime?.toInstant() ?: Instant.EPOCH,
             expiresAt = claims.expirationTime.toInstant(),
         )
 

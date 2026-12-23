@@ -13,8 +13,10 @@ import com.reservario.contracts.identity.v1.UserProfile
 import com.reservario.contracts.identity.v1.VerifyEmailRequest
 import com.reservario.gateway.client.ServiceClients
 import com.reservario.gateway.security.ClientAddress
+import com.reservario.gateway.security.EndedSessions
 import com.reservario.gateway.security.currentCaller
 import com.reservario.gateway.security.requireCaller
+import kotlinx.coroutines.reactor.awaitSingle
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseCookie
 import org.springframework.http.ResponseEntity
@@ -67,6 +69,7 @@ class AuthController(
     private val json: ProtoJson,
     private val mapper: ObjectMapper,
     private val addresses: ClientAddress,
+    private val endedSessions: EndedSessions,
 ) {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -154,6 +157,7 @@ class AuthController(
                 currentCaller().metadata(),
             )
         }
+        currentCaller().token?.let { endedSessions.endSession(it).awaitSingle() }
         response.addCookie(cookie("", Duration.ZERO))
         return mapOf("status" to "signed-out")
     }
@@ -161,8 +165,10 @@ class AuthController(
     /** Ends every session this account has, on every device. */
     @PostMapping("/logout-everywhere")
     suspend fun logoutEverywhere(response: ServerHttpResponse): ResponseEntity<String> {
-        requireCaller()
+        val caller = requireCaller()
         clients.identityService.revoke(RevokeRequest.newBuilder().setAllSessions(true).build(), currentCaller().metadata())
+        endedSessions.endSession(caller).awaitSingle()
+        endedSessions.endAllOf(caller.subject).awaitSingle()
         response.addCookie(cookie("", Duration.ZERO))
         return ResponseEntity.noContent().build()
     }

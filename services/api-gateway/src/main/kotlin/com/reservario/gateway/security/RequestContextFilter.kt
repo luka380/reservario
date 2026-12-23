@@ -21,6 +21,7 @@ import java.util.UUID
 @Component
 class RequestContextFilter(
     private val verifier: JwtVerifier,
+    private val endedSessions: EndedSessions,
 ) : WebFilter,
     Ordered {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -33,7 +34,7 @@ class RequestContextFilter(
     ): Mono<Void> {
         val correlationId = correlationOf(exchange)
         val raw = bearerOf(exchange)
-        val token =
+        val verified =
             raw?.let {
                 runCatching { verifier.verify(it) }
                     .onFailure { failure ->
@@ -41,21 +42,25 @@ class RequestContextFilter(
                     }.getOrNull()
             }
 
-        val caller =
-            Caller(
-                token = token,
-                rawToken = raw?.takeIf { token != null },
-                correlationId = correlationId,
-                idempotencyKey = exchange.request.headers.getFirst(IDEMPOTENCY_HEADER),
-                expired = raw != null && token == null,
-            )
-
         exchange.response.headers.add(CORRELATION_HEADER, correlationId.toString())
-        exchange.attributes[Caller.KEY] = caller
 
-        return chain
-            .filter(exchange)
-            .contextWrite { it.withCaller(caller) }
+        val over = verified?.let(endedSessions::isOver) ?: Mono.just(false)
+        return over.flatMap { isOver ->
+            val token = verified.takeUnless { isOver }
+            val caller =
+                Caller(
+                    token = token,
+                    rawToken = raw?.takeIf { token != null },
+                    correlationId = correlationId,
+                    idempotencyKey = exchange.request.headers.getFirst(IDEMPOTENCY_HEADER),
+                    expired = raw != null && token == null,
+                )
+            exchange.attributes[Caller.KEY] = caller
+
+            chain
+                .filter(exchange)
+                .contextWrite { it.withCaller(caller) }
+        }
     }
 
     private fun correlationOf(exchange: ServerWebExchange): UUID =

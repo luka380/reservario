@@ -1,6 +1,7 @@
 package com.reservario.gateway.web
 
 import com.reservario.gateway.events.LiveEvents
+import com.reservario.gateway.security.EndedSessions
 import com.reservario.gateway.security.Permissions
 import com.reservario.gateway.security.requireCaller
 import org.springframework.http.MediaType
@@ -24,6 +25,7 @@ import java.time.Instant
 class EventStreamController(
     private val events: LiveEvents,
     private val permissions: Permissions,
+    private val endedSessions: EndedSessions,
     private val clock: Clock,
 ) {
     @GetMapping(produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
@@ -31,7 +33,9 @@ class EventStreamController(
         @PathVariable restaurantId: String,
     ): Flux<ServerSentEvent<Any>> {
         permissions.require("reservation:read", restaurantId)
-        val until = Duration.between(Instant.now(clock), requireCaller().expiresAt).coerceAtLeast(Duration.ZERO)
+        val caller = requireCaller()
+        val until = Duration.between(Instant.now(clock), caller.expiresAt).coerceAtLeast(Duration.ZERO)
+        val over = Flux.merge(Mono.delay(until), endedSessions.of(caller.subject))
 
         val live =
             events.forRestaurant(restaurantId).map { event ->
@@ -61,7 +65,7 @@ class EventStreamController(
         //
         // It ends when the token does, so that somebody who has lost their role does not go on
         // watching. The page comes back with a new token.
-        return Flux.merge(open, live, heartbeat).takeUntilOther(Mono.delay(until))
+        return Flux.merge(open, live, heartbeat).takeUntilOther(over)
     }
 
     private companion object {
