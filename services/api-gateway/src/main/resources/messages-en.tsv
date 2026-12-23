@@ -211,7 +211,7 @@ U grupi još ima jela ({}). Premestite ih ili ih uklonite.	There are still dishe
 U prostoru '{}' još ima stolova ({}). Premestite ih ili ih uklonite.	There are still tables in '{}' ({}). Move or remove them.
 u toku	in progress
 Ugao mora biti između -360 i 360	The angle must be between -360 and 360
-Uklonite popust sa podeljenih računa, pa ih ponovo podelite	Remove the discount from the split bills, then split them again
+Samo neki od računa imaju popust. Uklonite ga, pa ponovo podelite račun.	Only some of the bills have a discount. Remove it, then split the bill again.
 Uloga {} se ne može dodeliti na nivou {}	The role {} cannot be given at the level {}
 Usluga može biti od 0 do {}%	The service charge can be from 0 to {}%
 Valuta mora biti troslovna oznaka, npr. RSD	The currency must be a three-letter code, such as RSD
