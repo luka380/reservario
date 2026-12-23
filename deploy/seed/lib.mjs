@@ -56,11 +56,11 @@ export async function call(token, method, path, body, key) {
 }
 
 /** Somebody signed in. The token is renewed before it can run out on a slow machine. */
-export function as({ email, password }) {
-  let session
+export function as({ email, password }, registered) {
+  const lasting = (answer) => ({ ...answer, renewAt: Date.now() + (answer.expiresInSeconds / 2) * 1000 })
+  let session = registered && lasting(registered)
   const signIn = async () => {
-    const answer = await call(null, 'POST', '/auth/login', { email, password })
-    session = { ...answer, renewAt: Date.now() + (answer.expiresInSeconds / 2) * 1000 }
+    session = lasting(await call(null, 'POST', '/auth/login', { email, password }))
   }
   const request = async (method, path, body, key) => {
     if (!session || Date.now() > session.renewAt) await signIn()

@@ -17,17 +17,15 @@ import { BISTRO, GUESTS, KAFANA, REQUESTS } from './restaurants.mjs'
 /** Registers somebody, or finds that they are here already, and confirms their address. */
 async function join(person) {
   const { email, password, displayName, phone } = person
-  const session = as(person)
+  let session
   try {
-    await call(null, 'POST', '/auth/register', { email, password, displayName, phone })
+    session = as(person, await call(null, 'POST', '/auth/register', { email, password, displayName, phone }))
   } catch (failure) {
     if (failure.status !== 409) throw failure
+    session = as(person)
+    await session.signIn()
   }
-  await session.signIn()
-  if (session.profile().emailVerified) return session
-
-  await call(null, 'POST', '/auth/email/verify', { token: await tokenFor(email) })
-  await session.signIn()
+  if (!session.profile().emailVerified) await call(null, 'POST', '/auth/email/verify', { token: await tokenFor(email) })
   return session
 }
 
@@ -52,6 +50,7 @@ async function open(owner, plan) {
     console.log(`${existing.name} is already open`)
     return existing
   }
+  await owner.signIn() // The token says whether the address is confirmed.
   const restaurant = existing ?? (await owner.post('/restaurants', plan.details))
   const base = `/restaurants/${id(restaurant)}`
   await becomeOwner(owner, id(restaurant))
