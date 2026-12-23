@@ -106,7 +106,8 @@ Book a table in the guest window. Say nothing. Point at the host's screen.
 > a dropped event costs a stale second instead of a wrong floor, and reconnecting needs no
 > replay logic at all.
 
-**Then merge two tables.** Select two, *Spoji*.
+**Then join two tables.** Open a seated table, *Premesti*, and tap a second free one as well.
+*Potvrdi*: the party now has both, and the floor shows it.
 
 > The bookable atom is not a table, it is a `table_unit`. A party of nine occupies units from
 > two tables; two couples occupy two units of one long table. Merging and dividing are the

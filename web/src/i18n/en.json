@@ -128,7 +128,6 @@
     "block": "Out of service",
     "unblock": "Back in service",
     "openSession": "Open bill",
-    "merge": "Join",
     "divide": "Split",
     "undivide": "Rejoin",
     "selected": "Selected: {{count}}",

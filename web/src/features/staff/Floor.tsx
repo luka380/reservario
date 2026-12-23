@@ -142,15 +142,6 @@ export default function Floor() {
     },
   })
 
-  const merge = useMutation({
-    mutationFn: ({ reservationId, units }: { reservationId: string; units: string[] }) =>
-      booking.assignTables(reservationId, units),
-    onSuccess: () => {
-      setSelected([])
-      void queryClient.invalidateQueries({ queryKey: ['day-grid', restaurantId] })
-    },
-  })
-
   if (restaurant.isPending || plan.isPending) return <Spinner />
   if (restaurant.error) return <ErrorNotice error={restaurant.error} />
   if (plan.error) return <ErrorNotice error={plan.error} />
@@ -200,9 +191,9 @@ export default function Floor() {
         </div>
       </div>
 
-      {(seat.error != null || openSession.error != null || merge.error != null) && (
+      {(seat.error != null || openSession.error != null) && (
         <div style={{ padding: 'var(--sp-3)' }}>
-          <ErrorNotice error={seat.error ?? openSession.error ?? merge.error} />
+          <ErrorNotice error={seat.error ?? openSession.error} />
         </div>
       )}
 
