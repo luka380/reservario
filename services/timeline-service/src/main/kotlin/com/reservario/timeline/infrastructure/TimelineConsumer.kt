@@ -73,6 +73,8 @@ class TimelineConsumer(
                 role = envelope.actor.role,
             )
 
+        val sentence = EventNarrator.summarise(envelope.eventType, actor, payloadNode)
+
         repository.append(
             TimelineEntry(
                 id = UUID.fromString(envelope.eventId.value),
@@ -83,7 +85,8 @@ class TimelineConsumer(
                 occurredAt =
                     Instant.ofEpochSecond(envelope.occurredAt.seconds, envelope.occurredAt.nanos.toLong()),
                 actor = actor,
-                summary = EventNarrator.summarise(envelope.eventType, actor, payloadNode),
+                summary = sentence.serbian,
+                summaryEn = sentence.english,
                 payloadJson = payloadJson,
                 correlationId =
                     envelope.correlationId.value
@@ -136,7 +139,8 @@ class TimelineConsumer(
         private val STREAM_PREFIXES: List<Pair<String, StreamType>> =
             listOf(
                 "table.divided" to StreamType.RESERVATION,
-                "table.blocked" to StreamType.RESERVATION,
+                "table.blocked" to StreamType.TABLE,
+                "table.unblocked" to StreamType.TABLE,
                 "reservation." to StreamType.RESERVATION,
                 "tables." to StreamType.RESERVATION,
                 "guest." to StreamType.RESERVATION,
@@ -147,14 +151,19 @@ class TimelineConsumer(
                 "schedule." to StreamType.SCHEDULE,
                 "turntimes." to StreamType.SCHEDULE,
                 "session." to StreamType.SESSION,
-                "order." to StreamType.ORDER,
-                "bill." to StreamType.ORDER,
-                "payment." to StreamType.ORDER,
-                "receipt." to StreamType.ORDER,
+                // One table's evening is one story: what it ordered, what came off, what it paid.
+                "order." to StreamType.SESSION,
+                "bill." to StreamType.SESSION,
+                "discount." to StreamType.SESSION,
+                "payment." to StreamType.SESSION,
+                "receipt." to StreamType.SESSION,
                 "shift." to StreamType.SHIFT,
                 "assignment." to StreamType.SHIFT,
                 "user." to StreamType.USER,
                 "role." to StreamType.USER,
+                "password." to StreamType.USER,
+                "email." to StreamType.USER,
+                "staff." to StreamType.SHIFT,
             )
     }
 }

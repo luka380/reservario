@@ -12,6 +12,16 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
 
+/** What to narrow a restaurant's history to. Null leaves that part open. */
+data class TimelineFilter(
+    val actorUserId: UUID? = null,
+    val streamType: StreamType? = null,
+    val eventType: String? = null,
+    val text: String? = null,
+    val from: Instant? = null,
+    val to: Instant? = null,
+)
+
 @Repository
 class TimelineRepository(
     private val jdbc: JdbcClient,
@@ -33,11 +43,11 @@ class TimelineRepository(
                             """
                             INSERT INTO timeline_event (id, restaurant_id, stream_type, stream_id, stream_seq,
                                                         event_type, occurred_at, actor_user_id, actor_snapshot,
-                                                        summary, payload, correlation_id, causation_id)
+                                                        summary, summary_en, payload, correlation_id, causation_id)
                             SELECT :id, :restaurant, :streamType, :streamId,
                                    coalesce(max(stream_seq), 0) + 1,
                                    :eventType, :occurredAt, :actorId, CAST(:actor AS jsonb),
-                                   :summary, CAST(:payload AS jsonb), :correlation, :causation
+                                   :summary, :summaryEn, CAST(:payload AS jsonb), :correlation, :causation
                             FROM timeline_event
                             WHERE stream_type = :streamType AND stream_id = :streamId
                             ON CONFLICT (id) DO NOTHING
@@ -51,6 +61,7 @@ class TimelineRepository(
                         .param("actorId", entry.actor.userId)
                         .param("actor", actorJson(entry.actor))
                         .param("summary", entry.summary)
+                        .param("summaryEn", entry.summaryEn)
                         .param("payload", entry.payloadJson)
                         .param("correlation", entry.correlationId)
                         .param("causation", entry.causationId)
@@ -87,10 +98,10 @@ class TimelineRepository(
             .query(::map)
             .list()
 
-    fun forRestaurant(
+    /** A restaurant's history, newest first, narrowed by whatever [filter] says. */
+    fun search(
         restaurantId: UUID,
-        from: Instant?,
-        to: Instant?,
+        filter: TimelineFilter,
         limit: Int,
         beforeSeq: Long?,
     ): List<TimelineEntry> =
@@ -99,48 +110,24 @@ class TimelineRepository(
                 """
                 SELECT * FROM timeline_event
                 WHERE restaurant_id = :restaurant
+                  AND (CAST(:actor AS uuid) IS NULL OR actor_user_id = CAST(:actor AS uuid))
+                  AND (CAST(:streamType AS text) IS NULL OR stream_type = CAST(:streamType AS text))
+                  AND (CAST(:eventType AS text) IS NULL OR event_type = CAST(:eventType AS text))
+                  AND (CAST(:text AS text) IS NULL OR position(lower(CAST(:text AS text)) IN lower(summary || ' ' || coalesce(summary_en, ''))) > 0)
                   AND (CAST(:from AS timestamptz) IS NULL OR occurred_at >= CAST(:from AS timestamptz))
-                  AND (CAST(:to AS timestamptz) IS NULL OR occurred_at <= CAST(:to AS timestamptz))
+                  AND (CAST(:to AS timestamptz) IS NULL OR occurred_at < CAST(:to AS timestamptz))
                   AND (CAST(:beforeSeq AS bigint) IS NULL OR seq < CAST(:beforeSeq AS bigint))
                 ORDER BY seq DESC
                 LIMIT :limit
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
-            .param("from", from?.let(Timestamp::from))
-            .param("to", to?.let(Timestamp::from))
+            .param("actor", filter.actorUserId)
+            .param("streamType", filter.streamType?.name)
+            .param("eventType", filter.eventType)
+            .param("text", filter.text)
+            .param("from", filter.from?.let(Timestamp::from))
+            .param("to", filter.to?.let(Timestamp::from))
             .param("beforeSeq", beforeSeq)
-            .param("limit", limit)
-            .query(::map)
-            .list()
-
-    fun search(
-        restaurantId: UUID,
-        actorUserId: UUID?,
-        eventType: String?,
-        text: String?,
-        from: Instant?,
-        to: Instant?,
-        limit: Int,
-    ): List<TimelineEntry> =
-        jdbc
-            .sql(
-                """
-                SELECT * FROM timeline_event
-                WHERE restaurant_id = :restaurant
-                  AND (CAST(:actor AS uuid) IS NULL OR actor_user_id = CAST(:actor AS uuid))
-                  AND (CAST(:eventType AS text) IS NULL OR event_type = CAST(:eventType AS text))
-                  AND (CAST(:text AS text) IS NULL OR summary ILIKE '%' || CAST(:text AS text) || '%')
-                  AND (CAST(:from AS timestamptz) IS NULL OR occurred_at >= CAST(:from AS timestamptz))
-                  AND (CAST(:to AS timestamptz) IS NULL OR occurred_at <= CAST(:to AS timestamptz))
-                ORDER BY seq DESC
-                LIMIT :limit
-                """.trimIndent(),
-            ).param("restaurant", restaurantId)
-            .param("actor", actorUserId)
-            .param("eventType", eventType)
-            .param("text", text)
-            .param("from", from?.let(Timestamp::from))
-            .param("to", to?.let(Timestamp::from))
             .param("limit", limit)
             .query(::map)
             .list()
@@ -174,6 +161,7 @@ class TimelineRepository(
                 role = readActorField(rs.getString("actor_snapshot"), "role"),
             ),
         summary = rs.getString("summary"),
+        summaryEn = rs.getString("summary_en"),
         payloadJson = rs.getString("payload"),
         correlationId = rs.getObject("correlation_id", UUID::class.java),
         causationId = rs.getObject("causation_id", UUID::class.java),

@@ -16,12 +16,10 @@ enum class StreamType {
 
 data class Actor(
     val userId: UUID?,
+    /** Blank for the nightly jobs, which have nobody behind them. */
     val displayName: String,
     val role: String,
-) {
-    /** "Sistem" covers the nightly jobs, which have nobody behind them. */
-    fun label(): String = displayName.ifBlank { "Sistem" }
-}
+)
 
 data class TimelineEntry(
     val seq: Long = 0,
@@ -34,6 +32,8 @@ data class TimelineEntry(
     val occurredAt: Instant,
     val actor: Actor,
     val summary: String,
+    /** Null for entries from before there was one. */
+    val summaryEn: String? = null,
     val payloadJson: String,
     val correlationId: UUID? = null,
     val causationId: UUID? = null,

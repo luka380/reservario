@@ -1,19 +1,11 @@
 package com.reservario.gateway
 
-import com.nimbusds.jose.JWSAlgorithm
-import com.nimbusds.jose.JWSHeader
-import com.nimbusds.jose.crypto.RSASSASigner
-import com.nimbusds.jwt.JWTClaimsSet
-import com.nimbusds.jwt.SignedJWT
 import com.reservario.platform.security.JwkSource
 import com.reservario.platform.security.PermissionCatalog
+import com.reservario.platform.testing.TestTokens
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
-import java.security.KeyPairGenerator
-import java.security.interfaces.RSAPrivateKey
-import java.security.interfaces.RSAPublicKey
 import java.time.Instant
-import java.util.Date
 import java.util.UUID
 
 /**
@@ -23,10 +15,7 @@ import java.util.UUID
  * about what the edge does with a token rather than about how it fetched the key.
  */
 object TestIdentity {
-    private val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-    const val KID = "gateway-test-key"
-
-    val jwkSource = JwkSource { kid -> if (kid == KID) pair.public as RSAPublicKey else null }
+    val jwkSource = TestTokens.jwkSource
 
     val catalog =
         PermissionCatalog { role ->
@@ -43,28 +32,7 @@ object TestIdentity {
         displayName: String = "Marko Petrović",
         scopes: List<Pair<UUID?, List<String>>> = emptyList(),
         expiresAt: Instant = Instant.now().plusSeconds(600),
-    ): String {
-        val claims =
-            JWTClaimsSet
-                .Builder()
-                .subject(userId.toString())
-                .claim("sid", UUID.randomUUID().toString())
-                .claim("name", displayName)
-                .claim("perm_ver", 1)
-                .claim(
-                    "scopes",
-                    scopes.map { (restaurant, roles) ->
-                        buildMap {
-                            restaurant?.let { put("restaurant", it.toString()) }
-                            put("roles", roles)
-                        }
-                    },
-                ).expirationTime(Date.from(expiresAt))
-                .build()
-        return SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build(), claims)
-            .apply { sign(RSASSASigner(pair.private as RSAPrivateKey)) }
-            .serialize()
-    }
+    ): String = TestTokens.sign(userId, displayName, scopes, expiresAt = expiresAt)
 }
 
 @TestConfiguration

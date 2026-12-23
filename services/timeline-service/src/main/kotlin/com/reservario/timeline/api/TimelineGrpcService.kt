@@ -3,6 +3,7 @@ package com.reservario.timeline.api
 import com.google.protobuf.Timestamp
 import com.reservario.contracts.common.v1.ActorRef
 import com.reservario.contracts.common.v1.PageInfo
+import com.reservario.contracts.common.v1.PageRequest
 import com.reservario.contracts.timeline.v1.GetRestaurantTimelineRequest
 import com.reservario.contracts.timeline.v1.GetStreamRequest
 import com.reservario.contracts.timeline.v1.SearchTimelineRequest
@@ -16,6 +17,7 @@ import com.reservario.platform.security.JwtVerifier
 import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.timeline.domain.StreamType
 import com.reservario.timeline.domain.TimelineEntry
+import com.reservario.timeline.infrastructure.TimelineFilter
 import com.reservario.timeline.infrastructure.TimelineRepository
 import org.springframework.stereotype.Component
 import java.time.Instant
@@ -31,71 +33,80 @@ class TimelineGrpcService(
 ) : TimelineServiceGrpcKt.TimelineServiceCoroutineImplBase() {
     override suspend fun getStream(request: GetStreamRequest): TimelinePage =
         mapDomainErrors {
-            val streamId = requireId(request.streamId.toUuidOrNull())
+            val caller = caller()
+            val size = pageSize(request.page.size)
             val entries =
                 repository.stream(
                     streamType = streamTypeOf(request.streamType),
-                    streamId = streamId,
-                    limit = pageSize(request.page.size),
+                    streamId = requireId(request.streamId.toUuidOrNull()),
+                    limit = size + 1,
                     afterSeq = request.page.cursor.toLongOrNull(),
                 )
             // The permission is checked against the restaurant the entries belong to: reading
             // one reservation's history is still reading that restaurant's records.
-            entries.firstOrNull()?.let { permissions.require(caller(), "timeline:read", it.restaurantId) }
-            page(entries)
+            entries.firstOrNull()?.let { permissions.require(caller, "timeline:read", it.restaurantId) }
+            page(entries, size)
         }
 
     override suspend fun getRestaurantTimeline(request: GetRestaurantTimelineRequest): TimelinePage =
         mapDomainErrors {
-            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
-            permissions.require(caller(), "timeline:read", restaurantId)
-            page(
-                repository.forRestaurant(
-                    restaurantId = restaurantId,
+            newestFirst(
+                request.restaurantId,
+                TimelineFilter(
                     from = if (request.hasFrom()) Instant.ofEpochSecond(request.from.seconds) else null,
                     to = if (request.hasTo()) Instant.ofEpochSecond(request.to.seconds) else null,
-                    limit = pageSize(request.page.size),
-                    beforeSeq = request.page.cursor.toLongOrNull(),
                 ),
+                request.page,
             )
         }
 
     override suspend fun search(request: SearchTimelineRequest): TimelinePage =
         mapDomainErrors {
-            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
-            permissions.require(caller(), "timeline:read", restaurantId)
-            page(
-                repository.search(
-                    restaurantId = restaurantId,
+            newestFirst(
+                request.restaurantId,
+                TimelineFilter(
                     actorUserId = request.actorUserId.toUuidOrNull(),
+                    streamType = request.streamType.ifBlank { null }?.let(::streamTypeOf),
                     eventType = request.eventType.ifBlank { null },
-                    text = request.text.ifBlank { null },
+                    text = request.text.trim().ifBlank { null },
                     from = if (request.hasFrom()) Instant.ofEpochSecond(request.from.seconds) else null,
                     to = if (request.hasTo()) Instant.ofEpochSecond(request.to.seconds) else null,
-                    limit = pageSize(request.page.size),
                 ),
+                request.page,
             )
         }
 
+    private fun newestFirst(
+        restaurant: ProtoUuid,
+        filter: TimelineFilter,
+        page: PageRequest,
+    ): TimelinePage {
+        val restaurantId = requireId(restaurant.toUuidOrNull())
+        permissions.require(caller(), "timeline:read", restaurantId)
+        val size = pageSize(page.size)
+        return page(repository.search(restaurantId, filter, size + 1, beforeSeq = page.cursor.toLongOrNull()), size)
+    }
+
     private fun caller() = verifier.verify(CallContext.token() ?: throw DomainError.Unauthenticated("Nedostaje pristupni token"))
 
-    private fun page(entries: List<TimelineEntry>): TimelinePage =
-        TimelinePage
+    /** [found] is one longer than a page when there is more to come. */
+    private fun page(
+        found: List<TimelineEntry>,
+        size: Int,
+    ): TimelinePage {
+        val entries = found.take(size)
+        val more = found.size > size
+        return TimelinePage
             .newBuilder()
             .addAllEntries(entries.map(::toProto))
             .setPage(
                 PageInfo
                     .newBuilder()
                     .setTotal(entries.size)
-                    .setHasMore(entries.size >= DEFAULT_PAGE)
-                    .setNextCursor(
-                        entries
-                            .lastOrNull()
-                            ?.seq
-                            ?.toString()
-                            .orEmpty(),
-                    ).build(),
+                    .setHasMore(more)
+                    .setNextCursor(if (more) entries.last().seq.toString() else ""),
             ).build()
+    }
 
     private fun toProto(entry: TimelineEntry): ProtoEntry =
         ProtoEntry
@@ -121,6 +132,7 @@ class TimelineGrpcService(
                     .setRole(entry.actor.role)
                     .build(),
             ).setSummary(entry.summary)
+            .setSummaryEn(entry.summaryEn.orEmpty())
             .setPayloadJson(entry.payloadJson)
             .apply { entry.correlationId?.let { setCorrelationId(uuid(it)) } }
             .build()

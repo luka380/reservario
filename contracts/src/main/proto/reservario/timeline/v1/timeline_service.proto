@@ -31,6 +31,7 @@ message TimelineEntry {
   // The snapshot the entry was written with, as JSON. Labels, names and prices as they were.
   string payload_json = 11;
   reservario.common.v1.Uuid correlation_id = 12;
+  string summary_en = 13;              // the same line in English; empty for entries older than it
 }
 
 message TimelinePage {
@@ -59,4 +60,5 @@ message SearchTimelineRequest {
   google.protobuf.Timestamp from = 5;
   google.protobuf.Timestamp to = 6;
   reservario.common.v1.PageRequest page = 7;
+  string stream_type = 8;              // as in TimelineEntry; empty for all
 }

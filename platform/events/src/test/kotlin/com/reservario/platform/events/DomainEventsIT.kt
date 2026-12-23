@@ -1,21 +1,16 @@
 package com.reservario.platform.events
 
 import com.google.protobuf.Empty
-import com.nimbusds.jose.JWSAlgorithm
-import com.nimbusds.jose.JWSHeader
-import com.nimbusds.jose.crypto.RSASSASigner
-import com.nimbusds.jwt.JWTClaimsSet
-import com.nimbusds.jwt.SignedJWT
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.testing.Containers
+import com.reservario.platform.testing.TestTokens
 import io.grpc.Context
 import org.junit.jupiter.api.Tag
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
-import java.security.KeyPairGenerator
 import java.time.Clock
 import java.util.UUID
 import kotlin.test.Test
@@ -37,17 +32,6 @@ class DomainEventsIT {
             .query { rs, _ -> rs.getString("partition_key") to EventEnvelope.parseFrom(rs.getBytes("payload")) }
             .single()
 
-    private fun tokenOf(subject: UUID): String {
-        val key =
-            KeyPairGenerator
-                .getInstance("RSA")
-                .apply { initialize(2048) }
-                .generateKeyPair()
-                .private
-        val claims = JWTClaimsSet.Builder().subject(subject.toString()).build()
-        return SignedJWT(JWSHeader(JWSAlgorithm.RS256), claims).apply { sign(RSASSASigner(key)) }.serialize()
-    }
-
     @Test
     fun `an event says who did it and stays in order with its restaurant`() {
         val restaurant = UUID.randomUUID()
@@ -56,7 +40,7 @@ class DomainEventsIT {
 
         Context
             .current()
-            .withValue(CallContext.TOKEN, tokenOf(waiter))
+            .withValue(CallContext.TOKEN, TestTokens.sign(waiter))
             .withValue(CallContext.ACTOR_NAME, "Marko Petrović")
             .run {
                 transactions.executeWithoutResult {

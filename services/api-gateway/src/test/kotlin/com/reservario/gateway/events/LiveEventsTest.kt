@@ -7,6 +7,7 @@ import com.reservario.contracts.common.v1.Uuid
 import reactor.test.StepVerifier
 import java.time.Duration
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * A screen watching one restaurant must not see another restaurant's evening.
