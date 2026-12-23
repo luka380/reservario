@@ -1,13 +1,16 @@
 package com.reservario.reservation
 
+import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.testing.Containers
 import com.reservario.reservation.application.AvailabilityService
 import com.reservario.reservation.application.AvailabilitySource
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.ReservationLifecycleService
 import com.reservario.reservation.infrastructure.AvailabilityProjector
 import com.reservario.reservation.infrastructure.GuestRepository
+import com.reservario.reservation.infrastructure.HoldStore
 import com.reservario.reservation.infrastructure.ReplicaRepository
 import com.reservario.reservation.infrastructure.ReservationEventPublisher
 import com.reservario.reservation.infrastructure.ReservationEvents
@@ -26,7 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Duration
+import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -62,8 +67,8 @@ class AvailabilityIT {
         ).also { it.afterPropertiesSet() }
 
     private val replica = ReplicaRepository(jdbc)
-    private val projector = AvailabilityProjector(jdbc, replica, mongo, redis, json)
-    private val availability = AvailabilityService(projector)
+    private val projector = AvailabilityProjector(jdbc, replica, mongo, redis, json, ReservationRepository(jdbc))
+    private val availability = AvailabilityService(projector, HoldStore(redis), replica, clock)
     private val booking =
         BookingService(
             replica,
@@ -273,4 +278,69 @@ class AvailabilityIT {
         assertEquals("Zatvoreno", result.closedReason)
         assertTrue(result.offers.isEmpty())
     }
+
+    @Test
+    fun `a table somebody is booking right now is not offered to the next guest`() {
+        val holds = HoldStore(redis)
+        val token = holds.hold(restaurant.id, listOf(restaurant.unit("T1")), restaurant.seatingAt)!!
+
+        val halfAnHourLater = restaurant.seatingAt.plus(Duration.ofMinutes(30))
+        assertTrue(labelsAt(restaurant.seatingAt).none { it == "T1" })
+        assertTrue(labelsAt(halfAnHourLater).none { it == "T1" }, "they would still be sitting there")
+        val onTheFloor = availability.dayGrid(restaurant.id, restaurant.date).units.single { it.unitId == restaurant.unit("T1") }
+        assertEquals("HOLD", onTheFloor.busy.single().kind)
+
+        holds.release(restaurant.id, listOf(restaurant.unit("T1")), restaurant.seatingAt, token)
+
+        assertTrue(labelsAt(restaurant.seatingAt).any { it == "T1" })
+    }
+
+    @Test
+    fun `only a table and a time that could be booked can be held`() {
+        val t1 = listOf(restaurant.unit("T1"))
+        availability.requireHoldable(restaurant.id, t1, restaurant.seatingAt)
+
+        assertFailsWith<DomainError.Invalid> {
+            availability.requireHoldable(restaurant.id, listOf(UUID.randomUUID()), restaurant.seatingAt)
+        }
+        assertFailsWith<DomainError.OutsideServiceHours> {
+            availability.requireHoldable(restaurant.id, t1, restaurant.seatingAt.plus(Duration.ofDays(300)))
+        }
+    }
+
+    @Test
+    fun `the floor sees why a table is not free`() {
+        val lifecycle =
+            ReservationLifecycleService(
+                ReservationRepository(jdbc),
+                replica,
+                GuestRepository(jdbc),
+                ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), GuestRepository(jdbc)),
+                transactions,
+                clock,
+            )
+        lifecycle.blockTables(
+            restaurant.id,
+            listOf(restaurant.unit("T5")),
+            restaurant.seatingAt,
+            restaurant.seatingAt.plus(Duration.ofHours(1)),
+            "Klima",
+            null,
+        )
+        val closedTable = replica.allUnits(restaurant.id).single { it.tableLabel == "T1" }.tableId
+        jdbc
+            .sql("INSERT INTO rep_table_exception (business_day_id, table_id, kind) VALUES (:day, :table, 'CLOSED')")
+            .param("day", restaurant.businessDayId)
+            .param("table", closedTable)
+            .update()
+
+        val busy = availability.dayGrid(restaurant.id, restaurant.date).units.associate { it.tableLabel to it.busy }
+
+        assertEquals("BLOCK" to "Klima", busy.getValue("T5").single().let { it.kind to it.reason })
+        assertEquals("CLOSED", busy.getValue("T1").single().kind)
+        assertTrue(labelsAt(restaurant.seatingAt).none { it == "T1" || it == "T5" })
+    }
+
+    private fun labelsAt(at: java.time.Instant) =
+        availability.search(restaurant.id, restaurant.date, 2, at, windowMinutes = 0, preferredAreaId = null).offers.map { it.offer.label }
 }

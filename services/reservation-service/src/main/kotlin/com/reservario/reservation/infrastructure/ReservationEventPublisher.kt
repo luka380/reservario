@@ -104,6 +104,24 @@ class ReservationEventPublisher(
         )
     }
 
+    fun tableUnblocked(
+        restaurantId: UUID,
+        labels: List<String>,
+    ) {
+        events.publish(
+            eventType = "table.unblocked",
+            restaurantId = restaurantId,
+            streamId = restaurantId,
+            payload =
+                TableBlocked
+                    .newBuilder()
+                    .setRestaurantId(ReservationProtos.uuid(restaurantId))
+                    .addAllTableLabels(labels)
+                    .build(),
+        )
+    }
+
+    /** The name only. What the staff write about a guest stays in this service's database. */
     fun guestUpserted(
         restaurantId: UUID,
         guest: Guest,
@@ -116,7 +134,7 @@ class ReservationEventPublisher(
                 GuestUpserted
                     .newBuilder()
                     .setRestaurantId(ReservationProtos.uuid(restaurantId))
-                    .setGuest(ReservationProtos.guest(guest))
+                    .setGuest(ProtoGuest.newBuilder().setId(ReservationProtos.uuid(guest.id)).setFullName(guest.fullName))
                     .build(),
         )
     }

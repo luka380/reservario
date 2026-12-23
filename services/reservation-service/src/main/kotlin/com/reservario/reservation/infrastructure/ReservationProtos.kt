@@ -4,6 +4,8 @@ import com.google.protobuf.Timestamp
 import com.reservario.reservation.domain.Guest
 import com.reservario.reservation.domain.Offer
 import com.reservario.reservation.domain.Reservation
+import com.reservario.reservation.infrastructure.ReservationProtos.toLocalDateOrNull
+import com.reservario.reservation.infrastructure.ReservationProtos.toUuidOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID

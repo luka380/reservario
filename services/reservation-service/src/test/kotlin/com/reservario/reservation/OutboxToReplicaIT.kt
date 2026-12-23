@@ -23,11 +23,8 @@ import org.apache.kafka.common.serialization.StringSerializer
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
-import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.kafka.core.DefaultKafkaProducerFactory
 import org.springframework.kafka.core.KafkaTemplate
-import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.util.UUID
 import kotlin.test.assertEquals
@@ -45,9 +42,9 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
  */
 @Tag("integration")
 class OutboxToReplicaIT {
-    private val dataSource = Containers.migrated("outbox_to_replica_it", "classpath:db/shared", "classpath:db/migration")
-    private val jdbc = JdbcClient.create(dataSource)
-    private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
+    private val world = ReservationWorld("outbox_to_replica_it")
+    private val jdbc = world.jdbc
+    private val transactions = world.transactions
     private val outbox = OutboxRepository(jdbc)
 
     private val kafkaTemplate =
@@ -63,7 +60,7 @@ class OutboxToReplicaIT {
         )
 
     private val publisher = OutboxPublisher(transactions, outbox, KafkaEventPublisher(kafkaTemplate))
-    private val consumer = RestaurantEventConsumer(ReplicaWriter(jdbc), IdempotentConsumer(jdbc), transactions)
+    private val consumer = RestaurantEventConsumer(ReplicaWriter(jdbc), IdempotentConsumer(jdbc), transactions, world.availability)
 
     private val restaurantId = UUID.randomUUID()
 

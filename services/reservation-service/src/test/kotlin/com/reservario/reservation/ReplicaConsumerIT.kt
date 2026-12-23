@@ -2,6 +2,8 @@ package com.reservario.reservation
 
 import com.google.protobuf.Message
 import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.contracts.restaurant.v1.BusinessDay
+import com.reservario.contracts.restaurant.v1.BusinessDayOverridden
 import com.reservario.contracts.restaurant.v1.Restaurant
 import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.contracts.restaurant.v1.Table
@@ -10,17 +12,15 @@ import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.contracts.restaurant.v1.TableUnit
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.messaging.IdempotentConsumer
-import com.reservario.platform.testing.Containers
 import com.reservario.reservation.infrastructure.ReplicaWriter
+import com.reservario.reservation.infrastructure.ReservationProtos
 import com.reservario.reservation.infrastructure.RestaurantEventConsumer
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
-import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
-import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import com.google.protobuf.Any as ProtoAny
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
@@ -34,10 +34,10 @@ import com.reservario.contracts.common.v1.Uuid as ProtoUuid
  */
 @Tag("integration")
 class ReplicaConsumerIT {
-    private val dataSource = Containers.migrated("replica_consumer_it", "classpath:db/shared", "classpath:db/migration")
-    private val jdbc = JdbcClient.create(dataSource)
-    private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
-    private val consumer = RestaurantEventConsumer(ReplicaWriter(jdbc), IdempotentConsumer(jdbc), transactions)
+    private val world = ReservationWorld("replica_consumer_it")
+    private val jdbc = world.jdbc
+    private val consumer =
+        RestaurantEventConsumer(ReplicaWriter(jdbc), IdempotentConsumer(jdbc), world.transactions, world.availability)
 
     private val restaurantId = UUID.randomUUID()
 
@@ -260,4 +260,55 @@ class ReplicaConsumerIT {
             .single()
 
     private fun count(table: String) = jdbc.sql("SELECT count(*) FROM $table").query(Int::class.java).single()
+
+    // ---- searches after a change -------------------------------------------
+
+    /** Guests search the stored copy of a day, so a change that leaves it alone has not happened yet. */
+    @Test
+    fun `a day that closes stops being offered at once`() {
+        val restaurant = world.restaurant()
+        assertTrue(world.search(restaurant).open)
+
+        consumer.handle(
+            envelope(
+                "businessday.overridden",
+                BusinessDayOverridden
+                    .newBuilder()
+                    .setRestaurantId(protoUuid(restaurant.id))
+                    .setDay(
+                        BusinessDay
+                            .newBuilder()
+                            .setId(protoUuid(UUID.randomUUID()))
+                            .setDate(ReservationProtos.date(restaurant.date))
+                            .setStatus("CLOSED"),
+                    ).build(),
+            ).toBuilder().setRestaurantId(protoUuid(restaurant.id)).build(),
+        )
+
+        assertFalse(world.search(restaurant).open)
+    }
+
+    @Test
+    fun `a retired table stops being offered at once`() {
+        val restaurant = world.restaurant()
+        assertTrue(world.search(restaurant).offers.any { it.offer.label == "T1" })
+        val tableId =
+            world.replica
+                .allUnits(restaurant.id)
+                .single { it.tableLabel == "T1" }
+                .tableId
+
+        consumer.handle(
+            envelope(
+                "table.retired",
+                TableRetired
+                    .newBuilder()
+                    .setRestaurantId(protoUuid(restaurant.id))
+                    .setTableId(protoUuid(tableId))
+                    .build(),
+            ).toBuilder().setRestaurantId(protoUuid(restaurant.id)).build(),
+        )
+
+        assertTrue(world.search(restaurant).offers.none { it.offer.label == "T1" })
+    }
 }

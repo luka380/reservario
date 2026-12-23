@@ -3,6 +3,7 @@ package com.reservario.reservation.infrastructure
 import com.reservario.platform.core.sql.SqlArrays
 import com.reservario.reservation.domain.BookableCombination
 import com.reservario.reservation.domain.BookableUnit
+import com.reservario.reservation.domain.ServiceWindow
 import com.reservario.reservation.domain.TurnTime
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
@@ -17,6 +18,7 @@ data class ReplicaRestaurant(
     val bookingHorizonDays: Int,
     val minPartySize: Int,
     val maxPartySize: Int,
+    val status: String,
 )
 
 data class ReplicaWindow(
@@ -28,15 +30,21 @@ data class ReplicaWindow(
     val slotIntervalMinutes: Int,
     val maxCoversPerInterval: Int?,
     val areaIds: List<UUID>,
-)
+) {
+    fun toService() = ServiceWindow(opensAt, lastSeatingAt, slotMode, slotIntervalMinutes, maxCoversPerInterval, areaIds.toSet())
+}
 
 data class ReplicaDay(
     val id: UUID,
     val date: LocalDate,
     val status: String,
     val windows: List<ReplicaWindow>,
-    val closedTableIds: Set<UUID>,
-)
+    /** Tables out of service that day, and from when. */
+    val closures: Map<UUID, Instant?>,
+) {
+    /** The tables that cannot be used at any point before [until]. */
+    fun closedTablesBefore(until: Instant): Set<UUID> = closures.filterValues { it == null || it.isBefore(until) }.keys
+}
 
 /**
  * Reads the replica of restaurant-service's data.
@@ -60,6 +68,7 @@ class ReplicaRepository(
                     bookingHorizonDays = rs.getInt("booking_horizon_days"),
                     minPartySize = rs.getInt("min_party_size"),
                     maxPartySize = rs.getInt("max_party_size"),
+                    status = rs.getString("status"),
                 )
             }.optional()
             .orElse(null)
@@ -114,14 +123,32 @@ class ReplicaRepository(
 
         val closed =
             jdbc
-                .sql("SELECT table_id FROM rep_table_exception WHERE business_day_id = :id AND kind = 'CLOSED'")
+                .sql("SELECT table_id, effective_from FROM rep_table_exception WHERE business_day_id = :id AND kind = 'CLOSED'")
                 .param("id", day.first)
-                .query(UUID::class.java)
+                .query { rs, _ -> rs.getObject("table_id", UUID::class.java) to rs.getTimestamp("effective_from")?.toInstant() }
                 .list()
-                .filterNotNull()
-                .toSet()
+                .toMap()
 
         return ReplicaDay(day.first, day.second, day.third, windows, closed)
+    }
+
+    /** Makes bookings for one service take turns, for as long as this transaction lasts. */
+    fun lockService(
+        restaurantId: UUID,
+        opensAt: Instant,
+    ) {
+        jdbc
+            .sql(
+                """
+                SELECT w.id FROM rep_business_day_window w
+                JOIN rep_business_day d ON d.id = w.business_day_id
+                WHERE d.restaurant_id = :restaurant AND w.opens_at = :opens
+                FOR UPDATE OF w
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .param("opens", java.sql.Timestamp.from(opensAt))
+            .query(UUID::class.java)
+            .list()
     }
 
     /**

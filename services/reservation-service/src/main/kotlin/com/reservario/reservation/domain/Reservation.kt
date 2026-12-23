@@ -78,7 +78,26 @@ data class Reservation(
     val staffNote: String? = null,
     val tables: List<ReservationTable> = emptyList(),
     val version: Int = 0,
-)
+) {
+    /**
+     * Whether [contact] is this booking's email, or enough of its phone number.
+     *
+     * People write the same number with and without the country code, so numbers are compared
+     * from the end. Four digits is what a guest can be asked for without it being a chore.
+     */
+    fun isContactedBy(contact: String): Boolean {
+        val given = contact.trim()
+        if ('@' in given) return contactEmail?.trim().equals(given, ignoreCase = true)
+        val digits = given.filter(Char::isDigit).takeLast(COMPARED_DIGITS)
+        val phone = contactPhone.orEmpty().filter(Char::isDigit)
+        return digits.length >= MIN_DIGITS && phone.endsWith(digits)
+    }
+
+    private companion object {
+        const val MIN_DIGITS = 4
+        const val COMPARED_DIGITS = 8
+    }
+}
 
 /**
  * Human-readable booking references.
@@ -90,6 +109,17 @@ object ReservationCode {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRTUVWXY2346789"
     private const val LENGTH = 5
     private val random = SecureRandom()
+
+    /** The code as it is stored, however it was typed; null when it cannot be one. */
+    fun normalise(typed: String): String? {
+        val letters =
+            typed
+                .trim()
+                .uppercase()
+                .removePrefix("RSV")
+                .trimStart('-', ' ')
+        return "RSV-$letters".takeIf { letters.length == LENGTH && letters.all { it in ALPHABET } }
+    }
 
     fun generate(): String = "RSV-" + (1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
 }

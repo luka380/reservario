@@ -7,6 +7,7 @@ import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.testing.Containers
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.ReservationChange
 import com.reservario.reservation.application.ReservationLifecycleService
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.infrastructure.GuestRepository
@@ -54,6 +55,7 @@ class ReservationLifecycleIT {
         name: String = "Marko Petrović",
         units: List<UUID> = emptyList(),
         account: UUID? = null,
+        source: String = "WEB",
     ) = booking.book(
         BookingRequest(
             restaurantId = restaurant.id,
@@ -64,6 +66,7 @@ class ReservationLifecycleIT {
             contactName = name,
             contactPhone = "+381600000${name.length}",
             guestUserId = account,
+            source = source,
         ),
     )
 
@@ -186,7 +189,7 @@ class ReservationLifecycleIT {
 
     @Test
     fun `merging gives one reservation two tables`() {
-        val reservation = book(party = 9, units = listOf(restaurant.unit("T5")))
+        val reservation = book(party = 9, units = listOf(restaurant.unit("T5")), source = "PHONE")
 
         val merged = lifecycle.assignTables(reservation.id, listOf(restaurant.unit("T5"), restaurant.unit("T6")))
 
@@ -292,10 +295,8 @@ class ReservationLifecycleIT {
         val moved =
             lifecycle.modify(
                 id = reservation.id,
-                seatingAt = restaurant.seatingAt.plus(Duration.ofHours(2)),
-                partySize = null,
-                guestNote = null,
-                staffNote = null,
+                change = ReservationChange(seatingAt = restaurant.seatingAt.plus(Duration.ofHours(2))),
+                byStaff = true,
                 expectedVersion = reservation.version,
             )
 
@@ -310,10 +311,8 @@ class ReservationLifecycleIT {
         val grown =
             lifecycle.modify(
                 id = reservation.id,
-                seatingAt = null,
-                partySize = 4,
-                guestNote = null,
-                staffNote = null,
+                change = ReservationChange(partySize = 4),
+                byStaff = true,
                 expectedVersion = reservation.version,
             )
 

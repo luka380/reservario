@@ -1,7 +1,9 @@
 package com.reservario.reservation.infrastructure
 
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.core.sql.SqlArrays
+import com.reservario.reservation.domain.Arrival
 import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.domain.ReservationTable
@@ -14,6 +16,34 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+
+data class ReleasedBlock(
+    val unitId: UUID,
+    val from: Instant,
+    val to: Instant,
+)
+
+/** One table taken for one stretch of time, and on whose account. */
+data class Occupancy(
+    val restaurantId: UUID,
+    val unitId: UUID,
+    val from: Instant,
+    val to: Instant,
+    val kind: String,
+    val reservationId: UUID? = null,
+    val sessionId: UUID? = null,
+    val reason: String? = null,
+    val createdBy: UUID? = null,
+    val id: UUID = Uuid7.generate(),
+)
+
+/** A party at a table, and how long the table is theirs. */
+data class Stay(
+    val occupancyId: UUID,
+    val restaurantId: UUID,
+    val unitId: UUID,
+    val until: Instant,
+)
 
 @Repository
 class ReservationRepository(
@@ -76,33 +106,26 @@ class ReservationRepository(
      * loser with SQLSTATE 23P01, which becomes a SLOT_TAKEN the caller can act on rather than
      * a stack trace the guest sees.
      */
-    fun occupy(
-        occupancyId: UUID,
-        restaurantId: UUID,
-        unitId: UUID,
-        from: Instant,
-        to: Instant,
-        kind: String,
-        reservationId: UUID?,
-        reason: String? = null,
-        createdBy: UUID? = null,
-    ) {
+    fun occupy(claim: Occupancy) {
         try {
             jdbc
                 .sql(
                     """
-                    INSERT INTO table_occupancy (id, restaurant_id, table_unit_id, period, kind, reservation_id, reason, created_by)
-                    VALUES (:id, :restaurant, :unit, tstzrange(:from, :to, '[)'), :kind, :reservation, :reason, :by)
+                    INSERT INTO table_occupancy (id, restaurant_id, table_unit_id, period, kind, reservation_id,
+                                                 reason, created_by, session_id)
+                    VALUES (:id, :restaurant, :unit, tstzrange(:from, :to, '[)'), :kind, :reservation, :reason, :by,
+                            :session)
                     """.trimIndent(),
-                ).param("id", occupancyId)
-                .param("restaurant", restaurantId)
-                .param("unit", unitId)
-                .param("from", Timestamp.from(from))
-                .param("to", Timestamp.from(to))
-                .param("kind", kind)
-                .param("reservation", reservationId)
-                .param("reason", reason)
-                .param("by", createdBy)
+                ).param("id", claim.id)
+                .param("restaurant", claim.restaurantId)
+                .param("unit", claim.unitId)
+                .param("from", Timestamp.from(claim.from))
+                .param("to", Timestamp.from(claim.to))
+                .param("kind", claim.kind)
+                .param("reservation", claim.reservationId)
+                .param("reason", claim.reason)
+                .param("by", claim.createdBy)
+                .param("session", claim.sessionId)
                 .update()
         } catch (e: DataIntegrityViolationException) {
             if (isExclusionViolation(e)) throw DomainError.SlotTaken() else throw e
@@ -128,21 +151,141 @@ class ReservationRepository(
             .param("at", Timestamp.from(at))
             .update()
 
-    fun releaseOccupancy(
+    /**
+     * Puts a blocked table back into service, and says what was released.
+     *
+     * Only a block. The id of a booking's occupancy would otherwise free the table and leave the
+     * booking believing it still had one.
+     */
+    fun releaseBlock(
         restaurantId: UUID,
         occupancyId: UUID,
+        at: Instant,
+    ): ReleasedBlock? =
+        jdbc
+            .sql(
+                """
+                UPDATE table_occupancy SET state = 'RELEASED', released_at = :at
+                WHERE id = :id AND restaurant_id = :restaurant AND state = 'ACTIVE' AND kind IN ('BLOCK', 'MAINTENANCE')
+                RETURNING table_unit_id, lower(period) AS from_at, upper(period) AS to_at
+                """.trimIndent(),
+            ).param("id", occupancyId)
+            .param("restaurant", restaurantId)
+            .param("at", Timestamp.from(at))
+            .query { rs, _ ->
+                ReleasedBlock(
+                    unitId = rs.getObject("table_unit_id", UUID::class.java),
+                    from = rs.getTimestamp("from_at").toInstant(),
+                    to = rs.getTimestamp("to_at").toInstant(),
+                )
+            }.optional()
+            .orElse(null)
+
+    fun releaseSession(
+        sessionId: UUID,
         at: Instant,
     ): Int =
         jdbc
             .sql(
                 """
                 UPDATE table_occupancy SET state = 'RELEASED', released_at = :at
-                WHERE id = :id AND restaurant_id = :restaurant AND state = 'ACTIVE'
+                WHERE session_id = :session AND state = 'ACTIVE'
                 """.trimIndent(),
-            ).param("id", occupancyId)
-            .param("restaurant", restaurantId)
+            ).param("session", sessionId)
             .param("at", Timestamp.from(at))
             .update()
+
+    /**
+     * When a table is next taken, looking from [from] as far as [until]. Null when it is free
+     * all that time, and no later than [from] when it is taken already.
+     */
+    fun nextOccupied(
+        unitId: UUID,
+        from: Instant,
+        until: Instant,
+    ): Instant? =
+        jdbc
+            .sql(
+                """
+                SELECT lower(period) AS taken_from FROM table_occupancy
+                WHERE table_unit_id = :unit AND state = 'ACTIVE' AND period && tstzrange(:from, :until, '[)')
+                ORDER BY lower(period) LIMIT 1
+                """.trimIndent(),
+            ).param("unit", unitId)
+            .param("from", Timestamp.from(from))
+            .param("until", Timestamp.from(until))
+            .query { rs, _ -> rs.getTimestamp("taken_from").toInstant() }
+            .optional()
+            .orElse(null)
+
+    /** Tables people are sitting at whose time is up by [endingBy]. */
+    fun overstaying(
+        endingBy: Instant,
+        satDownAfter: Instant,
+    ): List<Stay> =
+        jdbc
+            .sql(
+                """
+                SELECT o.id, o.restaurant_id, o.table_unit_id, upper(o.period) AS until_at
+                FROM table_occupancy o
+                LEFT JOIN reservation r ON r.id = o.reservation_id
+                WHERE o.state = 'ACTIVE'
+                  AND (o.session_id IS NOT NULL OR r.status = 'SEATED')
+                  AND upper(o.period) <= :endingBy AND lower(o.period) > :satDownAfter
+                """.trimIndent(),
+            ).param("endingBy", Timestamp.from(endingBy))
+            .param("satDownAfter", Timestamp.from(satDownAfter))
+            .query { rs, _ ->
+                Stay(
+                    occupancyId = rs.getObject("id", UUID::class.java),
+                    restaurantId = rs.getObject("restaurant_id", UUID::class.java),
+                    unitId = rs.getObject("table_unit_id", UUID::class.java),
+                    until = rs.getTimestamp("until_at").toInstant(),
+                )
+            }.list()
+
+    /** Holds a table for longer. False when somebody took it in the meantime, or the party left. */
+    fun extend(
+        occupancyId: UUID,
+        until: Instant,
+    ): Boolean =
+        try {
+            jdbc
+                .sql(
+                    """
+                    UPDATE table_occupancy SET period = tstzrange(lower(period), :until, '[)')
+                    WHERE id = :id AND state = 'ACTIVE' AND upper(period) < :until
+                    """.trimIndent(),
+                ).param("id", occupancyId)
+                .param("until", Timestamp.from(until))
+                .update() > 0
+        } catch (_: DataIntegrityViolationException) {
+            false
+        }
+
+    /** Who is due between two moments, for the kitchen's pace. */
+    fun arrivals(
+        restaurantId: UUID,
+        from: Instant,
+        to: Instant,
+        except: UUID? = null,
+    ): List<Arrival> =
+        jdbc
+            .sql(
+                """
+                SELECT lower(period) AS seating_at, party_size FROM reservation
+                WHERE restaurant_id = :restaurant
+                  AND status IN ('REQUESTED', 'CONFIRMED', 'SEATED', 'COMPLETED')
+                  AND period && tstzrange(:from, :to, '[)')
+                  AND lower(period) >= :from AND lower(period) < :to
+                  AND id IS DISTINCT FROM CAST(:except AS uuid)
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .param("from", Timestamp.from(from))
+            .param("to", Timestamp.from(to))
+            .param("except", except)
+            .query { rs, _ -> Arrival(rs.getTimestamp("seating_at").toInstant(), rs.getInt("party_size")) }
+            .list()
 
     fun replaceTables(
         reservationId: UUID,
@@ -264,6 +407,7 @@ class ReservationRepository(
 
     fun reschedule(
         id: UUID,
+        businessDate: LocalDate,
         seatingAt: Instant,
         endsAt: Instant,
         partySize: Int,
@@ -277,12 +421,14 @@ class ReservationRepository(
                 .sql(
                     """
                     UPDATE reservation
-                    SET period = tstzrange(:from, :to, '[)'), party_size = :party, turn_minutes = :turn,
+                    SET business_date = :date, period = tstzrange(:from, :to, '[)'),
+                        party_size = :party, turn_minutes = :turn,
                         guest_note = coalesce(:guestNote, guest_note), staff_note = coalesce(:staffNote, staff_note),
                         updated_at = now(), version = version + 1
                     WHERE id = :id AND version = :expectedVersion
                     """.trimIndent(),
                 ).param("id", id)
+                .param("date", java.sql.Date.valueOf(businessDate))
                 .param("from", Timestamp.from(seatingAt))
                 .param("to", Timestamp.from(endsAt))
                 .param("party", partySize)
@@ -295,14 +441,6 @@ class ReservationRepository(
             throw DomainError.StaleVersion(expectedVersion, require(id).version)
         }
     }
-
-    fun occupancyFor(reservationId: UUID): List<UUID> =
-        jdbc
-            .sql("SELECT id FROM table_occupancy WHERE reservation_id = :id AND state = 'ACTIVE'")
-            .param("id", reservationId)
-            .query(UUID::class.java)
-            .list()
-            .filterNotNull()
 
     private fun tablesOf(reservationId: UUID): List<ReservationTable> =
         jdbc

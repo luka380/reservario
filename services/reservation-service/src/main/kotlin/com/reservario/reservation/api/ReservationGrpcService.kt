@@ -11,6 +11,7 @@ import com.reservario.contracts.reservation.v1.ListGuestsRequest
 import com.reservario.contracts.reservation.v1.ListGuestsResponse
 import com.reservario.contracts.reservation.v1.ListReservationsRequest
 import com.reservario.contracts.reservation.v1.ListReservationsResponse
+import com.reservario.contracts.reservation.v1.LookupReservationRequest
 import com.reservario.contracts.reservation.v1.MarkNoShowRequest
 import com.reservario.contracts.reservation.v1.ModifyReservationRequest
 import com.reservario.contracts.reservation.v1.ReleaseBlockRequest
@@ -22,8 +23,12 @@ import com.reservario.platform.grpc.mapDomainErrors
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.reservation.application.AvailabilityService
+import com.reservario.reservation.application.BookingLookup
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.GuestBook
+import com.reservario.reservation.application.GuestDetails
+import com.reservario.reservation.application.ReservationChange
 import com.reservario.reservation.application.ReservationLifecycleService
 import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
@@ -46,6 +51,8 @@ class ReservationGrpcService(
     private val availability: AvailabilityService,
     private val reservations: ReservationRepository,
     private val guests: GuestRepository,
+    private val guestBook: GuestBook,
+    private val lookup: BookingLookup,
     private val permissions: PermissionEvaluator,
     private val caller: CallerResolver,
     private val holds: HoldStore,
@@ -88,7 +95,8 @@ class ReservationGrpcService(
                         occasion = request.occasion.ifBlank { null },
                         guestNote = request.guestNote.ifBlank { null },
                         source = request.source.ifBlank { "WEB" },
-                        guestUserId = actor?.subject,
+                        // A host taking a call is not the guest, and must not end up owning the booking.
+                        guestUserId = actor?.subject.takeIf { request.source !in STAFF_SOURCES },
                     ),
                 )
             refresh(reservation)
@@ -97,13 +105,24 @@ class ReservationGrpcService(
 
     override suspend fun getReservation(request: GetReservationRequest): ProtoReservation =
         mapDomainErrors {
-            val reservation =
-                request.id.toUuidOrNull()?.let(lifecycle::get)
-                    ?: request.code.takeIf(String::isNotBlank)?.let(lifecycle::getByCode)
-                    ?: throw DomainError.Invalid("id", "Navedite id ili šifru rezervacije")
-            requireVisibility(reservation)
-            toProto(reservation)
+            val actor = caller.require()
+            val id = request.id.toUuidOrNull()
+            if (id == null) {
+                val code = request.code.ifBlank { throw DomainError.Invalid("id", "Navedite id ili šifru rezervacije") }
+                // The same answer for a stranger's booking as for none, or trying codes would
+                // show which are real.
+                val found = lifecycle.getByCode(code)?.takeIf { owns(actor, it) || readsAt(actor, it.restaurantId) }
+                toProto(found ?: throw DomainError.NotFound("reservation", code))
+            } else {
+                val reservation = lifecycle.get(id)
+                if (!owns(actor, reservation)) permissions.require(actor, "reservation:read", reservation.restaurantId)
+                toProto(reservation)
+            }
         }
+
+    /** Open to anyone, which is why it takes proof and counts the wrong guesses. */
+    override suspend fun lookupReservation(request: LookupReservationRequest): ProtoReservation =
+        mapDomainErrors { ReservationProtos.reservationForGuest(lookup.find(request.code, request.contact)) }
 
     override suspend fun listReservations(request: ListReservationsRequest): ListReservationsResponse =
         mapDomainErrors {
@@ -128,25 +147,31 @@ class ReservationGrpcService(
     override suspend fun modifyReservation(request: ModifyReservationRequest): ProtoReservation =
         mapDomainErrors {
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
-            requireOwnerOr(existing, "reservation:modify")
+            val byStaff = authorise(existing, "reservation:modify", request.contact)
             val modified =
                 lifecycle.modify(
                     id = existing.id,
-                    seatingAt = if (request.hasSeatingAt()) Instant.ofEpochSecond(request.seatingAt.seconds) else null,
-                    partySize = request.partySize.takeIf { it > 0 },
-                    guestNote = request.guestNote.ifBlank { null },
-                    staffNote = request.staffNote.ifBlank { null },
+                    change =
+                        ReservationChange(
+                            seatingAt = if (request.hasSeatingAt()) Instant.ofEpochSecond(request.seatingAt.seconds) else null,
+                            partySize = request.partySize.takeIf { it > 0 },
+                            guestNote = request.guestNote.ifBlank { null },
+                            staffNote = request.staffNote.ifBlank { null },
+                        ),
+                    byStaff = byStaff,
                     expectedVersion = request.expectedVersion,
                 )
             refresh(modified)
+            if (modified.businessDate != existing.businessDate) refresh(existing)
             toProto(modified)
         }
 
     override suspend fun cancelReservation(request: CancelReservationRequest): ProtoReservation =
         mapDomainErrors {
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
-            requireOwnerOr(existing, "reservation:cancel")
-            val cancelled = lifecycle.cancel(existing.id, request.reason.ifBlank { null }, caller.optional()?.subject)
+            val byStaff = authorise(existing, "reservation:cancel", request.contact)
+            val cancelled =
+                lifecycle.cancel(existing.id, request.reason.ifBlank { null }, caller.optional()?.subject, byStaff)
             refresh(cancelled)
             toProto(cancelled)
         }
@@ -192,14 +217,17 @@ class ReservationGrpcService(
         mapDomainErrors {
             val restaurantId = requireId(request.restaurantId.toUuidOrNull())
             permissions.require(caller.require(), "table:manage", restaurantId)
+            val from = Instant.ofEpochSecond(request.from.seconds)
+            val to = Instant.ofEpochSecond(request.to.seconds)
             lifecycle.blockTables(
                 restaurantId = restaurantId,
                 unitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
-                from = Instant.ofEpochSecond(request.from.seconds),
-                to = Instant.ofEpochSecond(request.to.seconds),
+                from = from,
+                to = to,
                 reason = request.reason.ifBlank { null },
                 by = caller.require().subject,
             )
+            availability.forgetPeriod(restaurantId, from, to)
             Empty.getDefaultInstance()
         }
 
@@ -207,7 +235,8 @@ class ReservationGrpcService(
         mapDomainErrors {
             val restaurantId = requireId(request.restaurantId.toUuidOrNull())
             permissions.require(caller.require(), "table:manage", restaurantId)
-            lifecycle.releaseBlock(restaurantId, requireId(request.occupancyId.toUuidOrNull()))
+            val released = lifecycle.releaseBlock(restaurantId, requireId(request.occupancyId.toUuidOrNull()))
+            availability.forgetPeriod(restaurantId, released.from, released.to)
             Empty.getDefaultInstance()
         }
 
@@ -215,24 +244,20 @@ class ReservationGrpcService(
         mapDomainErrors {
             val restaurantId = requireId(request.restaurantId.toUuidOrNull())
             permissions.require(caller.require(), "reservation:modify", restaurantId)
-            val guest =
-                guests.findOrCreate(
+            val saved =
+                guestBook.save(
                     restaurantId = restaurantId,
-                    userId = request.userId.toUuidOrNull(),
-                    fullName = request.fullName,
-                    phone = request.phone.ifBlank { null },
-                    email = request.email.ifBlank { null },
+                    id = request.id.toUuidOrNull(),
+                    details =
+                        GuestDetails(
+                            fullName = request.fullName,
+                            phone = request.phone.ifBlank { null },
+                            email = request.email.ifBlank { null },
+                            tags = request.tagsList,
+                            note = request.note.ifBlank { null },
+                        ),
                 )
-            val updated =
-                guest.copy(
-                    fullName = request.fullName.ifBlank { guest.fullName },
-                    phone = request.phone.ifBlank { guest.phone },
-                    email = request.email.ifBlank { guest.email },
-                    tags = request.tagsList.ifEmpty { guest.tags },
-                    note = request.note.ifBlank { guest.note },
-                )
-            guests.update(restaurantId, updated)
-            ReservationProtos.guest(updated)
+            ReservationProtos.guest(saved)
         }
 
     override suspend fun listGuests(request: ListGuestsRequest): ListGuestsResponse =
@@ -242,8 +267,8 @@ class ReservationGrpcService(
             ListGuestsResponse
                 .newBuilder()
                 .addAllGuests(
-                    guests
-                        .search(restaurantId, request.query.ifBlank { null }, PAGE_SIZE)
+                    guestBook
+                        .search(restaurantId, request.query, PAGE_SIZE)
                         .map(ReservationProtos::guest),
                 ).build()
         }
@@ -260,20 +285,31 @@ class ReservationGrpcService(
         availability.invalidate(reservation.restaurantId, reservation.businessDate)
     }
 
-    private fun requireVisibility(reservation: Reservation) {
-        val actor = caller.optional() ?: return
-        if (owns(actor, reservation)) return
-        permissions.require(actor, "reservation:read", reservation.restaurantId)
-    }
-
-    private fun requireOwnerOr(
+    /**
+     * Whether the caller may change this booking, and whether they do so as staff.
+     *
+     * Its owner may, somebody without an account who can say how the restaurant would reach
+     * them may, and staff with [permission] may. The first two are held to a guest's rules.
+     */
+    private fun authorise(
         reservation: Reservation,
         permission: String,
-    ) {
+        contact: String,
+    ): Boolean {
+        if (contact.isNotBlank()) {
+            lookup.verify(reservation, contact)
+            return false
+        }
         val actor = caller.require()
-        if (owns(actor, reservation)) return
+        if (owns(actor, reservation)) return false
         permissions.require(actor, permission, reservation.restaurantId)
+        return true
     }
+
+    private fun readsAt(
+        actor: AccessToken,
+        restaurantId: UUID,
+    ): Boolean = permissions.has(actor, "reservation:read", restaurantId)
 
     private fun owns(
         actor: AccessToken,

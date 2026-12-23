@@ -1,5 +1,6 @@
 package com.reservario.reservation.infrastructure
 
+import com.reservario.reservation.domain.ServiceWindow
 import org.springframework.data.annotation.Id
 import org.springframework.data.mongodb.core.mapping.Document
 import java.time.Instant
@@ -25,6 +26,7 @@ data class AvailabilityDay(
     val units: List<UnitView> = emptyList(),
     val combinations: List<CombinationView> = emptyList(),
     val turnTimeBands: List<BandView> = emptyList(),
+    val arrivals: List<ArrivalView> = emptyList(),
 ) {
     companion object {
         fun idFor(
@@ -43,11 +45,24 @@ data class WindowView(
     val slotIntervalMinutes: Int,
     val maxCoversPerInterval: Int?,
     val areaIds: List<UUID> = emptyList(),
+) {
+    fun toService() = ServiceWindow(opensAt, lastSeatingAt, slotMode, slotIntervalMinutes, maxCoversPerInterval, areaIds.toSet())
+}
+
+/** Who is due when, so the kitchen's pace can be judged without going back to PostgreSQL. */
+data class ArrivalView(
+    val at: Instant,
+    val covers: Int,
 )
 
+/** One stretch a table is not free, and what the floor needs to say why. */
 data class BusyRange(
     val from: Instant,
     val to: Instant,
+    val kind: String = "RESERVATION",
+    val occupancyId: UUID? = null,
+    val reservationId: UUID? = null,
+    val reason: String? = null,
 )
 
 data class UnitView(

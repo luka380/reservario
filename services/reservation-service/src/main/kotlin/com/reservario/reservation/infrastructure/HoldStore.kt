@@ -7,6 +7,12 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
+/** A table somebody is filling in the form for. */
+data class Hold(
+    val unitId: UUID,
+    val seatingAt: Instant,
+)
+
 /**
  * Short-lived claims on a table while a guest completes the booking form.
  *
@@ -40,6 +46,7 @@ class HoldStore(
                 }
                 taken += key
             }
+            index(restaurantId, unitIds, seatingAt, token)
             token
         } catch (e: Exception) {
             log.warn("hold store unavailable; continuing without holds", e)
@@ -73,6 +80,39 @@ class HoldStore(
         }
     }
 
+    /**
+     * What is being held at a restaurant right now, so a search does not offer it to the next
+     * guest and the floor can show it.
+     *
+     * Read from an index beside the holds themselves: finding them by key pattern would mean
+     * scanning the whole of Redis on every search.
+     */
+    fun active(restaurantId: UUID): List<Hold> =
+        try {
+            redis
+                .opsForZSet()
+                .rangeByScore(indexKey(restaurantId), now().toDouble(), Double.MAX_VALUE)
+                .orEmpty()
+                .filterNotNull()
+                .mapNotNull(::holdFrom)
+        } catch (e: Exception) {
+            log.warn("hold store unavailable; showing availability without holds", e)
+            emptyList()
+        }
+
+    private fun index(
+        restaurantId: UUID,
+        unitIds: List<UUID>,
+        seatingAt: Instant,
+        token: String,
+    ) {
+        val key = indexKey(restaurantId)
+        val entries = redis.opsForZSet()
+        entries.removeRangeByScore(key, 0.0, now().toDouble())
+        unitIds.forEach { entries.add(key, member(it, seatingAt, token), (now() + TTL.toMillis()).toDouble()) }
+        redis.expire(key, TTL.multipliedBy(2))
+    }
+
     fun release(
         restaurantId: UUID,
         unitIds: List<UUID>,
@@ -81,9 +121,11 @@ class HoldStore(
     ) {
         runCatching {
             unitIds
-                .map { key(restaurantId, it, seatingAt) }
-                .filter { redis.opsForValue().get(it) == token }
-                .forEach(redis::delete)
+                .filter { redis.opsForValue().get(key(restaurantId, it, seatingAt)) == token }
+                .forEach {
+                    redis.delete(key(restaurantId, it, seatingAt))
+                    redis.opsForZSet().remove(indexKey(restaurantId), member(it, seatingAt, token))
+                }
         }.onFailure { log.warn("hold release failed", it) }
     }
 
@@ -93,7 +135,23 @@ class HoldStore(
         seatingAt: Instant,
     ) = "hold:$restaurantId:$unitId:${seatingAt.epochSecond}"
 
+    private fun indexKey(restaurantId: UUID) = "holds:$restaurantId"
+
+    private fun member(
+        unitId: UUID,
+        seatingAt: Instant,
+        token: String,
+    ) = "$unitId|${seatingAt.epochSecond}|$token"
+
+    private fun holdFrom(member: String): Hold? {
+        val (unit, at) = member.split('|').takeIf { it.size == MEMBER_PARTS } ?: return null
+        return Hold(UUID.fromString(unit), Instant.ofEpochSecond(at.toLong()))
+    }
+
+    private fun now() = System.currentTimeMillis()
+
     companion object {
+        private const val MEMBER_PARTS = 3
         const val TTL_SECONDS = 90
         val TTL: Duration = Duration.ofSeconds(TTL_SECONDS.toLong())
     }

@@ -1,0 +1,115 @@
+package com.reservario.reservation
+
+import com.reservario.platform.messaging.OutboxRepository
+import com.reservario.platform.testing.Containers
+import com.reservario.reservation.application.AvailabilityService
+import com.reservario.reservation.application.BookingRequest
+import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.ReservationLifecycleService
+import com.reservario.reservation.application.WalkInTables
+import com.reservario.reservation.domain.Reservation
+import com.reservario.reservation.infrastructure.AvailabilityProjector
+import com.reservario.reservation.infrastructure.GuestRepository
+import com.reservario.reservation.infrastructure.HoldStore
+import com.reservario.reservation.infrastructure.ReplicaRepository
+import com.reservario.reservation.infrastructure.ReservationEventPublisher
+import com.reservario.reservation.infrastructure.ReservationEvents
+import com.reservario.reservation.infrastructure.ReservationRepository
+import org.springframework.data.mongodb.core.MongoTemplate
+import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import java.time.Clock
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * reservation-service wired by hand against real stores, without Spring.
+ *
+ * Each test class gets a database of its own, so they can run side by side.
+ */
+class ReservationWorld(
+    database: String,
+    val clock: Clock = Clock.systemUTC(),
+) {
+    private val dataSource = Containers.migrated(database, "classpath:db/shared", "classpath:db/migration")
+    val jdbc: JdbcClient = JdbcClient.create(dataSource)
+    val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
+    val mongo =
+        MongoTemplate(
+            SimpleMongoClientDatabaseFactory("${Containers.mongo.replicaSetUrl}?retryWrites=false&uuidRepresentation=standard"),
+        )
+    val redis =
+        StringRedisTemplate(
+            LettuceConnectionFactory(RedisStandaloneConfiguration(Containers.redisHost(), Containers.redisPort()))
+                .also { it.afterPropertiesSet() },
+        ).also { it.afterPropertiesSet() }
+
+    val replica = ReplicaRepository(jdbc)
+    val reservations = ReservationRepository(jdbc)
+    val guests = GuestRepository(jdbc)
+    val events = ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), guests)
+    val holds = HoldStore(redis)
+    val projector = AvailabilityProjector(jdbc, replica, mongo, redis, jacksonObjectMapper(), reservations)
+    val availability = AvailabilityService(projector, holds, replica, clock)
+    val booking = BookingService(replica, reservations, guests, events, transactions, clock)
+    val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, transactions, clock)
+    val walkIns = WalkInTables(replica, reservations, clock)
+
+    fun restaurant(): TestRestaurant = TestRestaurant(jdbc).also { it.seed() }
+
+    fun clean() {
+        TestRestaurant.truncate(jdbc)
+        jdbc.sql("TRUNCATE processed_event, booking_lookup_attempt").update()
+    }
+
+    fun book(
+        restaurant: TestRestaurant,
+        party: Int = 2,
+        units: List<UUID> = emptyList(),
+        at: Instant = restaurant.seatingAt,
+        source: String = "WEB",
+        name: String = "Ana Jović",
+        phone: String? = "+381 60 123 4567",
+        email: String? = "ana@example.com",
+        account: UUID? = null,
+    ): Reservation =
+        booking.book(
+            BookingRequest(
+                restaurantId = restaurant.id,
+                date = restaurant.date,
+                seatingAt = at,
+                partySize = party,
+                requestedUnitIds = units,
+                contactName = name,
+                contactPhone = phone,
+                contactEmail = email,
+                source = source,
+                guestUserId = account,
+            ),
+        )
+
+    fun search(
+        restaurant: TestRestaurant,
+        party: Int = 2,
+        at: Instant? = null,
+    ) = availability.search(restaurant.id, restaurant.date, party, at, windowMinutes = 0, preferredAreaId = null)
+
+    fun activeOccupancies(): Int =
+        jdbc
+            .sql("SELECT count(*) FROM table_occupancy WHERE state = 'ACTIVE'")
+            .query(Int::class.java)
+            .single()
+
+    fun eventTypes(): List<String> =
+        jdbc
+            .sql("SELECT event_type FROM outbox_event ORDER BY created_at, id")
+            .query(String::class.java)
+            .list()
+            .filterNotNull()
+}

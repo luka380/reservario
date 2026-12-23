@@ -14,9 +14,10 @@ class GuestRepository(
     /**
      * Finds the guest behind a booking, or creates one.
      *
-     * Matching is by account first, then phone, then email — a phone number identifies a
-     * regular better than an address they gave once, and a host taking a call has the phone
-     * in front of them.
+     * Somebody signed in is matched by their account and nothing else. The phone number in the
+     * form is only what they typed: matching on it would hand them the record, and with it the
+     * bookings, of whoever that number belongs to. For the same reason a host's booking is
+     * matched by phone, then email, among guests without an account.
      */
     fun findOrCreate(
         restaurantId: UUID,
@@ -25,9 +26,12 @@ class GuestRepository(
         phone: String?,
         email: String?,
     ): Guest {
-        userId?.let { id -> byUser(restaurantId, id)?.let { return it } }
-        phone?.takeIf(String::isNotBlank)?.let { value -> byPhone(restaurantId, value)?.let { return it } }
-        email?.takeIf(String::isNotBlank)?.let { value -> byEmail(restaurantId, value)?.let { return it } }
+        if (userId != null) {
+            byUser(restaurantId, userId)?.let { return it }
+        } else {
+            phone?.takeIf(String::isNotBlank)?.let { value -> byPhone(restaurantId, value)?.let { return it } }
+            email?.takeIf(String::isNotBlank)?.let { value -> byEmail(restaurantId, value)?.let { return it } }
+        }
 
         val guest =
             Guest(
@@ -71,12 +75,11 @@ class GuestRepository(
                 """
                 UPDATE guest
                 SET full_name = :name, phone = :phone, email = :email, tags = :tags, note = :note,
-                    user_id = coalesce(:user, user_id), updated_at = now()
+                    updated_at = now()
                 WHERE id = :id AND restaurant_id = :restaurant
                 """.trimIndent(),
             ).param("id", guest.id)
             .param("restaurant", restaurantId)
-            .param("user", guest.userId)
             .param("name", guest.fullName)
             .param("phone", guest.phone)
             .param("email", guest.email)
@@ -106,6 +109,18 @@ class GuestRepository(
             .optional()
             .orElse(null)
 
+    fun findAt(
+        restaurantId: UUID,
+        id: UUID,
+    ): Guest? =
+        jdbc
+            .sql("SELECT * FROM guest WHERE id = :id AND restaurant_id = :restaurant")
+            .param("id", id)
+            .param("restaurant", restaurantId)
+            .query(::map)
+            .optional()
+            .orElse(null)
+
     fun search(
         restaurantId: UUID,
         query: String?,
@@ -118,7 +133,8 @@ class GuestRepository(
                 WHERE restaurant_id = :restaurant
                   AND (CAST(:query AS text) IS NULL
                        OR full_name ILIKE '%' || CAST(:query AS text) || '%'
-                       OR phone ILIKE '%' || CAST(:query AS text) || '%')
+                       OR phone ILIKE '%' || CAST(:query AS text) || '%'
+                       OR email ILIKE '%' || CAST(:query AS text) || '%')
                 ORDER BY full_name
                 LIMIT :limit
                 """.trimIndent(),
@@ -146,7 +162,7 @@ class GuestRepository(
         restaurantId: UUID,
         userId: UUID,
     ) = jdbc
-        .sql("SELECT * FROM guest WHERE restaurant_id = :restaurant AND user_id = :user")
+        .sql("SELECT * FROM guest WHERE restaurant_id = :restaurant AND user_id = :user ORDER BY created_at LIMIT 1")
         .param("restaurant", restaurantId)
         .param("user", userId)
         .query(::map)
@@ -157,7 +173,7 @@ class GuestRepository(
         restaurantId: UUID,
         phone: String,
     ) = jdbc
-        .sql("SELECT * FROM guest WHERE restaurant_id = :restaurant AND phone = :phone LIMIT 1")
+        .sql("SELECT * FROM guest WHERE restaurant_id = :restaurant AND phone = :phone AND user_id IS NULL LIMIT 1")
         .param("restaurant", restaurantId)
         .param("phone", phone)
         .query(::map)
@@ -168,7 +184,7 @@ class GuestRepository(
         restaurantId: UUID,
         email: String,
     ) = jdbc
-        .sql("SELECT * FROM guest WHERE restaurant_id = :restaurant AND email = :email LIMIT 1")
+        .sql("SELECT * FROM guest WHERE restaurant_id = :restaurant AND email = :email AND user_id IS NULL LIMIT 1")
         .param("restaurant", restaurantId)
         .param("email", email)
         .query(::map)

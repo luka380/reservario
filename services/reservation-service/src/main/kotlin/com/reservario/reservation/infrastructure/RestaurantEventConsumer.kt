@@ -10,10 +10,12 @@ import com.reservario.contracts.restaurant.v1.TableChanged
 import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.contracts.restaurant.v1.TurnTimesChanged
 import com.reservario.platform.messaging.IdempotentConsumer
+import com.reservario.reservation.application.AvailabilityService
 import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -30,6 +32,7 @@ class RestaurantEventConsumer(
     internal val writer: ReplicaWriter,
     private val idempotency: IdempotentConsumer,
     private val transactions: TransactionTemplate,
+    private val availability: AvailabilityService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -46,8 +49,25 @@ class RestaurantEventConsumer(
     /** Exposed so tests can drive the same path without a broker in the way. */
     fun handle(envelope: EventEnvelope) {
         val eventId = UUID.fromString(envelope.eventId.value)
-        transactions.execute {
-            idempotency.once(eventId, TOPIC) { apply(envelope) }
+        val applied = transactions.execute { idempotency.once(eventId, TOPIC) { apply(envelope) } }
+        if (applied) forgetAvailability(envelope)
+    }
+
+    /** After the commit: a search in between would rebuild the day from the old schedule. */
+    private fun forgetAvailability(envelope: EventEnvelope) {
+        if (envelope.eventType !in HANDLERS) return
+        val restaurantId = UUID.fromString(envelope.restaurantId.value)
+        val day =
+            when (envelope.eventType) {
+                "businessday.materialized" -> envelope.payload.unpack(BusinessDayMaterialized::class.java).day
+                "businessday.overridden", "businessday.today.edited" ->
+                    envelope.payload.unpack(BusinessDayOverridden::class.java).day
+                else -> null
+            }
+        if (day == null) {
+            availability.forgetAll(restaurantId)
+        } else {
+            availability.forgetDay(restaurantId, LocalDate.of(day.date.year, day.date.month, day.date.day))
         }
     }
 

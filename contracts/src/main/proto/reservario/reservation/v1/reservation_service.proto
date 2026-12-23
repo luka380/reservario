@@ -19,6 +19,9 @@ service AvailabilityService {
 service ReservationService {
   rpc CreateReservation (CreateReservationRequest) returns (Reservation);
   rpc GetReservation (GetReservationRequest) returns (Reservation);
+  // For a guest who is not signed in. A code is short and gets read out loud, so on its own it
+  // opens nothing.
+  rpc LookupReservation (LookupReservationRequest) returns (Reservation);
   rpc ListReservations (ListReservationsRequest) returns (ListReservationsResponse);
   rpc ModifyReservation (ModifyReservationRequest) returns (Reservation);
   rpc CancelReservation (CancelReservationRequest) returns (Reservation);
@@ -81,8 +84,12 @@ message UnitOccupancy {
 message OccupiedRange {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp to = 2;
-  string kind = 3;                             // RESERVATION | WALK_IN | BLOCK | MAINTENANCE
+  // RESERVATION | WALK_IN | BLOCK | MAINTENANCE | HOLD (a guest is filling in the form) |
+  // CLOSED (out of service for the day)
+  string kind = 3;
   reservario.common.v1.Uuid reservation_id = 4;
+  reservario.common.v1.Uuid occupancy_id = 5;  // what ReleaseBlock takes; absent for HOLD and CLOSED
+  string reason = 6;                           // why a table is blocked
 }
 
 message DayGrid {
@@ -166,6 +173,11 @@ message GetReservationRequest {
   string code = 2;
 }
 
+message LookupReservationRequest {
+  string code = 1;
+  string contact = 2;                          // the booking's email, or the last digits of its phone
+}
+
 message ListReservationsRequest {
   reservario.common.v1.Uuid restaurant_id = 1;
   reservario.common.v1.BusinessDate date = 2;
@@ -186,11 +198,13 @@ message ModifyReservationRequest {
   string guest_note = 4;
   string staff_note = 5;
   int32 expected_version = 6;
+  string contact = 7;                          // proof for a guest without an account, as in LookupReservation
 }
 
 message CancelReservationRequest {
   reservario.common.v1.Uuid id = 1;
   string reason = 2;
+  string contact = 3;                          // as in ModifyReservationRequest
 }
 
 message SeatReservationRequest { reservario.common.v1.Uuid id = 1; }

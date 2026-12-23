@@ -28,6 +28,7 @@ class AvailabilityProjector(
     private val mongo: MongoTemplate,
     private val redis: StringRedisTemplate,
     private val json: ObjectMapper,
+    private val reservations: ReservationRepository,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -52,7 +53,7 @@ class AvailabilityProjector(
                 restaurantId = restaurantId,
                 date = date,
                 timezone = restaurant.timezone,
-                open = day?.status == "OPEN",
+                open = day?.status == "OPEN" && restaurant.status == "ACTIVE",
                 generatedAt = Instant.now(),
                 windows =
                     day?.windows.orEmpty().map {
@@ -67,12 +68,13 @@ class AvailabilityProjector(
                             areaIds = it.areaIds,
                         )
                     },
-                units = unitsWithBusyRanges(restaurantId, dayStart, dayEnd, day?.closedTableIds.orEmpty()),
+                units = unitsWithBusyRanges(restaurantId, dayStart, dayEnd, day?.closures.orEmpty()),
                 combinations =
                     replica.combinations(restaurantId).map {
                         CombinationView(it.id, it.label, it.unitIds, it.seatsMin, it.seatsMax, it.autoAssignable)
                     },
                 turnTimeBands = replica.turnTimeBands(restaurantId).map { BandView(it.minParty, it.maxParty, it.minutes) },
+                arrivals = reservations.arrivals(restaurantId, dayStart, dayEnd).map { ArrivalView(it.at, it.covers) },
             )
 
         mongo.save(document)
@@ -81,14 +83,33 @@ class AvailabilityProjector(
         return document
     }
 
+    /**
+     * The stored day, unless it is old enough to be suspect.
+     *
+     * Every change drops the document, so age should never matter. It is the bound on how long
+     * a mistake lasts when something fails between a commit and the drop that follows it.
+     */
     fun find(
         restaurantId: UUID,
         date: LocalDate,
     ): AvailabilityDay? =
-        mongo.findOne(
-            Query(Criteria.where("_id").`is`(AvailabilityDay.idFor(restaurantId, date))),
-            AvailabilityDay::class.java,
-        )
+        mongo
+            .findOne(
+                Query(Criteria.where("_id").`is`(AvailabilityDay.idFor(restaurantId, date))),
+                AvailabilityDay::class.java,
+            )?.takeIf { it.generatedAt.isAfter(Instant.now().minus(DOCUMENT_MAX_AGE)) }
+
+    /** Drops stored days, for the next search to rebuild. Cheap enough to do for a whole season. */
+    fun forget(
+        restaurantId: UUID,
+        dates: List<LocalDate>,
+    ) {
+        if (dates.isEmpty()) return
+        val ids = dates.map { AvailabilityDay.idFor(restaurantId, it) }
+        mongo.remove(Query(Criteria.where("_id").`in`(ids)), AvailabilityDay::class.java)
+        runCatching { redis.delete(dates.map { cacheKey(restaurantId, it) }) }
+            .onFailure { log.warn("availability cache invalidation failed for {}", restaurantId, it) }
+    }
 
     fun cached(
         restaurantId: UUID,
@@ -128,13 +149,14 @@ class AvailabilityProjector(
         restaurantId: UUID,
         from: Instant,
         to: Instant,
-        closedTableIds: Set<UUID>,
+        closures: Map<UUID, Instant?>,
     ): List<UnitView> {
         val busy =
             jdbc
                 .sql(
                     """
-                    SELECT table_unit_id, lower(period) AS busy_from, upper(period) AS busy_to
+                    SELECT id, table_unit_id, lower(period) AS busy_from, upper(period) AS busy_to,
+                           kind, reservation_id, reason
                     FROM table_occupancy
                     WHERE restaurant_id = :restaurant AND state = 'ACTIVE'
                       AND period && tstzrange(:from, :to, '[)')
@@ -144,13 +166,19 @@ class AvailabilityProjector(
                 .param("to", java.sql.Timestamp.from(to))
                 .query { rs, _ ->
                     rs.getObject("table_unit_id", UUID::class.java) to
-                        BusyRange(rs.getTimestamp("busy_from").toInstant(), rs.getTimestamp("busy_to").toInstant())
+                        BusyRange(
+                            from = rs.getTimestamp("busy_from").toInstant(),
+                            to = rs.getTimestamp("busy_to").toInstant(),
+                            kind = rs.getString("kind"),
+                            occupancyId = rs.getObject("id", UUID::class.java),
+                            reservationId = rs.getObject("reservation_id", UUID::class.java),
+                            reason = rs.getString("reason"),
+                        )
                 }.list()
                 .groupBy({ it.first }, { it.second })
 
         return replica
             .allUnits(restaurantId)
-            .filterNot { it.tableId in closedTableIds }
             .map {
                 UnitView(
                     unitId = it.unitId,
@@ -162,9 +190,21 @@ class AvailabilityProjector(
                     seats = it.seats,
                     tableSeatsMin = it.tableSeatsMin,
                     combinable = it.combinable,
-                    busy = busy[it.unitId].orEmpty(),
+                    busy = busy[it.unitId].orEmpty() + closure(it.tableId, closures, from, to),
                 )
             }
+    }
+
+    /** A closed table stays on the floor plan, shown as closed, rather than vanishing from it. */
+    private fun closure(
+        tableId: UUID,
+        closures: Map<UUID, Instant?>,
+        from: Instant,
+        to: Instant,
+    ): List<BusyRange> {
+        if (tableId !in closures) return emptyList()
+        val start = closures[tableId] ?: from
+        return if (start.isBefore(to)) listOf(BusyRange(start, to, kind = "CLOSED")) else emptyList()
     }
 
     private fun cacheKey(
@@ -174,6 +214,7 @@ class AvailabilityProjector(
 
     private companion object {
         val CACHE_TTL: Duration = Duration.ofSeconds(120)
+        val DOCUMENT_MAX_AGE: Duration = Duration.ofMinutes(5)
 
         /** Service can run past midnight, so the day's window extends into the small hours. */
         const val END_OF_NIGHT_HOURS = 6L

@@ -82,31 +82,7 @@ class TestRestaurant(
         addDividedTable("T20", halves = listOf("A" to 6, "B" to 6))
         addCombination("T5+T6", listOf("T5", "T6"), seatsMin = 5, seatsMax = 10)
 
-        val dayId = UUID.randomUUID()
-        jdbc
-            .sql(
-                """
-                INSERT INTO rep_business_day (id, restaurant_id, business_date, status)
-                VALUES (:id, :restaurant, :date, 'OPEN')
-                """.trimIndent(),
-            ).param("id", dayId)
-            .param("restaurant", id)
-            .param("date", java.sql.Date.valueOf(date))
-            .update()
-        jdbc
-            .sql(
-                """
-                INSERT INTO rep_business_day_window (id, business_day_id, name, opens_at, closes_at,
-                                                     last_seating_at, slot_mode, slot_interval_minutes)
-                VALUES (:id, :day, 'Večera', :opens, :closes, :lastSeating, 'FIXED', 30)
-                """.trimIndent(),
-            ).param("id", UUID.randomUUID())
-            .param("day", dayId)
-            .param("opens", java.sql.Timestamp.from(seatingAt.minus(Duration.ofHours(2))))
-            .param("closes", java.sql.Timestamp.from(seatingAt.plus(Duration.ofHours(5))))
-            .param("lastSeating", java.sql.Timestamp.from(seatingAt.plus(Duration.ofHours(4))))
-            .update()
-        this.businessDayId = dayId
+        addDay(date)
 
         jdbc
             .sql(
@@ -118,6 +94,37 @@ class TestRestaurant(
                 """.trimIndent(),
             ).param("restaurant", id)
             .update()
+    }
+
+    /** Opens another evening like the first, and says when dinner is. */
+    fun addDay(on: LocalDate): Instant {
+        val dinner = on.atTime(19, 0).atZone(ZoneId.of(timezone)).toInstant()
+        val dayId = UUID.randomUUID()
+        jdbc
+            .sql(
+                """
+                INSERT INTO rep_business_day (id, restaurant_id, business_date, status)
+                VALUES (:id, :restaurant, :date, 'OPEN')
+                """.trimIndent(),
+            ).param("id", dayId)
+            .param("restaurant", id)
+            .param("date", java.sql.Date.valueOf(on))
+            .update()
+        jdbc
+            .sql(
+                """
+                INSERT INTO rep_business_day_window (id, business_day_id, name, opens_at, closes_at,
+                                                     last_seating_at, slot_mode, slot_interval_minutes)
+                VALUES (:id, :day, 'Večera', :opens, :closes, :lastSeating, 'FIXED', 30)
+                """.trimIndent(),
+            ).param("id", UUID.randomUUID())
+            .param("day", dayId)
+            .param("opens", java.sql.Timestamp.from(dinner.minus(Duration.ofHours(2))))
+            .param("closes", java.sql.Timestamp.from(dinner.plus(Duration.ofHours(5))))
+            .param("lastSeating", java.sql.Timestamp.from(dinner.plus(Duration.ofHours(4))))
+            .update()
+        if (on == date) businessDayId = dayId
+        return dinner
     }
 
     private fun addTable(

@@ -90,7 +90,12 @@ class AvailabilityGrpcService(
                                         .newBuilder()
                                         .setFrom(ReservationProtos.timestamp(it.from))
                                         .setTo(ReservationProtos.timestamp(it.to))
-                                        .build()
+                                        .setKind(it.kind)
+                                        .setReason(it.reason.orEmpty())
+                                        .apply {
+                                            it.occupancyId?.let { id -> occupancyId = ReservationProtos.uuid(id) }
+                                            it.reservationId?.let { id -> reservationId = ReservationProtos.uuid(id) }
+                                        }.build()
                                 },
                             ).build()
                     },
@@ -109,6 +114,7 @@ class AvailabilityGrpcService(
             val units = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() }
             if (units.isEmpty()) throw DomainError.Invalid("tableUnitIds", "Obavezno")
             val seatingAt = Instant.ofEpochSecond(request.seatingAt.seconds)
+            availability.requireHoldable(restaurantId, units, seatingAt)
 
             val token =
                 holds.hold(restaurantId, units, seatingAt)
