@@ -169,7 +169,7 @@ set -a; . deploy/.env; set +a
 |---|---|---|
 | `./gradlew test` | Domain rules | 236 passed |
 | `./gradlew integrationTest` | Services against real Postgres, Mongo, Redis and Kafka in containers | 454 passed |
-| `cd web && npm test` | Components, the API client, translations, colour contrast | 150 passed |
+| `cd web && npm test` | Components, the API client, translations, colour contrast | 151 passed |
 | `cd web && npx playwright test` | Whole journeys in a browser, against the running stack. Before the first run: `npx playwright install chromium`. | 23 passed |
 
 The browser tests settle the demo restaurant's open tables first. They include opening a new restaurant and running it up to its first paid booking, and every page at desktop and phone width.
@@ -184,7 +184,7 @@ The browser tests settle the demo restaurant's open tables first. They include o
 - What a role may do is fixed in the database and changes with a migration. Who has which role is changed in the browser.
 - The notification bell checks once a minute; the floor, the till and the lists are live.
 - MongoDB stays at 7.0, supported until August 2027, because 8.0 and later do not start on current Docker Desktop kernels ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)).
-- Tested in Chromium. Safari and Firefox have not been tried.
+- Tested in Chromium and WebKit, the engine of Safari. Firefox has not been tried.
 
 ## Documentation
 
