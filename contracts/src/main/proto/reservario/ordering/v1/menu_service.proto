@@ -12,15 +12,21 @@ import "reservario/common/v1/common.proto";
 service MenuService {
   // The menu as it stands at a moment, with prices already resolved.
   rpc GetMenu (GetMenuRequest) returns (Menu);
+  // Everything the menu is put together from, for whoever edits it.
+  rpc GetMenuSetup (GetMenuSetupRequest) returns (MenuSetup);
   rpc UpsertMenu (UpsertMenuRequest) returns (Menu);
   rpc UpsertSection (UpsertSectionRequest) returns (MenuSection);
+  rpc RetireSection (RetireSectionRequest) returns (google.protobuf.Empty);
   rpc UpsertItem (UpsertItemRequest) returns (MenuItem);
   rpc SetItemAvailability (SetItemAvailabilityRequest) returns (MenuItem);
   rpc RetireItem (RetireItemRequest) returns (google.protobuf.Empty);
 
   rpc UpsertPriceList (UpsertPriceListRequest) returns (PriceList);
   rpc SetPrice (SetPriceRequest) returns (google.protobuf.Empty);
+  // What one list charges now and what it is already set to charge later.
+  rpc ListPrices (ListPricesRequest) returns (ListPricesResponse);
   rpc UpsertModifierGroup (UpsertModifierGroupRequest) returns (ModifierGroup);
+  rpc RetireModifierGroup (RetireModifierGroupRequest) returns (google.protobuf.Empty);
   rpc UpsertTaxRate (UpsertTaxRateRequest) returns (TaxRate);
 }
 
@@ -52,7 +58,7 @@ message MenuItem {
   string sku = 3;
   string name = 4;
   string description = 5;
-  reservario.common.v1.Money price = 6;      // resolved for the requested moment
+  reservario.common.v1.Money price = 6;      // resolved for the requested moment; absent when it has none
   string tax_percent = 7;
   repeated string allergens = 8;
   repeated string tags = 9;
@@ -61,6 +67,7 @@ message MenuItem {
   int32 display_order = 12;
   string status = 13;
   repeated ModifierGroup modifier_groups = 14;
+  reservario.common.v1.Uuid tax_rate_id = 15;       // absent when the default rate applies
 }
 
 message MenuSection {
@@ -85,8 +92,43 @@ message PriceList {
   int32 priority = 3;
   reservario.common.v1.BusinessDate active_from = 4;
   reservario.common.v1.BusinessDate active_to = 5;
-  string status = 6;
+  string status = 6;                        // ACTIVE | ARCHIVED
+  int32 weekday_mask = 7;                   // bit 0 = Monday; 0 means every day
+  string starts_at = 8;                     // local wall clock, HH:mm; empty means all day
+  string ends_at = 9;
 }
+
+message GetMenuSetupRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+
+message MenuSetup {
+  repeated Menu menus = 1;                  // without their sections
+  repeated PriceList price_lists = 2;
+  repeated TaxRate tax_rates = 3;
+  repeated ModifierGroup modifier_groups = 4;
+}
+
+message RetireSectionRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid section_id = 2;
+}
+
+message RetireModifierGroupRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message ListPricesRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid price_list_id = 2;
+}
+
+message ItemPrice {
+  reservario.common.v1.Uuid menu_item_id = 1;
+  reservario.common.v1.Money amount = 2;
+  google.protobuf.Timestamp valid_from = 3;
+}
+
+message ListPricesResponse { repeated ItemPrice prices = 1; }
 
 message GetMenuRequest {
   reservario.common.v1.Uuid restaurant_id = 1;
@@ -143,6 +185,10 @@ message UpsertPriceListRequest {
   int32 priority = 4;
   reservario.common.v1.BusinessDate active_from = 5;
   reservario.common.v1.BusinessDate active_to = 6;
+  int32 weekday_mask = 7;
+  string starts_at = 8;
+  string ends_at = 9;
+  string status = 10;
 }
 
 message SetPriceRequest {

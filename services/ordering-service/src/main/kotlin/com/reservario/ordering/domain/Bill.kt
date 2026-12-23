@@ -1,6 +1,6 @@
 package com.reservario.ordering.domain
 
-import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.id.Uuid7
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -29,8 +29,7 @@ data class OrderLine(
     fun unitWithModifiers(): BigDecimal = modifiers.fold(unitPrice) { running, modifier -> running.add(modifier.priceDelta) }
 
     /** The line as charged. A voided line contributes nothing but is never removed. */
-    fun gross(share: BigDecimal = quantity): BigDecimal =
-        if (status == LineStatus.VOID) Money.ZERO else Money.round(unitWithModifiers().multiply(share))
+    fun gross(): BigDecimal = if (status == LineStatus.VOID) Money.ZERO else Money.round(unitWithModifiers().multiply(quantity))
 }
 
 enum class DiscountKind { PERCENT, AMOUNT }
@@ -40,7 +39,18 @@ data class Discount(
     val value: BigDecimal,
     val reason: String,
     val orderLineId: UUID? = null,
-)
+    val id: UUID = Uuid7.generate(),
+) {
+    fun validate() {
+        requireField(reason.isNotBlank(), "reason", "Popust zahteva razlog")
+        requireField(value.signum() > 0, "value", "Popust mora biti veći od nule")
+        requireField(kind != DiscountKind.PERCENT || value <= HUNDRED, "value", "Popust ne može biti veći od 100%")
+    }
+
+    private companion object {
+        val HUNDRED = BigDecimal("100")
+    }
+}
 
 data class BillTotals(
     val subtotal: BigDecimal,
@@ -50,41 +60,92 @@ data class BillTotals(
     val total: BigDecimal,
 )
 
+/** How much of a line is on one bill, and what that comes to. */
+data class BilledLine(
+    val line: OrderLine,
+    val share: BigDecimal,
+    val gross: BigDecimal,
+    /** What was taken off this line itself, before anything taken off the whole bill. */
+    val discount: BigDecimal = Money.ZERO,
+)
+
+/** The part of a line a bill claims. */
+data class BillShare(
+    val billId: UUID,
+    val orderLineId: UUID,
+    val quantity: BigDecimal,
+)
+
 /**
- * Works out what a table owes.
+ * Divides what each line costs between the bills it is on.
+ *
+ * The line is worked out once and then shared out, never worked out separately for every bill:
+ * three people paying a third of 99.99 would otherwise be asked for a cent more or less than
+ * the table owes.
+ */
+object BillAllocator {
+    fun allocate(
+        lines: List<OrderLine>,
+        shares: List<BillShare>,
+        discounts: List<Discount>,
+    ): Map<UUID, List<BilledLine>> {
+        val byLine = shares.groupBy { it.orderLineId }
+        return lines
+            .filter { it.status != LineStatus.VOID }
+            .flatMap { line -> divide(line, byLine[line.id].orEmpty(), discounts.filter { it.orderLineId == line.id }) }
+            .groupBy({ it.first }, { it.second })
+    }
+
+    private fun divide(
+        line: OrderLine,
+        shares: List<BillShare>,
+        discounts: List<Discount>,
+    ): List<Pair<UUID, BilledLine>> {
+        if (shares.isEmpty()) return emptyList()
+        val gross = line.gross()
+        val discount = discounts.fold(Money.ZERO) { sum, next -> sum.add(BillCalculator.amountOf(next, gross)) }.min(gross)
+        // What no bill has claimed yet keeps its own part, or the others would be charged for it.
+        val unclaimed = shares.fold(line.quantity) { left, share -> left.subtract(share.quantity) }.max(BigDecimal.ZERO)
+        val weights = shares.map { it.quantity } + unclaimed
+        val grosses = Money.apportion(gross, weights)
+        val reductions = Money.apportion(discount, weights)
+        return shares.mapIndexed { index, share ->
+            share.billId to BilledLine(line, share.quantity, grosses[index], reductions[index])
+        }
+    }
+}
+
+/**
+ * Works out what a bill owes.
  *
  * Menu prices include PDV, so tax is extracted from the total rather than added to it, and a
  * discount reduces the gross — which means the tax has to be recomputed on what is actually
  * charged, not scaled from the tax on the original. Scaling would be close, and wrong.
  */
 object BillCalculator {
+    /** [discounts] are those on the bill as a whole; what is off a single line is in the line. */
     fun totals(
-        lines: List<Pair<OrderLine, BigDecimal>>,
+        lines: List<BilledLine>,
         discounts: List<Discount> = emptyList(),
         serviceChargePercent: BigDecimal = BigDecimal.ZERO,
     ): BillTotals {
-        val chargeable = lines.filter { (line, _) -> line.status != LineStatus.VOID }
-        val lineGross = chargeable.map { (line, share) -> line.gross(share) }
-        val gross = lineGross.fold(BigDecimal.ZERO, BigDecimal::add)
-
-        val lineDiscounts = perLineDiscounts(chargeable, discounts)
-        val billDiscount = billLevelDiscount(gross.subtract(lineDiscounts.fold(BigDecimal.ZERO, BigDecimal::add)), discounts)
-        val discountTotal = lineDiscounts.fold(billDiscount, BigDecimal::add)
+        val gross = lines.fold(BigDecimal.ZERO) { sum, line -> sum.add(line.gross) }
+        val afterLineDiscounts = lines.map { it.gross.subtract(it.discount).max(Money.ZERO) }
+        val base = afterLineDiscounts.fold(BigDecimal.ZERO, BigDecimal::add)
+        val billDiscount = discounts.fold(Money.ZERO) { sum, discount -> sum.add(amountOf(discount, base)) }.min(base)
+        val discountTotal = gross.subtract(base).add(billDiscount)
 
         // The bill-level part is spread over the lines so each line's tax is computed on what
         // that line actually contributed after the discount.
-        val afterLineDiscounts =
-            chargeable.indices.map { lineGross[it].subtract(lineDiscounts[it]).max(Money.ZERO) }
         val spread = Money.apportion(billDiscount, afterLineDiscounts)
-
         val taxTotal =
-            chargeable.indices
+            lines.indices
                 .map { index ->
                     val taxable = afterLineDiscounts[index].subtract(spread[index]).max(Money.ZERO)
-                    Money.taxWithin(taxable, chargeable[index].first.taxPercent)
+                    Money.taxWithin(taxable, lines[index].line.taxPercent)
                 }.fold(BigDecimal.ZERO, BigDecimal::add)
 
-        val chargedBeforeService = gross.subtract(discountTotal).max(Money.ZERO)
+        val chargedBeforeService = base.subtract(billDiscount)
         val serviceCharge = Money.percentOf(chargedBeforeService, serviceChargePercent)
 
         return BillTotals(
@@ -98,38 +159,12 @@ object BillCalculator {
         )
     }
 
-    private fun perLineDiscounts(
-        lines: List<Pair<OrderLine, BigDecimal>>,
-        discounts: List<Discount>,
-    ): List<BigDecimal> =
-        lines.map { (line, share) ->
-            discounts
-                .filter { it.orderLineId == line.id }
-                .fold(Money.ZERO) { running, discount ->
-                    running.add(amountOf(discount, line.gross(share)))
-                }.min(line.gross(share))
-        }
-
-    private fun billLevelDiscount(
-        base: BigDecimal,
-        discounts: List<Discount>,
-    ): BigDecimal =
-        discounts
-            .filter { it.orderLineId == null }
-            .fold(Money.ZERO) { running, discount -> running.add(amountOf(discount, base)) }
-            .min(base.max(Money.ZERO))
-
-    private fun amountOf(
+    internal fun amountOf(
         discount: Discount,
         base: BigDecimal,
     ): BigDecimal =
         when (discount.kind) {
-            DiscountKind.PERCENT -> {
-                if (discount.value > BigDecimal("100")) {
-                    throw DomainError.Invalid("value", "Popust ne može biti veći od 100%")
-                }
-                Money.percentOf(base, discount.value)
-            }
+            DiscountKind.PERCENT -> Money.percentOf(base, discount.value)
             DiscountKind.AMOUNT -> Money.round(discount.value)
         }
 }

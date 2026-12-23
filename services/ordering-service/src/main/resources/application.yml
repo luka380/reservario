@@ -9,6 +9,9 @@ spring:
     password: ${POSTGRES_APP_PASSWORD}
   flyway:
     enabled: true
+  mongodb:
+    # The driver refuses to guess how to encode a UUID, and every id in the read model is one.
+    uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     producer:
@@ -25,8 +28,5 @@ reservario:
   identity:
     grpc-host: ${IDENTITY_GRPC_HOST:localhost}
     grpc-port: ${IDENTITY_GRPC_PORT:9101}
-  billing:
-    # Receipt numbering restarts each calendar year, in the restaurant's own year.
-    timezone: ${BILLING_TIMEZONE:Europe/Belgrade}
   outbox:
     drain-interval-ms: 500

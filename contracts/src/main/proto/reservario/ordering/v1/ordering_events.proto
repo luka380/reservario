@@ -14,7 +14,7 @@ import "reservario/ordering/v1/order_service.proto";
 message SessionChanged {
   reservario.common.v1.Uuid restaurant_id = 1;
   TableSession session = 2;
-  string change = 3;                 // opened | moved | closed
+  string change = 3;                 // opened | moved | closed | bill_requested
 }
 
 message OrderLinesAdded {
@@ -32,6 +32,14 @@ message OrderLineVoided {
   string authorised_by = 5;
 }
 
+message OrderLineChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  string item_name = 3;
+  string previous_quantity = 4;
+  string quantity = 5;
+}
+
 message CourseFired {
   reservario.common.v1.Uuid restaurant_id = 1;
   reservario.common.v1.Uuid session_id = 2;
@@ -44,6 +52,17 @@ message DiscountApplied {
   string kind = 3;
   string value = 4;
   string reason = 5;
+  reservario.common.v1.Uuid session_id = 6;
+  string item_name = 7;              // when it is on one line rather than the bill
+}
+
+// Published as bill.opened and bill.settled.
+message BillChanged {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  reservario.common.v1.Uuid bill_id = 3;
+  int32 bill_no = 4;
+  reservario.common.v1.Money total = 5;
 }
 
 message BillSplit {
@@ -58,11 +77,15 @@ message PaymentTaken {
   reservario.common.v1.Uuid bill_id = 2;
   string method = 3;
   reservario.common.v1.Money amount = 4;
+  reservario.common.v1.Uuid session_id = 5;
 }
 
+// Published as receipt.issued and receipt.reprinted.
 message ReceiptIssued {
   reservario.common.v1.Uuid restaurant_id = 1;
   reservario.common.v1.Uuid bill_id = 2;
   string receipt_number = 3;
   reservario.common.v1.Money total = 4;
+  reservario.common.v1.Uuid session_id = 5;
+  int32 reprint_count = 6;
 }

@@ -1,35 +1,22 @@
 package com.reservario.ordering
 
-import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.ItemAssignment
 import com.reservario.ordering.application.NewLine
-import com.reservario.ordering.application.OrderAppService
+import com.reservario.ordering.domain.Discount
 import com.reservario.ordering.domain.DiscountKind
 import com.reservario.ordering.domain.LineStatus
 import com.reservario.ordering.domain.Money
-import com.reservario.ordering.infrastructure.BillingRepository
-import com.reservario.ordering.infrastructure.MenuRepository
-import com.reservario.ordering.infrastructure.OrderingEventPublisher
-import com.reservario.ordering.infrastructure.OrderingEvents
 import com.reservario.ordering.infrastructure.Session
 import com.reservario.ordering.infrastructure.SessionRepository
 import com.reservario.ordering.infrastructure.SessionTable
 import com.reservario.platform.core.error.DomainError
-import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.security.AccessToken
-import com.reservario.platform.security.PermissionCatalog
-import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.platform.security.RestaurantScope
-import com.reservario.platform.testing.Containers
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
-import org.springframework.transaction.support.TransactionTemplate
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
-import java.time.Clock
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -40,67 +27,25 @@ import kotlin.test.assertTrue
 
 @Tag("integration")
 class PosIT {
-    private val dataSource = Containers.migrated("pos_it", "classpath:db/shared", "classpath:db/migration")
-    private val jdbc = JdbcClient.create(dataSource)
-    private val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
-    private val clock = Clock.systemUTC()
-    private val json = jacksonObjectMapper()
+    private val till = Till("pos_it")
+    private val dataSource = till.dataSource
+    private val jdbc = till.jdbc
+    private val json = till.json
+    private val orders = till.orders
+    private val bills = till.bills
 
-    private val catalog =
-        PermissionCatalog { role ->
-            when (role) {
-                "MANAGER" -> {
-                    setOf("*")
-                }
-
-                "SERVER" -> {
-                    setOf("order:create", "order:modify", "payment:take", "receipt:issue", "bill:split")
-                }
-
-                else -> {
-                    emptySet()
-                }
-            }
-        }
-    private val permissions = PermissionEvaluator(catalog)
-
-    private val sessions = SessionRepository(jdbc)
-    private val menuRepository = MenuRepository(jdbc)
-    private val billing = BillingRepository(jdbc)
-    private val events = OrderingEventPublisher(OrderingEvents(OutboxRepository(jdbc), clock))
-
-    private val orders = OrderAppService(sessions, menuRepository, permissions, events, transactions, clock)
-    private val bills =
-        BillingAppService(billing, sessions, permissions, events, transactions, json, clock, "Europe/Belgrade")
-
-    private lateinit var menu: TestMenu
+    private val menu get() = till.menu
     private lateinit var sessionId: UUID
 
-    private fun token(role: String) =
-        AccessToken(
-            subject = UUID.randomUUID(),
-            sessionId = UUID.randomUUID(),
-            displayName = if (role == "MANAGER") "Jelena Ilić" else "Marko Petrović",
-            scopes = listOf(RestaurantScope(menu.restaurantId, setOf(role))),
-            permVersion = 1,
-        )
+    private fun token(role: String) = till.token(role)
 
     private val server get() = token("SERVER")
     private val manager get() = token("MANAGER")
 
     @BeforeEach
     fun seed() {
-        TestMenu.truncate(jdbc)
-        menu = TestMenu(jdbc).also { it.seed() }
-        sessionId =
-            orders
-                .open(
-                    restaurantId = menu.restaurantId,
-                    reservationId = null,
-                    tables = listOf(SessionTable(UUID.randomUUID(), "T12")),
-                    guestCount = 3,
-                    openedBy = UUID.randomUUID(),
-                ).id
+        till.reset()
+        sessionId = till.open()
     }
 
     private fun order(
@@ -427,7 +372,7 @@ class PosIT {
         val bill = bills.billsFor(server, sessionId).single()
 
         assertFailsWith<DomainError.PermissionDenied> {
-            bills.applyDiscount(server, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("10"), "Stalni gost")
+            bills.applyDiscount(server, sessionId, bill.id, Discount(DiscountKind.PERCENT, BigDecimal("10"), "Stalni gost"))
         }
     }
 
@@ -437,7 +382,7 @@ class PosIT {
         val bill = bills.billsFor(server, sessionId).single()
 
         val discounted =
-            bills.applyDiscount(manager, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("50"), "Pola cene")
+            bills.applyDiscount(manager, sessionId, bill.id, Discount(DiscountKind.PERCENT, BigDecimal("50"), "Pola cene"))
 
         assertEquals(Money.of("300.00"), discounted.totals.total)
         assertEquals(Money.of("50.00"), discounted.totals.taxTotal)
@@ -485,11 +430,11 @@ class PosIT {
         val ten = BigDecimal("10")
 
         assertFailsWith<DomainError.NotFound> {
-            bills.applyDiscount(manager, sessionId, theirs.id, null, DiscountKind.PERCENT, ten, "Pogrešan račun")
+            bills.applyDiscount(manager, sessionId, theirs.id, Discount(DiscountKind.PERCENT, ten, "Pogrešan račun"))
         }
         assertFailsWith<DomainError.NotFound> {
             val line = theirs.lines.single().orderLineId
-            bills.applyDiscount(manager, sessionId, mine.id, line, DiscountKind.PERCENT, ten, "Pogrešna stavka")
+            bills.applyDiscount(manager, sessionId, mine.id, Discount(DiscountKind.PERCENT, ten, "Pogrešna stavka", line))
         }
         assertEquals(
             theirs.totals.total,
@@ -507,7 +452,7 @@ class PosIT {
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
         assertFailsWith<DomainError.Conflict> {
-            bills.applyDiscount(manager, sessionId, bill.id, null, DiscountKind.PERCENT, BigDecimal("10"), "Kasno")
+            bills.applyDiscount(manager, sessionId, bill.id, Discount(DiscountKind.PERCENT, BigDecimal("10"), "Kasno"))
         }
     }
 

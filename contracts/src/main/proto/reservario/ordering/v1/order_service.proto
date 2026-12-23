@@ -14,6 +14,8 @@ service OrderService {
   rpc GetSession (GetSessionRequest) returns (TableSession);
   rpc ListOpenSessions (ListOpenSessionsRequest) returns (ListOpenSessionsResponse);
   rpc MoveSession (MoveSessionRequest) returns (TableSession);
+  // The guests have asked to pay, so the floor can show it.
+  rpc SetBillRequested (SetBillRequestedRequest) returns (TableSession);
   rpc CloseSession (CloseSessionRequest) returns (TableSession);
 
   rpc AddLines (AddLinesRequest) returns (TableSession);
@@ -65,6 +67,7 @@ message TableSession {
   repeated Order orders = 10;
   reservario.common.v1.Money running_total = 11;
   int32 version = 12;
+  bool bill_requested = 13;
 }
 
 message OpenSessionRequest {
@@ -87,6 +90,11 @@ message MoveSessionRequest {
   repeated string table_labels = 3;
 }
 
+message SetBillRequestedRequest {
+  reservario.common.v1.Uuid id = 1;
+  bool requested = 2;
+}
+
 message CloseSessionRequest { reservario.common.v1.Uuid id = 1; }
 
 message NewLine {
@@ -105,8 +113,8 @@ message AddLinesRequest {
 message UpdateLineRequest {
   reservario.common.v1.Uuid session_id = 1;
   reservario.common.v1.Uuid line_id = 2;
-  string quantity = 3;
-  string note = 4;
+  string quantity = 3;                              // empty leaves it as it is
+  optional string note = 4;                         // left out stays, empty clears it
 }
 
 message VoidLineRequest {

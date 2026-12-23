@@ -74,7 +74,7 @@ class TestMenu(
         addOption(group, "Kajmak", "80.00")
         addOption(group, "Ljuto", "0.00")
         jdbc
-            .sql("INSERT INTO menu_item_modifier_group (menu_item_id, group_id, required) VALUES (:item, :group, false)")
+            .sql("INSERT INTO menu_item_modifier_group (menu_item_id, group_id) VALUES (:item, :group)")
             .param("item", item("Pljeskavica"))
             .param("group", group)
             .update()
@@ -95,7 +95,7 @@ class TestMenu(
         addOption(group, "Pomfrit", "0.00")
         addOption(group, "Salata", "0.00")
         jdbc
-            .sql("INSERT INTO menu_item_modifier_group (menu_item_id, group_id, required) VALUES (:item, :group, true)")
+            .sql("INSERT INTO menu_item_modifier_group (menu_item_id, group_id) VALUES (:item, :group)")
             .param("item", item(itemName))
             .param("group", group)
             .update()
@@ -203,6 +203,7 @@ class TestMenu(
                              pos_order, table_session_unit, table_session, document_sequence,
                              menu_item_modifier_group, modifier_option, modifier_group,
                              menu_item_price, menu_item, menu_section, menu, price_list, tax_rate,
+                             menu_revision, billing_settings, rep_restaurant, rep_table_unit,
                              outbox_event, processed_event CASCADE
                     """.trimIndent(),
                 ).update()

@@ -11,11 +11,18 @@ import "reservario/common/v1/common.proto";
 service BillingService {
   rpc GetBills (GetBillsRequest) returns (GetBillsResponse);
   rpc SplitBill (SplitBillRequest) returns (GetBillsResponse);
+  // Takes a discount back. It stays on record, with who took it back.
+  rpc RemoveDiscount (RemoveDiscountRequest) returns (GetBillsResponse);
   rpc ApplyDiscount (ApplyDiscountRequest) returns (Bill);
   rpc TakePayment (TakePaymentRequest) returns (Bill);
   rpc IssueReceipt (IssueReceiptRequest) returns (Receipt);
   rpc GetReceipt (GetReceiptRequest) returns (Receipt);
   rpc ReprintReceipt (ReprintReceiptRequest) returns (Receipt);
+
+  rpc GetBillingSettings (GetBillingSettingsRequest) returns (BillingSettings);
+  rpc UpdateBillingSettings (UpdateBillingSettingsRequest) returns (BillingSettings);
+  // What the house took over some days, for the owner's overview.
+  rpc GetTakings (GetTakingsRequest) returns (Takings);
 }
 
 message BillLine {
@@ -48,6 +55,62 @@ message Bill {
   reservario.common.v1.Money paid = 10;
   repeated BillLine lines = 11;
   repeated Payment payments = 12;
+  repeated BillDiscount discounts = 13;
+  bool receipt_issued = 14;
+}
+
+message BillDiscount {
+  reservario.common.v1.Uuid id = 1;
+  reservario.common.v1.Uuid order_line_id = 2;   // absent when it is on the whole bill
+  string kind = 3;                                // PERCENT | AMOUNT
+  string value = 4;
+  string reason = 5;
+}
+
+message RemoveDiscountRequest {
+  reservario.common.v1.Uuid session_id = 1;
+  reservario.common.v1.Uuid discount_id = 2;
+}
+
+message BillingSettings {
+  string service_charge_percent = 1;        // decimal as text; 0 means none
+}
+
+message GetBillingSettingsRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+
+message UpdateBillingSettingsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  string service_charge_percent = 2;
+}
+
+message GetTakingsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate from = 2;
+  reservario.common.v1.BusinessDate to = 3;
+}
+
+message DayTakings {
+  reservario.common.v1.BusinessDate date = 1;
+  int32 sessions = 2;
+  int32 guests = 3;
+  reservario.common.v1.Money revenue = 4;
+}
+
+message MethodTakings {
+  string method = 1;
+  reservario.common.v1.Money amount = 2;
+}
+
+message ItemSales {
+  string item_name = 1;
+  string quantity = 2;
+  reservario.common.v1.Money amount = 3;
+}
+
+message Takings {
+  repeated DayTakings days = 1;             // every day asked for, including the empty ones
+  repeated MethodTakings methods = 2;
+  repeated ItemSales best_sellers = 3;
 }
 
 message GetBillsRequest { reservario.common.v1.Uuid session_id = 1; }
@@ -56,7 +119,7 @@ message GetBillsResponse { repeated Bill bills = 1; }
 // One of the three ways a table asks to split: by item, by share, or evenly.
 message SplitBillRequest {
   reservario.common.v1.Uuid session_id = 1;
-  string mode = 2;                          // BY_ITEM | EVENLY
+  string mode = 2;                          // BY_ITEM | EVENLY | TOGETHER (undoes a split)
   int32 ways = 3;                           // for EVENLY
   repeated ItemAssignment assignments = 4;  // for BY_ITEM
 }

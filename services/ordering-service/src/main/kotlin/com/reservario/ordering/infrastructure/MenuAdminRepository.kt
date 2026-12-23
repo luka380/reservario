@@ -1,14 +1,17 @@
 package com.reservario.ordering.infrastructure
 
+import com.reservario.ordering.domain.MenuItemSpec
+import com.reservario.ordering.domain.ModifierGroupSpec
+import com.reservario.ordering.domain.PriceList
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.core.sql.SqlArrays
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.math.BigDecimal
+import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 
 data class MenuItemView(
@@ -17,8 +20,10 @@ data class MenuItemView(
     val sku: String?,
     val name: String,
     val description: String?,
-    val price: BigDecimal,
+    /** Null when nothing in force prices it, which also means it cannot be ordered. */
+    val price: BigDecimal?,
     val taxPercent: BigDecimal,
+    val taxRateId: UUID?,
     val allergens: List<String>,
     val tags: List<String>,
     val prepStation: String?,
@@ -63,7 +68,37 @@ data class MenuView(
     val name: String,
     val status: String,
     val priceListName: String?,
+    val currency: String,
     val sections: List<MenuSectionView>,
+) {
+    /** What a guest is shown: nothing that is out today, unpriced, or an empty heading. */
+    fun forGuests(): MenuView =
+        copy(
+            sections =
+                sections
+                    .map { section -> section.copy(items = section.items.filter { it.available && it.price != null }) }
+                    .filter { it.items.isNotEmpty() },
+        )
+}
+
+data class MenuHeader(
+    val id: UUID,
+    val name: String,
+    val status: String,
+)
+
+data class TaxRateRow(
+    val id: UUID,
+    val name: String,
+    val percent: BigDecimal,
+    val isDefault: Boolean,
+)
+
+data class ItemPriceRow(
+    val itemId: UUID,
+    val amount: BigDecimal,
+    val currency: String,
+    val validFrom: Instant,
 )
 
 /** Everything that changes the menu, plus the read that assembles it for a moment in time. */
@@ -71,6 +106,7 @@ data class MenuView(
 class MenuAdminRepository(
     private val jdbc: JdbcClient,
     private val menu: MenuRepository,
+    private val houses: HouseReplica,
 ) {
     /** Creates a menu, or updates the one already carrying that name. See [upsertTaxRate]. */
     fun upsertMenu(
@@ -111,7 +147,8 @@ class MenuAdminRepository(
                 """
                 INSERT INTO menu_section (id, menu_id, name, display_order)
                 VALUES (:id, :menu, :name, :order)
-                ON CONFLICT (id) DO UPDATE SET name = excluded.name, display_order = excluded.display_order
+                ON CONFLICT (id) DO UPDATE
+                SET name = excluded.name, display_order = excluded.display_order, menu_id = excluded.menu_id
                 """.trimIndent(),
             ).param("id", sectionId)
             .param("menu", menuId)
@@ -121,54 +158,63 @@ class MenuAdminRepository(
         return sectionId
     }
 
-    @Suppress("LongParameterList")
+    /** Refused while there is anything in it, so that a dish does not vanish by accident. */
+    fun retireSection(
+        restaurantId: UUID,
+        id: UUID,
+    ) {
+        requireOwned(Owned.SECTION, restaurantId, id)
+        val left =
+            jdbc
+                .sql("SELECT count(*) FROM menu_item WHERE section_id = :id AND status = 'ACTIVE'")
+                .param("id", id)
+                .query(Int::class.java)
+                .single()
+        if (left > 0) throw DomainError.Conflict("U grupi još ima jela ($left). Premestite ih ili ih uklonite.")
+        jdbc.sql("UPDATE menu_section SET status = 'RETIRED' WHERE id = :id").param("id", id).update()
+    }
+
     fun upsertItem(
         restaurantId: UUID,
-        sectionId: UUID,
-        id: UUID?,
-        sku: String?,
-        name: String,
-        description: String?,
-        taxRateId: UUID?,
-        allergens: List<String>,
-        tags: List<String>,
-        prepStation: String?,
-        displayOrder: Int,
-        modifierGroupIds: List<UUID>,
+        item: MenuItemSpec,
     ): UUID {
-        requireOwned(Owned.SECTION, restaurantId, sectionId)
-        taxRateId?.let { requireOwned(Owned.TAX_RATE, restaurantId, it) }
-        modifierGroupIds.forEach { requireOwned(Owned.MODIFIER_GROUP, restaurantId, it) }
-        requireNotForeign(Owned.ITEM, restaurantId, id)
-        val itemId = id ?: Uuid7.generate()
-        jdbc
-            .sql(
-                """
-                INSERT INTO menu_item (id, section_id, restaurant_id, sku, name, description, tax_rate_id,
-                                       allergens, tags, prep_station, display_order)
-                VALUES (:id, :section, :restaurant, :sku, :name, :description, :tax,
-                        :allergens, :tags, :station, :order)
-                ON CONFLICT (id) DO UPDATE
-                SET section_id = excluded.section_id, sku = excluded.sku, name = excluded.name,
-                    description = excluded.description, tax_rate_id = excluded.tax_rate_id,
-                    allergens = excluded.allergens, tags = excluded.tags,
-                    prep_station = excluded.prep_station, display_order = excluded.display_order
-                """.trimIndent(),
-            ).param("id", itemId)
-            .param("section", sectionId)
-            .param("restaurant", restaurantId)
-            .param("sku", sku)
-            .param("name", name)
-            .param("description", description)
-            .param("tax", taxRateId)
-            .param("allergens", allergens.toTypedArray())
-            .param("tags", tags.toTypedArray())
-            .param("station", prepStation)
-            .param("order", displayOrder)
-            .update()
+        requireOwned(Owned.SECTION, restaurantId, item.sectionId)
+        item.taxRateId?.let { requireOwned(Owned.TAX_RATE, restaurantId, it) }
+        item.modifierGroupIds.forEach { requireOwned(Owned.MODIFIER_GROUP, restaurantId, it) }
+        requireNotForeign(Owned.ITEM, restaurantId, item.id)
+        val itemId = item.id ?: Uuid7.generate()
+        val written =
+            jdbc
+                .sql(
+                    """
+                    INSERT INTO menu_item (id, section_id, restaurant_id, sku, name, description, tax_rate_id,
+                                           allergens, tags, prep_station, display_order)
+                    VALUES (:id, :section, :restaurant, :sku, :name, :description, :tax,
+                            :allergens, :tags, :station, :order)
+                    ON CONFLICT (id) DO UPDATE
+                    SET section_id = excluded.section_id, sku = excluded.sku, name = excluded.name,
+                        description = excluded.description, tax_rate_id = excluded.tax_rate_id,
+                        allergens = excluded.allergens, tags = excluded.tags,
+                        prep_station = excluded.prep_station, display_order = excluded.display_order
+                    WHERE menu_item.status = 'ACTIVE'
+                    """.trimIndent(),
+                ).param("id", itemId)
+                .param("section", item.sectionId)
+                .param("restaurant", restaurantId)
+                .param("sku", item.sku)
+                .param("name", item.name)
+                .param("description", item.description)
+                .param("tax", item.taxRateId)
+                .param("allergens", item.allergens.toTypedArray())
+                .param("tags", item.tags.toTypedArray())
+                .param("station", item.prepStation)
+                .param("order", item.displayOrder)
+                .update()
+        // Nothing written means it has been taken off the menu, and stays off.
+        if (written == 0) throw DomainError.NotFound(Owned.ITEM.label, itemId.toString())
 
         jdbc.sql("DELETE FROM menu_item_modifier_group WHERE menu_item_id = :id").param("id", itemId).update()
-        modifierGroupIds.forEach { groupId ->
+        item.modifierGroupIds.distinct().forEach { groupId ->
             jdbc
                 .sql("INSERT INTO menu_item_modifier_group (menu_item_id, group_id) VALUES (:item, :group)")
                 .param("item", itemId)
@@ -204,38 +250,70 @@ class MenuAdminRepository(
     fun upsertPriceList(
         restaurantId: UUID,
         id: UUID?,
-        name: String,
-        priority: Int,
-        from: LocalDate?,
-        to: LocalDate?,
+        list: PriceList,
     ): UUID {
         requireNotForeign(Owned.PRICE_LIST, restaurantId, id)
         val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
         return jdbc
             .sql(
                 """
-                INSERT INTO price_list (id, restaurant_id, name, priority, active_from, active_to)
-                VALUES (:id, :restaurant, :name, :priority, :from, :to)
+                INSERT INTO price_list (id, restaurant_id, name, priority, active_from, active_to,
+                                        weekday_mask, starts_at, ends_at, status)
+                VALUES (:id, :restaurant, :name, :priority, :from, :to, :mask, :starts, :ends, :status)
                 ON CONFLICT $conflict DO UPDATE
                 SET name = excluded.name, priority = excluded.priority,
-                    active_from = excluded.active_from, active_to = excluded.active_to
+                    active_from = excluded.active_from, active_to = excluded.active_to,
+                    weekday_mask = excluded.weekday_mask, starts_at = excluded.starts_at, ends_at = excluded.ends_at,
+                    status = excluded.status
                 RETURNING id
                 """.trimIndent(),
             ).param("id", id ?: Uuid7.generate())
             .param("restaurant", restaurantId)
-            .param("name", name)
-            .param("priority", priority)
-            .param("from", from?.let(java.sql.Date::valueOf))
-            .param("to", to?.let(java.sql.Date::valueOf))
+            .param("name", list.name)
+            .param("priority", list.priority)
+            .param("from", list.activeFrom?.let(java.sql.Date::valueOf))
+            .param("to", list.activeTo?.let(java.sql.Date::valueOf))
+            .param("mask", list.weekdayMask)
+            .param("starts", list.startsAt?.let(java.sql.Time::valueOf))
+            .param("ends", list.endsAt?.let(java.sql.Time::valueOf))
+            .param("status", list.status)
             .query(UUID::class.java)
             .single()
+    }
+
+    /** What a list charges at [at], and everything it is already set to charge after that. */
+    fun prices(
+        restaurantId: UUID,
+        priceListId: UUID,
+        at: Instant,
+    ): List<ItemPriceRow> {
+        requireOwned(Owned.PRICE_LIST, restaurantId, priceListId)
+        return jdbc
+            .sql(
+                """
+                SELECT p.menu_item_id, p.amount, p.currency, p.valid_from FROM menu_item_price p
+                JOIN menu_item i ON i.id = p.menu_item_id
+                WHERE p.price_list_id = :list AND i.status = 'ACTIVE' AND (p.valid_to IS NULL OR p.valid_to > :at)
+                ORDER BY p.menu_item_id, p.valid_from
+                """.trimIndent(),
+            ).param("list", priceListId)
+            .param("at", Timestamp.from(at))
+            .query { rs, _ ->
+                ItemPriceRow(
+                    itemId = rs.getObject("menu_item_id", UUID::class.java),
+                    amount = rs.getBigDecimal("amount"),
+                    currency = rs.getString("currency"),
+                    validFrom = rs.getTimestamp("valid_from").toInstant(),
+                )
+            }.list()
     }
 
     /**
      * Sets a price from a moment onwards.
      *
      * The previous price is closed rather than overwritten, so a receipt issued yesterday can
-     * still be explained by the prices that were in force yesterday.
+     * still be explained by the prices that were in force yesterday. One already set for later
+     * still starts when it was meant to.
      */
     fun setPrice(
         restaurantId: UUID,
@@ -250,7 +328,8 @@ class MenuAdminRepository(
             .sql(
                 """
                 UPDATE menu_item_price SET valid_to = :from
-                WHERE menu_item_id = :item AND price_list_id = :list AND valid_to IS NULL AND valid_from < :from
+                WHERE menu_item_id = :item AND price_list_id = :list AND valid_from < :from
+                  AND (valid_to IS NULL OR valid_to > :from)
                 """.trimIndent(),
             ).param("item", itemId)
             .param("list", priceListId)
@@ -259,28 +338,32 @@ class MenuAdminRepository(
         jdbc
             .sql(
                 """
-                INSERT INTO menu_item_price (id, menu_item_id, price_list_id, amount, valid_from)
-                VALUES (:id, :item, :list, :amount, :from)
+                INSERT INTO menu_item_price (id, menu_item_id, price_list_id, amount, currency, valid_from, valid_to)
+                SELECT :id, :item, :list, :amount, :currency, :from, min(later.valid_from)
+                FROM menu_item_price later
+                WHERE later.menu_item_id = :item AND later.price_list_id = :list AND later.valid_from > :from
                 """.trimIndent(),
             ).param("id", Uuid7.generate())
             .param("item", itemId)
             .param("list", priceListId)
             .param("amount", amount)
+            .param("currency", houses.house(restaurantId).currency)
             .param("from", Timestamp.from(from))
             .update()
     }
 
+    /** The options sent are the options there are: one left out is retired. */
     fun upsertModifierGroup(
         restaurantId: UUID,
-        id: UUID?,
-        name: String,
-        minSelect: Int,
-        maxSelect: Int,
-        options: List<Triple<UUID?, String, BigDecimal>>,
+        group: ModifierGroupSpec,
     ): UUID {
-        requireNotForeign(Owned.MODIFIER_GROUP, restaurantId, id)
-        options.forEach { (optionId) -> requireNotForeign(Owned.MODIFIER_OPTION, restaurantId, optionId) }
-        val groupId = id ?: Uuid7.generate()
+        requireNotForeign(Owned.MODIFIER_GROUP, restaurantId, group.id)
+        val groupId = group.id ?: Uuid7.generate()
+        group.options.mapNotNull { it.id }.forEach { optionId ->
+            if (ownerOf(Owned.MODIFIER_OPTION, optionId) != restaurantId) {
+                throw DomainError.NotFound(Owned.MODIFIER_OPTION.label, optionId.toString())
+            }
+        }
         jdbc
             .sql(
                 """
@@ -291,28 +374,40 @@ class MenuAdminRepository(
                 """.trimIndent(),
             ).param("id", groupId)
             .param("restaurant", restaurantId)
-            .param("name", name)
-            .param("min", minSelect)
-            .param("max", maxSelect)
+            .param("name", group.name)
+            .param("min", group.minSelect)
+            .param("max", group.maxSelect)
             .update()
 
-        options.forEachIndexed { index, (optionId, optionName, delta) ->
+        jdbc.sql("UPDATE modifier_option SET status = 'RETIRED' WHERE group_id = :group").param("group", groupId).update()
+        group.options.forEachIndexed { index, option ->
             jdbc
                 .sql(
                     """
                     INSERT INTO modifier_option (id, group_id, name, price_delta, display_order)
                     VALUES (:id, :group, :name, :delta, :order)
                     ON CONFLICT (id) DO UPDATE
-                    SET name = excluded.name, price_delta = excluded.price_delta, display_order = excluded.display_order
+                    SET name = excluded.name, price_delta = excluded.price_delta,
+                        display_order = excluded.display_order, status = 'ACTIVE'
+                    WHERE modifier_option.group_id = excluded.group_id
                     """.trimIndent(),
-                ).param("id", optionId ?: Uuid7.generate())
+                ).param("id", option.id ?: Uuid7.generate())
                 .param("group", groupId)
-                .param("name", optionName)
-                .param("delta", delta)
+                .param("name", option.name)
+                .param("delta", option.priceDelta)
                 .param("order", index)
                 .update()
         }
         return groupId
+    }
+
+    fun retireModifierGroup(
+        restaurantId: UUID,
+        id: UUID,
+    ) {
+        requireOwned(Owned.MODIFIER_GROUP, restaurantId, id)
+        jdbc.sql("DELETE FROM menu_item_modifier_group WHERE group_id = :id").param("id", id).update()
+        jdbc.sql("UPDATE modifier_group SET status = 'RETIRED' WHERE id = :id").param("id", id).update()
     }
 
     /**
@@ -336,6 +431,12 @@ class MenuAdminRepository(
         isDefault: Boolean,
     ): UUID {
         requireNotForeign(Owned.TAX_RATE, restaurantId, id)
+        if (isDefault) {
+            jdbc
+                .sql("UPDATE tax_rate SET is_default = false WHERE restaurant_id = :restaurant AND is_default")
+                .param("restaurant", restaurantId)
+                .update()
+        }
         val conflict = if (id == null) "(restaurant_id, name)" else "(id)"
         return jdbc
             .sql(
@@ -357,25 +458,90 @@ class MenuAdminRepository(
             .single()
     }
 
-    /** The menu as it stands at [at], with each item's price already resolved. */
+    /**
+     * The menu as it stands at [at], complete, with each item's price already resolved.
+     *
+     * Everything on it, priced or not: what a guest does not get to see is [MenuView.forGuests].
+     */
     fun view(
         restaurantId: UUID,
-        menuId: UUID?,
+        header: MenuHeader,
         at: Instant,
-        includeUnavailable: Boolean,
     ): MenuView {
-        val header = header(restaurantId, menuId)
-        val bare = itemsOf(restaurantId, header.id, at, includeUnavailable)
+        val lists = menu.listsInForce(restaurantId, at)
+        val bare = itemsOf(header.id)
+        val prices = menu.pricesAt(lists, bare.map { it.id }, at)
         val groups = modifierGroupsFor(bare.map { it.id })
-        val items = bare.map { it.copy(modifierGroups = groups[it.id].orEmpty()) }.groupBy { it.sectionId }
+        val items =
+            bare
+                .map { it.copy(price = prices[it.id], modifierGroups = groups[it.id].orEmpty()) }
+                .groupBy { it.sectionId }
         return MenuView(
             id = header.id,
             restaurantId = restaurantId,
             name = header.name,
             status = header.status,
-            priceListName = menu.activePriceListName(restaurantId, at),
+            priceListName = lists.firstOrNull()?.name,
+            currency = houses.house(restaurantId).currency,
             sections = sectionsOf(header.id, items),
         )
+    }
+
+    fun menus(restaurantId: UUID): List<MenuHeader> =
+        jdbc
+            .sql("SELECT id, name, status FROM menu WHERE restaurant_id = :restaurant ORDER BY name")
+            .param("restaurant", restaurantId)
+            .query { rs, _ ->
+                MenuHeader(rs.getObject("id", UUID::class.java), rs.getString("name"), rs.getString("status"))
+            }.list()
+
+    fun taxRates(restaurantId: UUID): List<TaxRateRow> =
+        jdbc
+            .sql("SELECT * FROM tax_rate WHERE restaurant_id = :restaurant ORDER BY percent DESC, name")
+            .param("restaurant", restaurantId)
+            .query { rs, _ ->
+                TaxRateRow(
+                    id = rs.getObject("id", UUID::class.java),
+                    name = rs.getString("name"),
+                    percent = rs.getBigDecimal("percent"),
+                    isDefault = rs.getBoolean("is_default"),
+                )
+            }.list()
+
+    fun modifierGroups(restaurantId: UUID): List<ModifierGroupView> {
+        val groups =
+            jdbc
+                .sql("SELECT * FROM modifier_group WHERE restaurant_id = :restaurant AND status = 'ACTIVE' ORDER BY name")
+                .param("restaurant", restaurantId)
+                .query { rs, _ -> mapGroup(rs) }
+                .list()
+        val options = optionsOf(groups.map { it.id })
+        return groups.map { it.copy(options = options[it.id].orEmpty()) }
+    }
+
+    /** Which version of this restaurant's menu there is now. */
+    fun revision(restaurantId: UUID): Long =
+        jdbc
+            .sql("SELECT revision FROM menu_revision WHERE restaurant_id = :restaurant")
+            .param("restaurant", restaurantId)
+            .query(Long::class.java)
+            .optional()
+            .orElse(0L)
+
+    /**
+     * Has to be called in the transaction of every change to a menu.
+     *
+     * It also makes changes to one restaurant's menu take turns, which is why it comes first.
+     */
+    fun bumpRevision(restaurantId: UUID) {
+        jdbc
+            .sql(
+                """
+                INSERT INTO menu_revision (restaurant_id) VALUES (:restaurant)
+                ON CONFLICT (restaurant_id) DO UPDATE SET revision = menu_revision.revision + 1
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .update()
     }
 
     /**
@@ -434,61 +600,28 @@ class MenuAdminRepository(
         if (owner != restaurantId) throw DomainError.NotFound(kind.label, id.toString())
     }
 
-    private data class MenuHeader(
-        val id: UUID,
-        val name: String,
-        val status: String,
-    )
-
-    private fun header(
-        restaurantId: UUID,
-        menuId: UUID?,
-    ): MenuHeader =
+    private fun itemsOf(menuId: UUID): List<MenuItemView> =
         jdbc
             .sql(
                 """
-                SELECT * FROM menu
-                WHERE restaurant_id = :restaurant
-                  AND (CAST(:menu AS uuid) IS NULL OR id = CAST(:menu AS uuid))
-                  AND status = 'ACTIVE'
-                ORDER BY name LIMIT 1
-                """.trimIndent(),
-            ).param("restaurant", restaurantId)
-            .param("menu", menuId)
-            .query { rs, _ ->
-                MenuHeader(rs.getObject("id", UUID::class.java), rs.getString("name"), rs.getString("status"))
-            }.optional()
-            .orElseThrow { DomainError.NotFound("menu", restaurantId.toString()) }
-
-    private fun itemsOf(
-        restaurantId: UUID,
-        menuId: UUID,
-        at: Instant,
-        includeUnavailable: Boolean,
-    ): List<MenuItemView> =
-        jdbc
-            .sql(
-                """
-                SELECT i.*, coalesce(t.percent, 0) AS tax_percent
+                SELECT i.*, ${MenuRepository.TAX_PERCENT} AS tax_percent
                 FROM menu_item i
                 JOIN menu_section s ON s.id = i.section_id
                 LEFT JOIN tax_rate t ON t.id = i.tax_rate_id
-                WHERE s.menu_id = :menu AND i.status = 'ACTIVE'
-                  AND (:includeUnavailable OR i.available)
+                WHERE s.menu_id = :menu AND s.status = 'ACTIVE' AND i.status = 'ACTIVE'
                 ORDER BY i.display_order, i.name
                 """.trimIndent(),
             ).param("menu", menuId)
-            .param("includeUnavailable", includeUnavailable)
             .query { rs, _ ->
-                val id = rs.getObject("id", UUID::class.java)
                 MenuItemView(
-                    id = id,
+                    id = rs.getObject("id", UUID::class.java),
                     sectionId = rs.getObject("section_id", UUID::class.java),
                     sku = rs.getString("sku"),
                     name = rs.getString("name"),
                     description = rs.getString("description"),
-                    price = menu.priceAt(restaurantId, id, at) ?: BigDecimal.ZERO,
+                    price = null,
                     taxPercent = rs.getBigDecimal("tax_percent"),
+                    taxRateId = rs.getObject("tax_rate_id", UUID::class.java),
                     allergens = (rs.getArray("allergens")?.array as? Array<*>)?.map { it.toString() }.orEmpty(),
                     tags = (rs.getArray("tags")?.array as? Array<*>)?.map { it.toString() }.orEmpty(),
                     prepStation = rs.getString("prep_station"),
@@ -497,6 +630,36 @@ class MenuAdminRepository(
                     status = rs.getString("status"),
                 )
             }.list()
+
+    private fun mapGroup(rs: ResultSet) =
+        ModifierGroupView(
+            id = rs.getObject("id", UUID::class.java),
+            name = rs.getString("name"),
+            minSelect = rs.getInt("min_select"),
+            maxSelect = rs.getInt("max_select"),
+            options = emptyList(),
+        )
+
+    private fun optionsOf(groupIds: List<UUID>): Map<UUID, List<ModifierOptionView>> {
+        if (groupIds.isEmpty()) return emptyMap()
+        return jdbc
+            .sql(
+                """
+                SELECT id, group_id, name, price_delta FROM modifier_option
+                WHERE group_id = ANY (CAST(:groups AS uuid[])) AND status = 'ACTIVE'
+                ORDER BY display_order, name
+                """.trimIndent(),
+            ).param("groups", SqlArrays.uuids(groupIds))
+            .query { rs, _ ->
+                rs.getObject("group_id", UUID::class.java) to
+                    ModifierOptionView(
+                        id = rs.getObject("id", UUID::class.java),
+                        name = rs.getString("name"),
+                        priceDelta = rs.getBigDecimal("price_delta"),
+                    )
+            }.list()
+            .groupBy({ it.first }, { it.second })
+    }
 
     /**
      * Every item's modifier groups, in two queries rather than one join per item.
@@ -515,44 +678,18 @@ class MenuAdminRepository(
                     SELECT m.menu_item_id, g.id, g.name, g.min_select, g.max_select
                     FROM menu_item_modifier_group m
                     JOIN modifier_group g ON g.id = m.group_id
-                    WHERE m.menu_item_id = ANY (CAST(:items AS uuid[]))
+                    WHERE m.menu_item_id = ANY (CAST(:items AS uuid[])) AND g.status = 'ACTIVE'
                     ORDER BY g.name
                     """.trimIndent(),
                 ).param("items", SqlArrays.uuids(itemIds))
-                .query { rs, _ ->
-                    rs.getObject("menu_item_id", UUID::class.java) to
-                        ModifierGroupView(
-                            id = rs.getObject("id", UUID::class.java),
-                            name = rs.getString("name"),
-                            minSelect = rs.getInt("min_select"),
-                            maxSelect = rs.getInt("max_select"),
-                            options = emptyList(),
-                        )
-                }.list()
+                .query { rs, _ -> rs.getObject("menu_item_id", UUID::class.java) to mapGroup(rs) }
+                .list()
         if (links.isEmpty()) return emptyMap()
 
-        val optionsByGroup =
-            jdbc
-                .sql(
-                    """
-                    SELECT id, group_id, name, price_delta FROM modifier_option
-                    WHERE group_id = ANY (CAST(:groups AS uuid[]))
-                    ORDER BY name
-                    """.trimIndent(),
-                ).param("groups", SqlArrays.uuids(links.map { it.second.id }.distinct()))
-                .query { rs, _ ->
-                    rs.getObject("group_id", UUID::class.java) to
-                        ModifierOptionView(
-                            id = rs.getObject("id", UUID::class.java),
-                            name = rs.getString("name"),
-                            priceDelta = rs.getBigDecimal("price_delta"),
-                        )
-                }.list()
-                .groupBy({ it.first }, { it.second })
-
+        val options = optionsOf(links.map { it.second.id }.distinct())
         return links
             .groupBy({ it.first }, { it.second })
-            .mapValues { (_, groups) -> groups.map { it.copy(options = optionsByGroup[it.id].orEmpty()) } }
+            .mapValues { (_, groups) -> groups.map { it.copy(options = options[it.id].orEmpty()) } }
     }
 
     private fun sectionsOf(
@@ -560,7 +697,7 @@ class MenuAdminRepository(
         items: Map<UUID, List<MenuItemView>>,
     ): List<MenuSectionView> =
         jdbc
-            .sql("SELECT * FROM menu_section WHERE menu_id = :menu ORDER BY display_order, name")
+            .sql("SELECT * FROM menu_section WHERE menu_id = :menu AND status = 'ACTIVE' ORDER BY display_order, name")
             .param("menu", menuId)
             .query { rs, _ ->
                 val id = rs.getObject("id", UUID::class.java)

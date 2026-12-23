@@ -2,18 +2,26 @@ package com.reservario.ordering.api
 
 import com.reservario.contracts.ordering.v1.ApplyDiscountRequest
 import com.reservario.contracts.ordering.v1.BillingServiceGrpcKt
+import com.reservario.contracts.ordering.v1.BillingSettings
+import com.reservario.contracts.ordering.v1.GetBillingSettingsRequest
 import com.reservario.contracts.ordering.v1.GetBillsRequest
 import com.reservario.contracts.ordering.v1.GetBillsResponse
 import com.reservario.contracts.ordering.v1.GetReceiptRequest
+import com.reservario.contracts.ordering.v1.GetTakingsRequest
 import com.reservario.contracts.ordering.v1.IssueReceiptRequest
+import com.reservario.contracts.ordering.v1.RemoveDiscountRequest
 import com.reservario.contracts.ordering.v1.ReprintReceiptRequest
 import com.reservario.contracts.ordering.v1.SplitBillRequest
 import com.reservario.contracts.ordering.v1.TakePaymentRequest
+import com.reservario.contracts.ordering.v1.UpdateBillingSettingsRequest
 import com.reservario.ordering.api.OrderingProtos.toDecimal
+import com.reservario.ordering.api.OrderingProtos.toLocalDateOrNull
 import com.reservario.ordering.api.OrderingProtos.toUuidOrNull
 import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.ItemAssignment
 import com.reservario.ordering.application.OrderAppService
+import com.reservario.ordering.application.ReportAppService
+import com.reservario.ordering.domain.Discount
 import com.reservario.ordering.domain.DiscountKind
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.platform.core.error.DomainError
@@ -23,11 +31,13 @@ import java.math.BigDecimal
 import java.util.UUID
 import com.reservario.contracts.ordering.v1.Bill as ProtoBill
 import com.reservario.contracts.ordering.v1.Receipt as ProtoReceipt
+import com.reservario.contracts.ordering.v1.Takings as ProtoTakings
 
 @Component
 class BillingGrpcService(
     private val billing: BillingAppService,
     private val orders: OrderAppService,
+    private val reports: ReportAppService,
     private val caller: CallerResolver,
 ) : BillingServiceGrpcKt.BillingServiceCoroutineImplBase() {
     override suspend fun getBills(request: GetBillsRequest): GetBillsResponse =
@@ -49,7 +59,7 @@ class BillingGrpcService(
                         ItemAssignment(
                             billNo = it.billNo,
                             orderLineId = requireId(it.orderLineId.toUuidOrNull()),
-                            quantityShare = decimal(it.quantityShare, "quantityShare"),
+                            quantityShare = OrderingProtos.decimal(it.quantityShare, "quantityShare"),
                         )
                     },
                 )
@@ -59,19 +69,48 @@ class BillingGrpcService(
     override suspend fun applyDiscount(request: ApplyDiscountRequest): ProtoBill =
         mapDomainErrors {
             val sessionId = requireId(request.sessionId.toUuidOrNull())
-            val bill =
-                billing.applyDiscount(
-                    caller = caller.require(),
-                    sessionId = sessionId,
-                    billId = requireId(request.billId.toUuidOrNull()),
-                    orderLineId = request.orderLineId.toUuidOrNull(),
+            val discount =
+                Discount(
                     kind =
                         runCatching { DiscountKind.valueOf(request.kind) }
                             .getOrElse { throw DomainError.Invalid("kind", "Popust je PERCENT ili AMOUNT") },
-                    value = decimal(request.value, "value"),
-                    reason = request.reason,
+                    value = OrderingProtos.decimal(request.value, "value"),
+                    reason = request.reason.trim(),
+                    orderLineId = request.orderLineId.toUuidOrNull(),
                 )
-            single(sessionId, bill)
+            single(billing.applyDiscount(caller.require(), sessionId, requireId(request.billId.toUuidOrNull()), discount))
+        }
+
+    override suspend fun removeDiscount(request: RemoveDiscountRequest): GetBillsResponse =
+        mapDomainErrors {
+            val sessionId = requireId(request.sessionId.toUuidOrNull())
+            response(sessionId, billing.removeDiscount(caller.require(), sessionId, requireId(request.discountId.toUuidOrNull())))
+        }
+
+    override suspend fun getBillingSettings(request: GetBillingSettingsRequest): BillingSettings =
+        mapDomainErrors {
+            settings(billing.serviceCharge(caller.require(), requireId(request.restaurantId.toUuidOrNull())))
+        }
+
+    override suspend fun updateBillingSettings(request: UpdateBillingSettingsRequest): BillingSettings =
+        mapDomainErrors {
+            settings(
+                billing.setServiceCharge(
+                    caller.require(),
+                    requireId(request.restaurantId.toUuidOrNull()),
+                    OrderingProtos.decimal(request.serviceChargePercent, "serviceChargePercent"),
+                ),
+            )
+        }
+
+    private fun settings(serviceCharge: BigDecimal): BillingSettings =
+        BillingSettings.newBuilder().setServiceChargePercent(serviceCharge.toPlainString()).build()
+
+    override suspend fun getTakings(request: GetTakingsRequest): ProtoTakings =
+        mapDomainErrors {
+            val from = request.from.toLocalDateOrNull() ?: throw DomainError.Invalid("from", "Obavezan")
+            val to = request.to.toLocalDateOrNull() ?: throw DomainError.Invalid("to", "Obavezan")
+            OrderingProtos.takings(reports.takings(caller.require(), requireId(request.restaurantId.toUuidOrNull()), from, to))
         }
 
     override suspend fun takePayment(request: TakePaymentRequest): ProtoBill =
@@ -85,7 +124,7 @@ class BillingGrpcService(
                     tendered = if (request.hasTendered()) request.tendered.toDecimal() else null,
                     reference = request.reference.ifBlank { null },
                 )
-            single(bill.sessionId, bill)
+            single(bill)
         }
 
     override suspend fun issueReceipt(request: IssueReceiptRequest): ProtoReceipt =
@@ -103,38 +142,15 @@ class BillingGrpcService(
             OrderingProtos.receipt(billing.reprint(caller.require(), requireId(request.billId.toUuidOrNull())))
         }
 
-    /** Bill lines carry the item name and its share of the total, so a till can print them. */
     private fun response(
         sessionId: UUID,
         bills: List<BillRow>,
     ): GetBillsResponse {
         val session = orders.get(sessionId)
-        val names = session.allLines().associate { it.id to it.itemName }
-        return GetBillsResponse
-            .newBuilder()
-            .addAllBills(
-                bills.map { bill ->
-                    val totals =
-                        bill.lines.associate { assignment ->
-                            val line = session.allLines().first { it.id == assignment.orderLineId }
-                            assignment.orderLineId to line.gross(assignment.quantityShare)
-                        }
-                    OrderingProtos.bill(bill, names, totals)
-                },
-            ).build()
+        return GetBillsResponse.newBuilder().addAllBills(bills.map { OrderingProtos.bill(it, session) }).build()
     }
 
-    private fun single(
-        sessionId: UUID,
-        bill: BillRow,
-    ): ProtoBill = response(sessionId, listOf(bill)).getBills(0)
-
-    private fun decimal(
-        raw: String,
-        field: String,
-    ): BigDecimal =
-        runCatching { BigDecimal(raw) }
-            .getOrElse { throw DomainError.Invalid(field, "Neispravan broj: '$raw'") }
+    private fun single(bill: BillRow): ProtoBill = OrderingProtos.bill(bill, orders.get(bill.sessionId))
 
     private fun requireId(value: UUID?): UUID = value ?: throw DomainError.Invalid("id", "Obavezan")
 }

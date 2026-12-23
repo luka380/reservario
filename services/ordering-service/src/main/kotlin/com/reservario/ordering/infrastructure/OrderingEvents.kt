@@ -1,83 +1,34 @@
 package com.reservario.ordering.infrastructure
 
-import com.google.protobuf.Message
 import com.google.protobuf.Timestamp
-import com.reservario.contracts.common.v1.ActorRef
-import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.contracts.ordering.v1.BillChanged
 import com.reservario.contracts.ordering.v1.BillSplit
 import com.reservario.contracts.ordering.v1.CourseFired
 import com.reservario.contracts.ordering.v1.DiscountApplied
+import com.reservario.contracts.ordering.v1.OrderLineChanged
 import com.reservario.contracts.ordering.v1.OrderLineVoided
 import com.reservario.contracts.ordering.v1.OrderLinesAdded
 import com.reservario.contracts.ordering.v1.PaymentTaken
 import com.reservario.contracts.ordering.v1.ReceiptIssued
 import com.reservario.contracts.ordering.v1.SessionChanged
+import com.reservario.ordering.domain.Discount
 import com.reservario.ordering.domain.Money
-import com.reservario.platform.core.id.Uuid7
-import com.reservario.platform.grpc.CallContext
-import com.reservario.platform.messaging.OutboxRecord
+import com.reservario.platform.events.DomainEvents
 import com.reservario.platform.messaging.OutboxRepository
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.Clock
-import java.time.Instant
 import java.util.UUID
-import com.google.protobuf.Any as ProtoAny
 import com.reservario.contracts.common.v1.Money as ProtoMoney
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 import com.reservario.contracts.ordering.v1.TableSession as ProtoSession
 
+/** What happens at a table from sitting down to paying. */
 @Component
 class OrderingEvents(
-    private val outbox: OutboxRepository,
-    private val clock: Clock,
-) {
-    fun publish(
-        eventType: String,
-        restaurantId: UUID,
-        streamId: UUID,
-        payload: Message,
-    ) {
-        val now = Instant.now(clock)
-        val eventId = Uuid7.generate()
-        val envelope =
-            EventEnvelope
-                .newBuilder()
-                .setEventId(protoUuid(eventId))
-                .setEventType(eventType)
-                .setRestaurantId(protoUuid(restaurantId))
-                .setStreamId(protoUuid(streamId))
-                .setOccurredAt(
-                    Timestamp
-                        .newBuilder()
-                        .setSeconds(now.epochSecond)
-                        .setNanos(now.nano)
-                        .build(),
-                ).setActor(ActorRef.newBuilder().setDisplayName(CallContext.actorName().orEmpty()).build())
-                .setCorrelationId(protoUuid(CallContext.correlationId()))
-                .setPayload(ProtoAny.pack(payload))
-                .build()
-
-        outbox.stash(
-            OutboxRecord(
-                id = eventId,
-                aggregateType = "session",
-                aggregateId = streamId,
-                eventType = eventType,
-                topic = TOPIC,
-                partitionKey = restaurantId.toString(),
-                payload = envelope.toByteArray(),
-                headers = mapOf("correlationId" to CallContext.correlationId().toString()),
-            ),
-        )
-    }
-
-    private fun protoUuid(value: UUID): ProtoUuid = ProtoUuid.newBuilder().setValue(value.toString()).build()
-
-    companion object {
-        const val TOPIC = "reservario.ordering.events.v1"
-    }
-}
+    outbox: OutboxRepository,
+    clock: Clock,
+) : DomainEvents(outbox, clock, topic = "reservario.ordering.events.v1", aggregateType = "session")
 
 @Component
 class OrderingEventPublisher(
@@ -132,7 +83,29 @@ class OrderingEventPublisher(
                     .setRestaurantId(uuid(session.restaurantId))
                     .setSessionId(uuid(session.id))
                     .addAllItemNames(itemNames)
-                    .setTotal(money(total))
+                    .setTotal(money(total, session.currency))
+                    .build(),
+        )
+    }
+
+    fun lineChanged(
+        session: Session,
+        itemName: String,
+        previous: BigDecimal,
+        quantity: BigDecimal,
+    ) {
+        events.publish(
+            eventType = "order.line.changed",
+            restaurantId = session.restaurantId,
+            streamId = session.id,
+            payload =
+                OrderLineChanged
+                    .newBuilder()
+                    .setRestaurantId(uuid(session.restaurantId))
+                    .setSessionId(uuid(session.id))
+                    .setItemName(itemName)
+                    .setPreviousQuantity(previous.stripTrailingZeros().toPlainString())
+                    .setQuantity(quantity.stripTrailingZeros().toPlainString())
                     .build(),
         )
     }
@@ -197,77 +170,113 @@ class OrderingEventPublisher(
         )
     }
 
-    fun discountApplied(
-        restaurantId: UUID,
+    fun billOpened(
+        session: Session,
+        bill: BillRow,
+    ) = billChanged("bill.opened", session, bill)
+
+    fun billSettled(
+        session: Session,
+        bill: BillRow,
+    ) = billChanged("bill.settled", session, bill)
+
+    private fun billChanged(
+        eventType: String,
+        session: Session,
+        bill: BillRow,
+    ) = events.publish(
+        eventType = eventType,
+        restaurantId = session.restaurantId,
+        streamId = session.id,
+        payload =
+            BillChanged
+                .newBuilder()
+                .setRestaurantId(uuid(session.restaurantId))
+                .setSessionId(uuid(session.id))
+                .setBillId(uuid(bill.id))
+                .setBillNo(bill.billNo)
+                .setTotal(money(bill.totals.total, bill.currency))
+                .build(),
+    )
+
+    /** [change] is `applied` or `removed`. */
+    fun discount(
+        session: Session,
         billId: UUID,
-        kind: String,
-        value: String,
-        reason: String,
-    ) {
-        events.publish(
-            eventType = "discount.applied",
-            restaurantId = restaurantId,
-            streamId = billId,
-            payload =
-                DiscountApplied
-                    .newBuilder()
-                    .setRestaurantId(uuid(restaurantId))
-                    .setBillId(uuid(billId))
-                    .setKind(kind)
-                    .setValue(value)
-                    .setReason(reason)
-                    .build(),
-        )
-    }
+        discount: Discount,
+        change: String,
+    ) = events.publish(
+        eventType = "discount.$change",
+        restaurantId = session.restaurantId,
+        // Everything that happens to a table's money belongs to the table's own history.
+        streamId = session.id,
+        payload =
+            DiscountApplied
+                .newBuilder()
+                .setRestaurantId(uuid(session.restaurantId))
+                .setSessionId(uuid(session.id))
+                .setBillId(uuid(billId))
+                .setKind(discount.kind.name)
+                .setValue(discount.value.toPlainString())
+                .setReason(discount.reason)
+                .setItemName(
+                    session
+                        .allLines()
+                        .firstOrNull { it.id == discount.orderLineId }
+                        ?.itemName
+                        .orEmpty(),
+                ).build(),
+    )
 
     fun paymentTaken(
-        restaurantId: UUID,
+        session: Session,
         billId: UUID,
         method: String,
         amount: BigDecimal,
-    ) {
-        events.publish(
-            eventType = "payment.taken",
-            restaurantId = restaurantId,
-            streamId = billId,
-            payload =
-                PaymentTaken
-                    .newBuilder()
-                    .setRestaurantId(uuid(restaurantId))
-                    .setBillId(uuid(billId))
-                    .setMethod(method)
-                    .setAmount(money(amount))
-                    .build(),
-        )
-    }
+    ) = events.publish(
+        eventType = "payment.taken",
+        restaurantId = session.restaurantId,
+        streamId = session.id,
+        payload =
+            PaymentTaken
+                .newBuilder()
+                .setRestaurantId(uuid(session.restaurantId))
+                .setSessionId(uuid(session.id))
+                .setBillId(uuid(billId))
+                .setMethod(method)
+                .setAmount(money(amount, session.currency))
+                .build(),
+    )
 
-    fun receiptIssued(
-        restaurantId: UUID,
-        billId: UUID,
+    fun receipt(
+        session: Session,
+        bill: BillRow,
         number: String,
-        total: BigDecimal,
-    ) {
-        events.publish(
-            eventType = "receipt.issued",
-            restaurantId = restaurantId,
-            streamId = billId,
-            payload =
-                ReceiptIssued
-                    .newBuilder()
-                    .setRestaurantId(uuid(restaurantId))
-                    .setBillId(uuid(billId))
-                    .setReceiptNumber(number)
-                    .setTotal(money(total))
-                    .build(),
-        )
-    }
+        reprintCount: Int,
+    ) = events.publish(
+        eventType = if (reprintCount == 0) "receipt.issued" else "receipt.reprinted",
+        restaurantId = session.restaurantId,
+        streamId = session.id,
+        payload =
+            ReceiptIssued
+                .newBuilder()
+                .setRestaurantId(uuid(session.restaurantId))
+                .setSessionId(uuid(session.id))
+                .setBillId(uuid(bill.id))
+                .setReceiptNumber(number)
+                .setTotal(money(bill.totals.total, bill.currency))
+                .setReprintCount(reprintCount)
+                .build(),
+    )
 
     private fun uuid(value: UUID) = ProtoUuid.newBuilder().setValue(value.toString()).build()
 
-    private fun money(value: BigDecimal) =
-        ProtoMoney
-            .newBuilder()
-            .setAmountMinor(Money.toMinor(value))
-            .setCurrency("RSD")
-            .build()
+    private fun money(
+        value: BigDecimal,
+        currency: String,
+    ) = ProtoMoney
+        .newBuilder()
+        .setAmountMinor(Money.toMinor(value))
+        .setCurrency(currency)
+        .build()
 }

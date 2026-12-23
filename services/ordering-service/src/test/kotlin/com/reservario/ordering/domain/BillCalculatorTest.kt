@@ -29,7 +29,17 @@ class BillCalculatorTest {
         modifiers = modifiers,
     )
 
-    private fun whole(vararg lines: OrderLine) = lines.map { it to it.quantity }
+    private fun whole(vararg lines: OrderLine) = lines.map { BilledLine(it, it.quantity, it.gross()) }
+
+    private val first = UUID.randomUUID()
+    private val second = UUID.randomUUID()
+    private val third = UUID.randomUUID()
+
+    private fun share(
+        bill: UUID,
+        line: OrderLine,
+        quantity: String,
+    ) = BillShare(bill, line.id, BigDecimal(quantity))
 
     @Test
     fun `a single item totals to its menu price`() {
@@ -116,8 +126,12 @@ class BillCalculatorTest {
 
         val totals =
             BillCalculator.totals(
-                whole(discounted, other),
-                discounts = listOf(Discount(DiscountKind.AMOUNT, Money.of("100.00"), "Greška u kuhinji", discounted.id)),
+                BillAllocator
+                    .allocate(
+                        lines = listOf(discounted, other),
+                        shares = listOf(share(first, discounted, "1"), share(first, other, "1")),
+                        discounts = listOf(Discount(DiscountKind.AMOUNT, Money.of("100.00"), "Greška u kuhinji", discounted.id)),
+                    ).getValue(first),
             )
 
         assertEquals(Money.of("1100.00"), totals.total)
@@ -149,9 +163,44 @@ class BillCalculatorTest {
     fun `a share of a line is charged proportionally`() {
         val bottle = line(name = "Vino", price = "2400.00", quantity = "1")
 
-        val totals = BillCalculator.totals(listOf(bottle to BigDecimal("0.5")))
+        val halves = BillAllocator.allocate(listOf(bottle), listOf(share(first, bottle, "0.5"), share(second, bottle, "0.5")), emptyList())
 
-        assertEquals(Money.of("1200.00"), totals.total, "half a shared bottle")
+        assertEquals(Money.of("1200.00"), BillCalculator.totals(halves.getValue(first)).total, "half a shared bottle")
+        assertEquals(Money.of("1200.00"), BillCalculator.totals(halves.getValue(second)).total)
+    }
+
+    @Test
+    fun `three thirds of a dish cost what the dish costs`() {
+        val dish = line(price = "100.00")
+        val shares = listOf(share(first, dish, "0.333334"), share(second, dish, "0.333333"), share(third, dish, "0.333333"))
+
+        val gross =
+            BillAllocator
+                .allocate(listOf(dish), shares, emptyList())
+                .values
+                .flatten()
+                .map { it.gross }
+
+        assertEquals(Money.of("100.00"), gross.reduce(BigDecimal::add))
+    }
+
+    @Test
+    fun `an amount off a line that is on two bills is taken off once`() {
+        val dish = line(price = "600.00")
+        val off = Discount(DiscountKind.AMOUNT, Money.of("100.00"), "Hladno", dish.id)
+
+        val divided = BillAllocator.allocate(listOf(dish), listOf(share(first, dish, "0.5"), share(second, dish, "0.5")), listOf(off))
+
+        assertEquals(listOf(Money.of("50.00"), Money.of("50.00")), divided.values.map { it.single().discount })
+    }
+
+    @Test
+    fun `what no bill has claimed yet is not charged to the ones that have`() {
+        val beers = line(price = "200.00", quantity = "3")
+
+        val claimed = BillAllocator.allocate(listOf(beers), listOf(share(first, beers, "2")), emptyList())
+
+        assertEquals(Money.of("400.00"), claimed.getValue(first).single().gross)
     }
 
     @Test

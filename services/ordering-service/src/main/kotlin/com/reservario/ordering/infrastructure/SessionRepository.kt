@@ -2,9 +2,11 @@ package com.reservario.ordering.infrastructure
 
 import com.reservario.ordering.domain.LineModifier
 import com.reservario.ordering.domain.LineStatus
+import com.reservario.ordering.domain.Money
 import com.reservario.ordering.domain.OrderLine
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.core.sql.SqlArrays
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.math.BigDecimal
@@ -34,6 +36,9 @@ data class Session(
     val openedAt: Instant,
     val closedAt: Instant?,
     val version: Int,
+    val currency: String = Money.DEFAULT_CURRENCY,
+    /** The guests have asked to pay. */
+    val billRequested: Boolean = false,
     val tables: List<SessionTable> = emptyList(),
     val orders: List<SessionOrder> = emptyList(),
 ) {
@@ -87,7 +92,7 @@ class SessionRepository(
         reservationId: UUID,
     ): Session? =
         jdbc
-            .sql("SELECT * FROM table_session WHERE restaurant_id = :restaurant AND reservation_id = :id")
+            .sql("$SESSIONS WHERE s.restaurant_id = :restaurant AND s.reservation_id = :id")
             .param("restaurant", restaurantId)
             .param("id", reservationId)
             .query(::mapSession)
@@ -97,7 +102,7 @@ class SessionRepository(
 
     fun find(id: UUID): Session? =
         jdbc
-            .sql("SELECT * FROM table_session WHERE id = :id")
+            .sql("$SESSIONS WHERE s.id = :id")
             .param("id", id)
             .query(::mapSession)
             .optional()
@@ -106,15 +111,73 @@ class SessionRepository(
 
     fun require(id: UUID): Session = find(id) ?: throw DomainError.NotFound("session", id.toString())
 
+    /**
+     * The table, for changing it.
+     *
+     * Holds the row until the transaction ends. Two people at two tills otherwise each work out
+     * the same bill from what was there before the other one touched it.
+     */
     fun requireOpen(id: UUID): Session {
+        lock(id)
         val session = require(id)
         if (session.status != "OPEN") throw DomainError.Conflict("Sto je već zatvoren")
         return session
     }
 
+    fun lock(id: UUID) {
+        jdbc
+            .sql("SELECT id FROM table_session WHERE id = :id FOR UPDATE")
+            .param("id", id)
+            .query(UUID::class.java)
+            .optional()
+    }
+
+    /** Makes seatings at one restaurant take turns, so that a table is not opened twice at once. */
+    fun lockFloor(restaurantId: UUID) {
+        jdbc
+            .sql("SELECT pg_advisory_xact_lock(hashtextextended(:restaurant, 0))")
+            .param("restaurant", restaurantId.toString())
+            .query { _, _ -> true }
+            .list()
+    }
+
+    /** Which of [unitIds] somebody is already sitting at, by label. */
+    fun takenBy(
+        restaurantId: UUID,
+        unitIds: List<UUID>,
+        exceptSession: UUID? = null,
+    ): List<String> =
+        jdbc
+            .sql(
+                """
+                SELECT DISTINCT u.table_label FROM table_session_unit u
+                JOIN table_session s ON s.id = u.session_id
+                WHERE s.restaurant_id = :restaurant AND s.status = 'OPEN'
+                  AND u.table_unit_id = ANY(CAST(:units AS uuid[]))
+                  AND s.id IS DISTINCT FROM CAST(:except AS uuid)
+                ORDER BY u.table_label
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .param("units", SqlArrays.uuids(unitIds))
+            .param("except", exceptSession)
+            .query(String::class.java)
+            .list()
+            .filterNotNull()
+
+    fun setBillRequested(
+        id: UUID,
+        at: Instant?,
+    ) {
+        jdbc
+            .sql("UPDATE table_session SET bill_requested_at = :at, version = version + 1 WHERE id = :id")
+            .param("id", id)
+            .param("at", at?.let(Timestamp::from))
+            .update()
+    }
+
     fun openSessions(restaurantId: UUID): List<Session> =
         jdbc
-            .sql("SELECT * FROM table_session WHERE restaurant_id = :restaurant AND status = 'OPEN' ORDER BY opened_at")
+            .sql("$SESSIONS WHERE s.restaurant_id = :restaurant AND s.status = 'OPEN' ORDER BY s.opened_at")
             .param("restaurant", restaurantId)
             .query(::mapSession)
             .list()
@@ -131,6 +194,11 @@ class SessionRepository(
                 WHERE id = :id AND status = 'OPEN'
                 """.trimIndent(),
             ).param("id", id)
+            .param("at", Timestamp.from(at))
+            .update()
+        jdbc
+            .sql("UPDATE pos_order SET status = 'CLOSED', closed_at = :at WHERE session_id = :id AND status = 'OPEN'")
+            .param("id", id)
             .param("at", Timestamp.from(at))
             .update()
     }
@@ -215,17 +283,12 @@ class SessionRepository(
 
     fun updateLine(
         lineId: UUID,
-        quantity: BigDecimal?,
+        quantity: BigDecimal,
         note: String?,
     ) {
         jdbc
-            .sql(
-                """
-                UPDATE order_line
-                SET quantity = coalesce(:quantity, quantity), note = coalesce(:note, note)
-                WHERE id = :id AND status <> 'VOID'
-                """.trimIndent(),
-            ).param("id", lineId)
+            .sql("UPDATE order_line SET quantity = :quantity, note = :note WHERE id = :id AND status <> 'VOID'")
+            .param("id", lineId)
             .param("quantity", quantity)
             .param("note", note)
             .update()
@@ -276,22 +339,6 @@ class SessionRepository(
             .param("course", courseNo)
             .update()
 
-    fun lineBelongsToSession(
-        sessionId: UUID,
-        lineId: UUID,
-    ): Boolean =
-        jdbc
-            .sql(
-                """
-                SELECT count(*) FROM order_line l
-                JOIN pos_order o ON o.id = l.order_id
-                WHERE l.id = :line AND o.session_id = :session
-                """.trimIndent(),
-            ).param("line", lineId)
-            .param("session", sessionId)
-            .query(Int::class.java)
-            .single() > 0
-
     /**
      * Fills sessions out with their tables and the orders placed at them.
      *
@@ -300,7 +347,7 @@ class SessionRepository(
      */
     private fun hydrate(sessions: List<Session>): List<Session> {
         if (sessions.isEmpty()) return emptyList()
-        val ids = sessions.joinToString(prefix = "{", postfix = "}") { it.id.toString() }
+        val ids = SqlArrays.uuids(sessions.map { it.id })
         val tables = tablesOf(ids)
         val orders = ordersOf(ids)
         return sessions.map { it.copy(tables = tables[it.id].orEmpty(), orders = orders[it.id].orEmpty()) }
@@ -404,5 +451,14 @@ class SessionRepository(
         openedAt = rs.getTimestamp("opened_at").toInstant(),
         closedAt = rs.getTimestamp("closed_at")?.toInstant(),
         version = rs.getInt("version"),
+        currency = rs.getString("currency"),
+        billRequested = rs.getTimestamp("bill_requested_at") != null,
     )
+
+    private companion object {
+        /** A sitting is charged in its restaurant's currency. */
+        const val SESSIONS =
+            "SELECT s.*, coalesce(r.currency, '${Money.DEFAULT_CURRENCY}') AS currency " +
+                "FROM table_session s LEFT JOIN rep_restaurant r ON r.id = s.restaurant_id"
+    }
 }

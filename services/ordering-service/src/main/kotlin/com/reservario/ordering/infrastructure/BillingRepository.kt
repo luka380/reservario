@@ -17,6 +17,8 @@ import java.util.UUID
 data class BillLineRow(
     val orderLineId: UUID,
     val quantityShare: BigDecimal,
+    /** What this share of the line comes to. Filled in where the whole table is known. */
+    val gross: BigDecimal = Money.ZERO,
 )
 
 data class PaymentRow(
@@ -35,9 +37,15 @@ data class BillRow(
     val billNo: Int,
     val status: String,
     val totals: BillTotals,
+    val currency: String = Money.DEFAULT_CURRENCY,
+    val receiptIssued: Boolean = false,
     val lines: List<BillLineRow> = emptyList(),
     val payments: List<PaymentRow> = emptyList(),
+    /** Those on the bill itself and those on a line that is on it. */
+    val discounts: List<Discount> = emptyList(),
 ) {
+    val isOpen: Boolean get() = status == "OPEN"
+
     fun paid(): BigDecimal = payments.fold(Money.ZERO) { running, payment -> running.add(payment.amount) }
 
     fun outstanding(): BigDecimal = totals.total.subtract(paid()).max(Money.ZERO)
@@ -50,13 +58,15 @@ class BillingRepository(
     fun createBill(
         sessionId: UUID,
         billNo: Int,
+        currency: String,
     ): UUID {
         val id = Uuid7.generate()
         jdbc
-            .sql("INSERT INTO bill (id, session_id, bill_no) VALUES (:id, :session, :no)")
+            .sql("INSERT INTO bill (id, session_id, bill_no, currency) VALUES (:id, :session, :no, :currency)")
             .param("id", id)
             .param("session", sessionId)
             .param("no", billNo)
+            .param("currency", currency)
             .update()
         return id
     }
@@ -153,9 +163,15 @@ class BillingRepository(
                 .list()
                 .groupBy({ it.first }, { it.second })
 
+        val discounts = discountsOf(sessionId)
+
         return jdbc
-            .sql("SELECT * FROM bill WHERE session_id = :session ORDER BY bill_no")
-            .param("session", sessionId)
+            .sql(
+                """
+                SELECT b.*, EXISTS (SELECT 1 FROM receipt r WHERE r.bill_id = b.id) AS receipt_issued
+                FROM bill b WHERE b.session_id = :session ORDER BY b.bill_no
+                """.trimIndent(),
+            ).param("session", sessionId)
             .query { rs, _ ->
                 val id = rs.getObject("id", UUID::class.java)
                 BillRow(
@@ -171,8 +187,11 @@ class BillingRepository(
                             serviceCharge = rs.getBigDecimal("service_charge"),
                             total = rs.getBigDecimal("total"),
                         ),
+                    currency = rs.getString("currency"),
+                    receiptIssued = rs.getBoolean("receipt_issued"),
                     lines = lines[id].orEmpty(),
                     payments = payments[id].orEmpty(),
+                    discounts = discounts[id].orEmpty(),
                 )
             }.list()
     }
@@ -201,7 +220,7 @@ class BillingRepository(
                 INSERT INTO discount (id, restaurant_id, bill_id, order_line_id, kind, value, reason, authorized_by)
                 VALUES (:id, :restaurant, :bill, :line, :kind, :value, :reason, :by)
                 """.trimIndent(),
-            ).param("id", Uuid7.generate())
+            ).param("id", discount.id)
             .param("restaurant", restaurantId)
             .param("bill", billId)
             .param("line", orderLineId)
@@ -212,23 +231,74 @@ class BillingRepository(
             .update()
     }
 
-    fun discountsFor(billId: UUID): List<Discount> =
+    private fun discountsOf(sessionId: UUID): Map<UUID, List<Discount>> =
         jdbc
             .sql(
                 """
-                SELECT * FROM discount
-                WHERE bill_id = :bill
-                   OR order_line_id IN (SELECT order_line_id FROM bill_line WHERE bill_id = :bill)
+                SELECT DISTINCT b.id AS on_bill, d.id, d.kind, d.value, d.reason, d.order_line_id
+                FROM bill b
+                LEFT JOIN bill_line bl ON bl.bill_id = b.id
+                JOIN discount d ON d.bill_id = b.id OR d.order_line_id = bl.order_line_id
+                WHERE b.session_id = :session AND d.status = 'ACTIVE'
+                ORDER BY d.id
                 """.trimIndent(),
-            ).param("bill", billId)
+            ).param("session", sessionId)
             .query { rs, _ ->
-                Discount(
-                    kind = DiscountKind.valueOf(rs.getString("kind")),
-                    value = rs.getBigDecimal("value"),
-                    reason = rs.getString("reason"),
-                    orderLineId = rs.getObject("order_line_id", UUID::class.java),
-                )
+                rs.getObject("on_bill", UUID::class.java) to
+                    Discount(
+                        id = rs.getObject("id", UUID::class.java),
+                        kind = DiscountKind.valueOf(rs.getString("kind")),
+                        value = rs.getBigDecimal("value"),
+                        reason = rs.getString("reason"),
+                        orderLineId = rs.getObject("order_line_id", UUID::class.java),
+                    )
             }.list()
+            .groupBy({ it.first }, { it.second })
+
+    fun revokeDiscount(
+        id: UUID,
+        by: UUID,
+        at: Instant,
+    ) {
+        jdbc
+            .sql("UPDATE discount SET status = 'REVOKED', revoked_by = :by, revoked_at = :at WHERE id = :id AND status = 'ACTIVE'")
+            .param("id", id)
+            .param("by", by)
+            .param("at", Timestamp.from(at))
+            .update()
+    }
+
+    fun serviceChargePercent(restaurantId: UUID): BigDecimal =
+        jdbc
+            .sql("SELECT service_charge_percent FROM billing_settings WHERE restaurant_id = :restaurant")
+            .param("restaurant", restaurantId)
+            .query(BigDecimal::class.java)
+            .optional()
+            .orElse(BigDecimal.ZERO)
+
+    fun saveServiceCharge(
+        restaurantId: UUID,
+        percent: BigDecimal,
+    ) {
+        jdbc
+            .sql(
+                """
+                INSERT INTO billing_settings (restaurant_id, service_charge_percent) VALUES (:restaurant, :percent)
+                ON CONFLICT (restaurant_id) DO UPDATE SET service_charge_percent = excluded.service_charge_percent
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .param("percent", percent)
+            .update()
+    }
+
+    /** Makes two tills printing one bill's receipt take turns. */
+    fun lockBill(billId: UUID) {
+        jdbc
+            .sql("SELECT id FROM bill WHERE id = :id FOR UPDATE")
+            .param("id", billId)
+            .query(UUID::class.java)
+            .optional()
+    }
 
     fun recordPayment(
         billId: UUID,

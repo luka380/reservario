@@ -12,6 +12,7 @@ import java.math.RoundingMode
  */
 object Money {
     const val SCALE = 2
+    const val DEFAULT_CURRENCY = "RSD"
 
     /**
      * Working precision for intermediate arithmetic.
@@ -21,6 +22,8 @@ object Money {
      * to pay.
      */
     private const val WORKING_SCALE = SCALE + 6
+
+    private const val QUANTITY_SCALE = 6
 
     val ZERO: BigDecimal = BigDecimal.ZERO.setScale(SCALE)
     private val HUNDRED = BigDecimal("100")
@@ -65,14 +68,28 @@ object Money {
     fun divide(
         amount: BigDecimal,
         ways: Int,
+    ): List<BigDecimal> = divide(amount, ways, SCALE)
+
+    /** The same for how much of a dish goes on each bill, which is counted more finely than money. */
+    fun divideQuantity(
+        quantity: BigDecimal,
+        ways: Int,
+    ): List<BigDecimal> = divide(quantity, ways, QUANTITY_SCALE)
+
+    private fun divide(
+        amount: BigDecimal,
+        ways: Int,
+        scale: Int,
     ): List<BigDecimal> {
         require(ways >= 1) { "cannot split into $ways ways" }
-        val base = amount.divide(BigDecimal(ways), SCALE, RoundingMode.DOWN)
-        val distributed = base.multiply(BigDecimal(ways))
-        val remainderUnits = toMinor(amount.subtract(distributed)).toInt()
-        return (0 until ways).map { index ->
-            if (index < remainderUnits) base.add(ofMinor(1)) else base
-        }
+        val base = amount.divide(BigDecimal(ways), scale, RoundingMode.DOWN)
+        val smallest = BigDecimal.ONE.movePointLeft(scale)
+        val extra =
+            amount
+                .subtract(base.multiply(BigDecimal(ways)))
+                .divide(smallest, 0, RoundingMode.HALF_UP)
+                .toInt()
+        return (0 until ways).map { index -> if (index < extra) base.add(smallest) else base }
     }
 
     /**

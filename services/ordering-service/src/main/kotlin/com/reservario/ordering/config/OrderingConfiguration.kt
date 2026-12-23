@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.data.mongodb.core.convert.MongoCustomConversions
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory
 import org.springframework.kafka.core.ConsumerFactory
@@ -44,6 +45,11 @@ class OrderingConfiguration {
 
     @Bean
     fun objectMapper(): ObjectMapper = jacksonMapperBuilder().build()
+
+    /** Prices keep their two decimals in MongoDB instead of becoming text or a float. */
+    @Bean
+    fun mongoConversions(): MongoCustomConversions =
+        MongoCustomConversions.create { it.bigDecimal(MongoCustomConversions.BigDecimalRepresentation.DECIMAL128) }
 
     @Bean
     fun outboxRepository(jdbc: JdbcClient) = OutboxRepository(jdbc)

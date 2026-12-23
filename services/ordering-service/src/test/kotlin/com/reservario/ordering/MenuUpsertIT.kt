@@ -1,6 +1,9 @@
 package com.reservario.ordering
 
+import com.reservario.ordering.domain.PriceList
+import com.reservario.ordering.infrastructure.HouseReplica
 import com.reservario.ordering.infrastructure.MenuAdminRepository
+import com.reservario.ordering.infrastructure.MenuHeader
 import com.reservario.ordering.infrastructure.MenuRepository
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.testing.Containers
@@ -8,6 +11,7 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -28,7 +32,7 @@ import kotlin.test.assertTrue
 class MenuUpsertIT {
     private val dataSource = Containers.migrated("menu_upsert_it", "classpath:db/shared", "classpath:db/migration")
     private val jdbc = JdbcClient.create(dataSource)
-    private val menus = MenuAdminRepository(jdbc, MenuRepository(jdbc))
+    private val menus = MenuAdminRepository(jdbc, MenuRepository(jdbc, HouseReplica(jdbc)), HouseReplica(jdbc))
     private val restaurantId = UUID.randomUUID()
 
     @Test
@@ -85,7 +89,7 @@ class MenuUpsertIT {
     fun `an item carries the modifier groups a till must offer`() {
         val menu = TestMenu(jdbc).also { it.seed() }
 
-        val view = menus.view(menu.restaurantId, menu.menuId, java.time.Instant.now(), includeUnavailable = true)
+        val view = menus.view(menu.restaurantId, MenuHeader(menu.menuId, "Glavni meni", "ACTIVE"), Instant.now())
         val withGroups = view.sections.flatMap { it.items }.filter { it.modifierGroups.isNotEmpty() }
 
         assertTrue(withGroups.isNotEmpty(), "the seeded menu has an item with modifiers")
@@ -112,8 +116,8 @@ class MenuUpsertIT {
 
     @Test
     fun `naming the same price list twice updates it`() {
-        val first = menus.upsertPriceList(restaurantId, null, "Redovne cene", 10, null, null)
-        val second = menus.upsertPriceList(restaurantId, null, "Redovne cene", 20, null, null)
+        val first = menus.upsertPriceList(restaurantId, null, PriceList(UUID.randomUUID(), "Redovne cene", 10))
+        val second = menus.upsertPriceList(restaurantId, null, PriceList(UUID.randomUUID(), "Redovne cene", 20))
 
         assertEquals(first, second)
         assertEquals(
@@ -135,12 +139,12 @@ class MenuUpsertIT {
     fun `another restaurant's menu cannot be changed by naming its ids`() {
         val theirs = TestMenu(jdbc).also { it.seed() }
         val item = theirs.item("Pljeskavica")
-        val before = menus.view(theirs.restaurantId, theirs.menuId, java.time.Instant.now(), includeUnavailable = true)
+        val before = menus.view(theirs.restaurantId, MenuHeader(theirs.menuId, "Glavni meni", "ACTIVE"), Instant.now())
 
         assertFailsWith<DomainError.NotFound> { menus.setAvailability(restaurantId, item, available = false) }
         assertFailsWith<DomainError.NotFound> { menus.retireItem(restaurantId, item) }
         assertFailsWith<DomainError.NotFound> {
-            menus.setPrice(restaurantId, item, theirs.priceListId, BigDecimal.ONE, java.time.Instant.now())
+            menus.setPrice(restaurantId, item, theirs.priceListId, BigDecimal.ONE, Instant.now())
         }
         assertFailsWith<DomainError.NotFound> { menus.upsertSection(restaurantId, theirs.menuId, null, "Tuđe", 1) }
         assertFailsWith<DomainError.NotFound> {
@@ -150,10 +154,10 @@ class MenuUpsertIT {
             menus.upsertTaxRate(restaurantId, theirs.pdv20, "Preuzeto", BigDecimal.ZERO, isDefault = false)
         }
         assertFailsWith<DomainError.NotFound> {
-            menus.upsertPriceList(restaurantId, theirs.priceListId, "Preuzeto", 1, null, null)
+            menus.upsertPriceList(restaurantId, theirs.priceListId, PriceList(theirs.priceListId, "Preuzeto", 1))
         }
 
-        val after = menus.view(theirs.restaurantId, theirs.menuId, java.time.Instant.now(), includeUnavailable = true)
+        val after = menus.view(theirs.restaurantId, MenuHeader(theirs.menuId, "Glavni meni", "ACTIVE"), Instant.now())
         assertEquals(before, after)
     }
 
@@ -163,7 +167,7 @@ class MenuUpsertIT {
         val item = menu.item("Pljeskavica")
 
         menus.setAvailability(menu.restaurantId, item, available = false)
-        menus.setPrice(menu.restaurantId, item, menu.priceListId, BigDecimal("650.00"), java.time.Instant.now())
+        menus.setPrice(menu.restaurantId, item, menu.priceListId, BigDecimal("650.00"), Instant.now())
         menus.retireItem(menu.restaurantId, item)
 
         assertEquals(
