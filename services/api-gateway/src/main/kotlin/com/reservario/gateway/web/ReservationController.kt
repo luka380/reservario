@@ -11,15 +11,20 @@ import com.reservario.contracts.reservation.v1.GetReservationRequest
 import com.reservario.contracts.reservation.v1.HoldSlotRequest
 import com.reservario.contracts.reservation.v1.ListGuestsRequest
 import com.reservario.contracts.reservation.v1.ListReservationsRequest
+import com.reservario.contracts.reservation.v1.LookupReservationRequest
 import com.reservario.contracts.reservation.v1.MarkNoShowRequest
 import com.reservario.contracts.reservation.v1.ModifyReservationRequest
+import com.reservario.contracts.reservation.v1.NotifyTableReadyRequest
+import com.reservario.contracts.reservation.v1.ReinstateReservationRequest
 import com.reservario.contracts.reservation.v1.ReleaseBlockRequest
 import com.reservario.contracts.reservation.v1.ReleaseHoldRequest
 import com.reservario.contracts.reservation.v1.SearchAvailabilityRequest
 import com.reservario.contracts.reservation.v1.SeatReservationRequest
+import com.reservario.contracts.reservation.v1.SeatWalkInRequest
 import com.reservario.contracts.reservation.v1.UpsertGuestRequest
 import com.reservario.gateway.client.ServiceClients
 import com.reservario.gateway.security.Permissions
+import com.reservario.gateway.security.callerOrGuest
 import com.reservario.gateway.security.currentCaller
 import com.reservario.gateway.security.requireCaller
 import org.springframework.http.ResponseEntity
@@ -36,9 +41,8 @@ import org.springframework.web.bind.annotation.RestController
 /**
  * Availability and reservations.
  *
- * Searching for a table is open to anyone — that is the front page of the site. Everything
- * that writes needs a caller, and the writes staff perform on a guest's behalf need a
- * permission on top.
+ * Looking for a table and booking one is open to anyone; an account only saves typing. Whose
+ * booking it is, and who else may touch it, is for reservation-service to say: it has the row.
  */
 @RestController
 @RequestMapping("/api")
@@ -50,8 +54,7 @@ class ReservationController(
     /**
      * What is free, for a party of N, on a given day.
      *
-     * The reply names its own source — cache, projection or database — because that is the
-     * three-tier read path this system was built to demonstrate, and hiding it would waste it.
+     * The reply says where it came from: cache, projection or database.
      */
     @GetMapping("/restaurants/{restaurantId}/availability")
     suspend fun availability(
@@ -136,14 +139,14 @@ class ReservationController(
         @PathVariable restaurantId: String,
         @RequestBody body: String,
     ): ResponseEntity<String> {
-        permissions.require("reservation:create", restaurantId)
+        val caller = callerOrGuest()
         return json.created(
             clients.reservationService.createReservation(
                 json
                     .parse(body, CreateReservationRequest.newBuilder())
                     .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
                     .build(),
-                currentCaller().metadata(),
+                caller.metadata(),
             ),
         )
     }
@@ -191,11 +194,12 @@ class ReservationController(
         )
     }
 
-    /** By id for staff, by code for the guest who has the confirmation in their inbox. */
+    /** For whoever has an account: their own booking, or one at a restaurant they work for. */
     @GetMapping("/reservations/{idOrCode}")
     suspend fun get(
         @PathVariable idOrCode: String,
     ): ResponseEntity<String> {
+        requireCaller()
         val request =
             GetReservationRequest.newBuilder().apply {
                 if (runCatching { java.util.UUID.fromString(idOrCode) }.isSuccess) {
@@ -207,42 +211,48 @@ class ReservationController(
         return json.ok(clients.reservationService.getReservation(request.build(), currentCaller().metadata()))
     }
 
+    /** For whoever has only the code: it takes something else about the booking as well. */
+    @PostMapping("/reservations/lookup")
+    suspend fun lookup(
+        @RequestBody body: String,
+    ): ResponseEntity<String> =
+        json.ok(
+            clients.reservationService.lookupReservation(
+                json.parse(body, LookupReservationRequest.newBuilder()).build(),
+                currentCaller().metadata(),
+            ),
+        )
+
     @PutMapping("/reservations/{id}")
     suspend fun modify(
         @PathVariable id: String,
         @RequestBody body: String,
     ): ResponseEntity<String> {
-        requireCaller()
+        val caller = callerOrGuest()
         return json.ok(
             clients.reservationService.modifyReservation(
                 json
                     .parse(body, ModifyReservationRequest.newBuilder())
                     .setId(Params.uuid(id))
                     .build(),
-                currentCaller().metadata(),
+                caller.metadata(),
             ),
         )
     }
 
-    /**
-     * Cancelling is left to reservation-service to authorise.
-     *
-     * A guest may cancel their own booking and nobody else's, which needs the reservation
-     * row to decide. The gateway only insists that somebody is signed in.
-     */
     @PostMapping("/reservations/{id}/cancel")
     suspend fun cancel(
         @PathVariable id: String,
         @RequestBody(required = false) body: String?,
     ): ResponseEntity<String> {
-        requireCaller()
+        val caller = callerOrGuest()
         return json.ok(
             clients.reservationService.cancelReservation(
                 json
                     .parse(body, CancelReservationRequest.newBuilder())
                     .setId(Params.uuid(id))
                     .build(),
-                currentCaller().metadata(),
+                caller.metadata(),
             ),
         )
     }
@@ -286,7 +296,52 @@ class ReservationController(
         )
     }
 
-    /** Moving a party to different tables, including a merge of two into one. */
+    /** Takes a no-show back: they came after all, or somebody pressed the wrong button. */
+    @PostMapping("/reservations/{id}/reinstate")
+    suspend fun reinstate(
+        @PathVariable id: String,
+    ): ResponseEntity<String> {
+        requireCaller()
+        return json.ok(
+            clients.reservationService.reinstateReservation(
+                ReinstateReservationRequest.newBuilder().setId(Params.uuid(id)).build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @PostMapping("/reservations/{id}/table-ready")
+    suspend fun tableReady(
+        @PathVariable id: String,
+    ): ResponseEntity<String> {
+        requireCaller()
+        return json.ok(
+            clients.reservationService.notifyTableReady(
+                NotifyTableReadyRequest.newBuilder().setId(Params.uuid(id)).build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    /** Seats people who came without a booking. */
+    @PostMapping("/restaurants/{restaurantId}/walk-ins")
+    suspend fun walkIn(
+        @PathVariable restaurantId: String,
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        permissions.require("reservation:seat", restaurantId)
+        return json.created(
+            clients.reservationService.seatWalkIn(
+                json
+                    .parse(body, SeatWalkInRequest.newBuilder())
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    /** Moving a party to different tables, including a merge of two into one. Their bill follows them. */
     @PostMapping("/reservations/{id}/tables")
     suspend fun assignTables(
         @PathVariable id: String,

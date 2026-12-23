@@ -1,13 +1,17 @@
 package com.reservario.gateway.web
 
 import com.reservario.contracts.common.v1.PageRequest
+import com.reservario.contracts.restaurant.v1.AddPhotoRequest
 import com.reservario.contracts.restaurant.v1.CreateRestaurantRequest
 import com.reservario.contracts.restaurant.v1.DefineCombinationRequest
 import com.reservario.contracts.restaurant.v1.FloorPlanRequest
+import com.reservario.contracts.restaurant.v1.GetPhotoRequest
 import com.reservario.contracts.restaurant.v1.GetRestaurantRequest
+import com.reservario.contracts.restaurant.v1.ListPhotosRequest
 import com.reservario.contracts.restaurant.v1.ListRestaurantsRequest
 import com.reservario.contracts.restaurant.v1.RetireAreaRequest
 import com.reservario.contracts.restaurant.v1.RetireCombinationRequest
+import com.reservario.contracts.restaurant.v1.RetirePhotoRequest
 import com.reservario.contracts.restaurant.v1.RetireTableRequest
 import com.reservario.contracts.restaurant.v1.SetTableStatusRequest
 import com.reservario.contracts.restaurant.v1.SplitTableRequest
@@ -18,6 +22,9 @@ import com.reservario.contracts.restaurant.v1.UpsertTableRequest
 import com.reservario.gateway.client.ServiceClients
 import com.reservario.gateway.security.Permissions
 import com.reservario.gateway.security.currentCaller
+import com.reservario.gateway.security.requireCaller
+import org.springframework.http.CacheControl
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -28,6 +35,8 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Duration
+import java.util.UUID
 
 /**
  * Restaurants and their floor plan.
@@ -62,6 +71,22 @@ class RestaurantController(
             ),
         )
 
+    /** Where the caller works, and what they own, published or not. */
+    @GetMapping("/mine")
+    suspend fun mine(): ResponseEntity<String> {
+        requireCaller()
+        return json.ok(
+            clients.restaurantService.listRestaurants(
+                ListRestaurantsRequest
+                    .newBuilder()
+                    .setMine(true)
+                    .setPage(PageRequest.newBuilder().setSize(MOST_WORKPLACES))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
     /** Accepts either a UUID or the slug the public site uses, so one route serves both. */
     @GetMapping("/{idOrSlug}")
     suspend fun get(
@@ -78,7 +103,8 @@ class RestaurantController(
     suspend fun create(
         @RequestBody body: String,
     ): ResponseEntity<String> {
-        permissions.require("restaurant:write")
+        // No permission: this is how somebody comes to own a restaurant in the first place.
+        requireCaller()
         return json.created(
             clients.restaurantService.createRestaurant(
                 json.parse(body, CreateRestaurantRequest.newBuilder()).build(),
@@ -285,5 +311,80 @@ class RestaurantController(
         return ResponseEntity.noContent().build()
     }
 
-    private fun isUuid(value: String) = runCatching { java.util.UUID.fromString(value) }.isSuccess
+    // ---- photos -----------------------------------------------------------
+
+    @GetMapping("/{restaurantId}/photos")
+    suspend fun photos(
+        @PathVariable restaurantId: String,
+    ): ResponseEntity<String> =
+        json.ok(
+            clients.restaurantService.listPhotos(
+                ListPhotosRequest.newBuilder().setRestaurantId(Params.uuid(restaurantId, "restaurantId")).build(),
+                currentCaller().metadata(),
+            ),
+        )
+
+    /** The picture itself. One id is always the same picture, so a browser may keep it. */
+    @GetMapping("/{restaurantId}/photos/{photoId}")
+    suspend fun photo(
+        @PathVariable restaurantId: String,
+        @PathVariable photoId: String,
+    ): ResponseEntity<ByteArray> {
+        val photo =
+            clients.restaurantService.getPhoto(
+                GetPhotoRequest
+                    .newBuilder()
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .setId(Params.uuid(photoId, "photoId"))
+                    .build(),
+                currentCaller().metadata(),
+            )
+        return ResponseEntity
+            .ok()
+            .contentType(MediaType.parseMediaType(photo.contentType))
+            .header("X-Content-Type-Options", "nosniff")
+            .cacheControl(CacheControl.maxAge(PHOTO_CACHE).cachePublic().immutable())
+            .body(photo.content.toByteArray())
+    }
+
+    @PostMapping("/{restaurantId}/photos")
+    suspend fun addPhoto(
+        @PathVariable restaurantId: String,
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        permissions.require("restaurant:write", restaurantId)
+        return json.created(
+            clients.restaurantService.addPhoto(
+                json
+                    .parse(body, AddPhotoRequest.newBuilder())
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @DeleteMapping("/{restaurantId}/photos/{photoId}")
+    suspend fun retirePhoto(
+        @PathVariable restaurantId: String,
+        @PathVariable photoId: String,
+    ): ResponseEntity<String> {
+        permissions.require("restaurant:write", restaurantId)
+        clients.restaurantService.retirePhoto(
+            RetirePhotoRequest
+                .newBuilder()
+                .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                .setId(Params.uuid(photoId, "photoId"))
+                .build(),
+            currentCaller().metadata(),
+        )
+        return ResponseEntity.noContent().build()
+    }
+
+    private fun isUuid(value: String) = runCatching { UUID.fromString(value) }.isSuccess
+
+    private companion object {
+        const val MOST_WORKPLACES = 100
+        val PHOTO_CACHE: Duration = Duration.ofDays(30)
+    }
 }

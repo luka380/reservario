@@ -3,9 +3,6 @@ package com.reservario.gateway
 import com.reservario.contracts.common.v1.ActorRef
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.gateway.events.LiveEvents
-import com.reservario.platform.testing.Containers
-import io.grpc.Server
-import io.grpc.ServerBuilder
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -14,13 +11,16 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
+import org.springframework.http.HttpStatusCode
 import org.springframework.http.MediaType
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
 import reactor.test.StepVerifier
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -160,6 +160,44 @@ class GatewayIT {
         assertEquals("", response.responseCookies["reservario_refresh"]?.firstOrNull()?.value)
     }
 
+    /** The first answer was lost with the page that asked, and this is how the next one says so. */
+    @Test
+    fun `a page that asks again says it is the same attempt`() {
+        client
+            .post()
+            .uri("/api/auth/refresh")
+            .cookie("reservario_refresh", Fakes.REFRESH_TOKEN)
+            .bodyValue(mapOf("attemptId" to "pokušaj-1"))
+            .exchange()
+            .expectStatus()
+            .isOk
+
+        assertEquals(listOf("pokušaj-1"), Fakes.refreshAttempts)
+    }
+
+    /** Remembered answers are handed to whoever asks next with the same key. A session is not. */
+    @Test
+    fun `an answer with somebody's session in it is never replayed`() {
+        val answers =
+            (1..2).map {
+                client
+                    .post()
+                    .uri("/api/auth/login")
+                    .header("X-Forwarded-For", "203.0.113.9")
+                    .header("Idempotency-Key", "1")
+                    .bodyValue(mapOf("email" to "marko@example.com", "password" to "tajna"))
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .expectHeader()
+                    .doesNotExist("Idempotent-Replay")
+                    .returnResult(String::class.java)
+            }
+
+        assertEquals(2, answers.size)
+        assertEquals(2, Fakes.signInAddresses.size)
+    }
+
     // ---- who may do what --------------------------------------------------
 
     @Test
@@ -192,9 +230,7 @@ class GatewayIT {
                 Fakes.userId,
                 scopes = listOf(Fakes.restaurantId to listOf("OWNER")),
                 expiresAt =
-                    java.time.Instant
-                        .now()
-                        .minusSeconds(60),
+                    Instant.now().minusSeconds(60),
             )
 
         client
@@ -234,6 +270,44 @@ class GatewayIT {
             .isEqualTo("OWNER")
             .jsonPath("$.permissions")
             .value<List<String>> { assertTrue("reservation:create" in it) }
+    }
+
+    @Test
+    fun `a guest books without an account, but not on the strength of one that ran out`() {
+        val booking = mapOf("partySize" to 2, "contactName" to "Ana")
+        val runOut = TestIdentity.token(Fakes.userId, expiresAt = Instant.now().minusSeconds(60))
+
+        client
+            .post()
+            .uri("/api/restaurants/${Fakes.restaurantId}/reservations")
+            .bodyValue(booking)
+            .exchange()
+            .expectStatus()
+            .isCreated
+        client
+            .post()
+            .uri("/api/restaurants/${Fakes.restaurantId}/reservations")
+            .header("Authorization", "Bearer $runOut")
+            .bodyValue(booking)
+            .exchange()
+            .expectStatus()
+            .isUnauthorized
+    }
+
+    @Test
+    fun `a photo is sent as what it is and nothing else`() {
+        client
+            .get()
+            .uri("/api/restaurants/${Fakes.restaurantId}/photos/${UUID.randomUUID()}")
+            .exchange()
+            .expectStatus()
+            .isOk
+            .expectHeader()
+            .contentType(MediaType.IMAGE_PNG)
+            .expectHeader()
+            .valueEquals("X-Content-Type-Options", "nosniff")
+            .expectBody()
+            .consumeWith { assertContentEquals(byteArrayOf(1, 2, 3), it.responseBody) }
     }
 
     // ---- failures a guest has to act on -----------------------------------
@@ -414,25 +488,32 @@ class GatewayIT {
 
     // ---- shouting at the door ---------------------------------------------
 
+    private fun guess(
+        from: String,
+        token: String? = null,
+    ): HttpStatusCode =
+        client
+            .post()
+            .uri("/api/auth/login")
+            .header("X-Forwarded-For", from)
+            .headers { headers -> token?.let { headers.set("Authorization", "Bearer $it") } }
+            .bodyValue(mapOf("email" to "marko@example.com", "password" to "netačno"))
+            .exchange()
+            .returnResult(String::class.java)
+            .status
+
+    /** A new made-up token used to start a new count every time, and so did a new account. */
     @Test
-    fun `repeated sign-in attempts are throttled`() {
-        val attempt = {
-            client
-                .post()
-                .uri("/api/auth/login")
-                .header("Authorization", "Bearer $strangerToken")
-                .bodyValue(mapOf("email" to "marko@example.com", "password" to "netačno"))
-                .exchange()
-                .returnResult(String::class.java)
-                .status
+    fun `repeated sign-in attempts are throttled, whatever they say they are`() {
+        val nobody = (1..8).map { guess(from = "203.0.113.1") }
+        val madeUp = (1..8).map { guess(from = "203.0.113.2", token = "izmišljen-$it".filter { c -> c.code < 128 }) }
+        val accounts = (1..8).map { guess(from = "203.0.113.3", token = TestIdentity.token(UUID.randomUUID())) }
+
+        listOf(nobody, madeUp, accounts).forEach { answers ->
+            assertEquals(List(3) { HttpStatus.TOO_MANY_REQUESTS }, answers.drop(5), "$answers")
         }
-
-        val statuses = (1..8).map { attempt() }
-
-        assertTrue(
-            statuses.any { it == HttpStatus.TOO_MANY_REQUESTS },
-            "eight guesses in a row should hit the limit, got $statuses",
-        )
+        assertEquals(HttpStatus.UNAUTHORIZED, guess(from = "203.0.113.4"), "somebody else is not held up")
+        assertEquals("203.0.113.4", Fakes.signInAddresses.last())
     }
 
     // ---- the live floor ---------------------------------------------------
@@ -471,6 +552,30 @@ class GatewayIT {
             }.assertNext { payload -> assertTrue(payload.contains("reservation.seated"), "got: $payload") }
             .thenCancel()
             .verify(Duration.ofSeconds(10))
+    }
+
+    @Test
+    fun `the stream ends when the token does`() {
+        val short =
+            TestIdentity.token(
+                Fakes.userId,
+                scopes = listOf(Fakes.restaurantId to listOf("OWNER")),
+                expiresAt = Instant.now().plusSeconds(3),
+            )
+
+        val received =
+            client
+                .get()
+                .uri("/api/restaurants/${Fakes.restaurantId}/events")
+                .header("Authorization", "Bearer $short")
+                .accept(MediaType.TEXT_EVENT_STREAM)
+                .exchange()
+                .expectStatus()
+                .isOk
+                .returnResult(String::class.java)
+                .responseBody
+
+        StepVerifier.create(received).expectComplete().verify(Duration.ofSeconds(15))
     }
 
     @Test
@@ -530,30 +635,8 @@ class GatewayIT {
     }
 
     companion object {
-        private lateinit var server: Server
-
         @JvmStatic
         @DynamicPropertySource
-        fun properties(registry: DynamicPropertyRegistry) {
-            server =
-                ServerBuilder
-                    .forPort(0)
-                    .addService(Fakes.Identity())
-                    .addService(Fakes.Restaurants())
-                    .addService(Fakes.Reservations())
-                    .build()
-                    .start()
-
-            Containers.redis.start()
-            registry.add("spring.data.redis.host") { Containers.redisHost() }
-            registry.add("spring.data.redis.port") { Containers.redisPort() }
-            // Nothing here consumes events; the SSE fan-out has its own test.
-            registry.add("spring.kafka.listener.auto-startup") { "false" }
-
-            listOf("identity", "restaurant", "reservation", "ordering", "timeline", "notification").forEach { service ->
-                registry.add("reservario.services.$service.host") { "localhost" }
-                registry.add("reservario.services.$service.port") { server.port }
-            }
-        }
+        fun properties(registry: DynamicPropertyRegistry) = Fakes.serve(registry)
     }
 }

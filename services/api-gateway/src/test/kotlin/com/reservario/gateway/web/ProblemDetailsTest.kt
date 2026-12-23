@@ -5,6 +5,7 @@ import com.reservario.platform.grpc.GrpcErrorMapping
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.http.HttpStatus
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -17,9 +18,10 @@ import kotlin.test.assertNull
  * their own sake.
  */
 class ProblemDetailsTest {
-    private val advice = ProblemDetails()
+    private val advice = ProblemDetails(Translations())
+    private val request = MockServerHttpRequest.get("/").build()
 
-    private fun translate(error: DomainError) = advice.onGrpcFailure(GrpcErrorMapping.asStatusException(error))
+    private fun translate(error: DomainError) = advice.onGrpcFailure(GrpcErrorMapping.asStatusException(error), request)
 
     @Test
     fun `a taken table is a conflict and carries the alternatives with it`() {
@@ -64,7 +66,7 @@ class ProblemDetailsTest {
 
     @Test
     fun `an unexplained upstream failure becomes a 500 and leaks nothing`() {
-        val response = advice.onGrpcFailure(StatusRuntimeException(Status.UNKNOWN.withDescription("npe at line 40")))
+        val response = advice.onGrpcFailure(StatusRuntimeException(Status.UNKNOWN.withDescription("npe at line 40")), request)
 
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.valueOf(response.statusCode.value()))
         assertEquals("INTERNAL", response.body?.title)
@@ -73,7 +75,7 @@ class ProblemDetailsTest {
 
     @Test
     fun `an unanticipated exception still comes back as a problem detail`() {
-        val response = advice.onUnexpectedFailure(IllegalStateException("connection pool exhausted"))
+        val response = advice.onUnexpectedFailure(IllegalStateException("connection pool exhausted"), request)
 
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.valueOf(response.statusCode.value()))
         assertEquals("INTERNAL", response.body?.title)
@@ -85,6 +87,7 @@ class ProblemDetailsTest {
         val response =
             advice.onGatewayFailure(
                 GatewayException(HttpStatus.BAD_REQUEST, "INVALID", "Datum mora biti u obliku GGGG-MM-DD", mapOf("field" to "date")),
+                request,
             )
 
         assertEquals(HttpStatus.BAD_REQUEST, HttpStatus.valueOf(response.statusCode.value()))

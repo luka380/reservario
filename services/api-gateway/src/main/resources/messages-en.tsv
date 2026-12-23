@@ -1,0 +1,234 @@
+# What the services say, as they say it, and in English. {} stands for whatever they put there.
+Adresa '{}' je zauzeta. Izaberite drugu.	The address '{}' is taken. Choose another.
+Adresa: 3 do 60 malih slova bez kvačica, cifara i crtica	Address: 3 to 60 lowercase letters without accents, digits and hyphens
+Beleška je predugačka	The note is too long
+Broj gostiju mora biti od 1 do {}	The number of guests must be from 1 to {}
+Broj telefona nije ispravan	That is not a valid phone number
+Cena mora biti od 0 do {}	The price must be from 0 to {}
+Cena se ne može menjati unazad	A price cannot be changed in the past
+Cenovnik '{}' već postoji	There is already a price list '{}'
+Dan kada radite mora imati bar jedan termin	A day you are open needs at least one service
+Datum i vreme rezervacije se ne slažu	The date and the time of the booking do not match
+Datum mora biti u obliku GGGG-MM-DD	The date must look like YYYY-MM-DD
+Datum ne postoji	There is no such date
+Deo stavke mora biti veći od nule	A share of an item must be more than zero
+Do rezervisanog termina ima još više od {} sati	The booking is still more than {} hours away
+Dodajte bar jedan termin, ili označite da ne radite	Add at least one service, or say that you are closed
+Dodajte bar jednu mogućnost	Add at least one option
+Doplata ne može biti manja od nule	An extra charge cannot be less than zero
+Došlo je do greške. Pokušajte ponovo.	Something went wrong. Try again.
+Email adresa je već potvrđena	The email address is already verified
+Email adresa nije ispravna	That is not a valid email address
+Gost je dao manje nego što se naplaćuje	The guest gave less than what is being charged
+Gost nije ostavio email ni nalog. Pozovite ga telefonom.	The guest left neither an email nor an account. Call them instead.
+Gosti su već za stolom	The guests are already seated
+Ime cenovnika je obavezno	The price list needs a name
+Ime je obavezno	A name is required
+Ime je obavezno, najviše {} znakova	A name is required, {} characters at most
+Ime je predugačko	The name is too long
+Ime menija je obavezno	The menu needs a name
+Ime prostora je obavezno	The area needs a name
+Ime rasporeda je obavezno	The schedule needs a name
+Ime reona je obavezno	The section needs a name
+Isti ključ je već upotrebljen sa drugačijim zahtevom	The same key was used with a different request
+Isti zahtev se već obrađuje	The same request is already being handled
+Izaberite bar jedan dan	Choose at least one day
+Izaberite bar jedan dan u nedelji	Choose at least one day of the week
+Izaberite bar jedan sto	Choose at least one table
+Izaberite datum	Choose a date
+Izaberite početak i kraj perioda	Choose when the period starts and ends
+Izaberite sliku	Choose a picture
+Izaberite: {}	Choose: {}
+Izabrani dodatak ne postoji za ovu stavku	That extra does not exist for this item
+Izabrani prostor ne postoji u ovom restoranu	That area does not exist at this restaurant
+Izabrani sto nije za toliki broj gostiju	That table is not for a party of this size
+Izabrano vreme je prošlo	That time has passed
+Iznos mora biti veći od nule	The amount must be more than zero
+Izveštaj obuhvata najviše {} dana	A report covers {} days at most
+Jedan nalog može imati najviše {} restorana	One account can have {} restaurants at most
+Jezik može biti sr ili en	The language can be sr or en
+Količina mora biti od 1 do {}	The quantity must be from 1 to {}
+Kraj je pre početka	The end is before the start
+Link je iskorišćen ili je istekao. Zatražite novi.	The link has been used or has expired. Ask for a new one.
+Lozinka je previše uobičajena	The password is too common
+Lozinka mora imati bar {} znakova	The password needs at least {} characters
+Lozinka mora sadržati bar jedno slovo	The password needs at least one letter
+Lozinka mora sadržati bar jednu cifru	The password needs at least one digit
+Lozinka može imati najviše {} znakova	The password can have {} characters at most
+Meni '{}' već postoji	There is already a menu '{}'
+Može da se vrati najviše {}	{} at most can be given back
+Možete menjati samo današnji raspored	You can only change today's schedule
+Na računu je već plaćeno više od toga	More than that has already been paid on the bill
+Na stolu ima neplaćenih računa ({})	There are unpaid bills at the table ({})
+Najmanji broj gostiju je bar 1	The smallest party is at least 1
+Najmanji broj gostiju je {}	The smallest party is {}
+Najveći broj gostiju: od {} do {}	The largest party: from {} to {}
+Najviše izbora ne može biti manje od najmanje	The most choices cannot be fewer than the least
+Najviše mesta ne može biti manje od najmanje	The most seats cannot be fewer than the least
+Najviše mesta: od {} do {}	The most seats: from {} to {}
+Najviše {} slika. Uklonite neku pa dodajte novu.	{} pictures at most. Remove one, then add another.
+Najviše {} znakova	{} characters at most
+Nalog je onemogućen	The account is switched off
+Nalog sa tom email adresom već postoji	There is already an account with that email address
+Napomena je predugačka	The note is too long
+Navedite i početak i kraj, ili nijedno	Give both a start and an end, or neither
+Navedite id ili adresu restorana	Give the restaurant's id or address
+Navedite id ili šifru rezervacije	Give the booking's id or code
+Naziv grupe je obavezan	The group needs a name
+Naziv jela je obavezan, najviše {} znakova	The dish needs a name, {} characters at most
+Naziv spoja je obavezan	The combination needs a name
+Naziv stope je obavezan	The rate needs a name
+Nedostaje pristupni token	The access token is missing
+Nedostaje restoran za dodelu uloge	The restaurant the role is for is missing
+Nedostaje sesija	There is no session
+Nedostaje token za odjavu	The token to sign out is missing
+Neispravan broj: '{}'	Not a number: '{}'
+Neispravan identifikator	Not a valid identifier
+Neispravna email adresa	That is not a valid email address
+Neki od stolova ne postoje u ovom restoranu	Some of the tables do not exist at this restaurant
+Neko je ovo izmenio pre vas. Osvežite stranicu.	Somebody changed this before you. Refresh the page.
+Neko već pokriva to mesto u tom periodu	Somebody already covers that place at that time
+Nema rasporeda stavki	Nobody has said which item goes on which bill
+Nema stavki u toj rundi koje čekaju	Nothing in that course is waiting
+Nema stavki za dodavanje	There is nothing to add
+Nema stavki za podelu	There is nothing to split
+Nema stola za toliko gostiju	There is no table for that many guests
+Nemate ovlašćenje za ovu radnju	You are not allowed to do this
+Nepoznat izvor: {}	Unknown source: {}
+Nepoznat način plaćanja: {}	Unknown way to pay: {}
+Nepoznat oblik stola: {}	Unknown table shape: {}
+Nepoznat opseg: {}	Unknown scope: {}
+Nepoznat režim: {}	Unknown mode: {}
+Nepoznat status: {}	Unknown status: {}
+Nepoznat tip: {}	Unknown type: {}
+Nepoznata pozicija: {}	Unknown position: {}
+Nepoznata stanica: {}	Unknown station: {}
+Nepoznata vremenska zona: {}	Unknown time zone: {}
+Nepoznato ponavljanje: {}	Unknown recurrence: {}
+Nije pronađeno	Not found
+Obavezan	Required
+Opis je predugačak	The description is too long
+Opseg mora biti TABLE, AREA ili SECTION	The scope must be TABLE, AREA or SECTION
+Opseg {}-{} nije ispravan	The range {}-{} is not valid
+Opsezi {}-{} i {}-{} se preklapaju	The ranges {}-{} and {}-{} overlap
+Ostalo je da se plati {}	{} is left to pay
+Ostavite telefon ili email	Leave a phone number or an email
+Ova uplata je već vraćena	This payment has already been given back
+Oznaka je predugačka	The label is too long
+Oznaka stola je obavezna	The table needs a label
+Oznake delova moraju biti različite	The parts need different labels
+Period je već prošao	That period has passed
+Period mora trajati duže od nula minuta	The period must last longer than zero minutes
+Podela može biti EVENLY, BY_ITEM ili TOGETHER	A split can be EVENLY, BY_ITEM or TOGETHER
+Podela zahteva bar dva dela	A split needs at least two parts
+Podela zahteva bar dva računa	A split needs at least two bills
+Pogrešan email ili lozinka	Wrong email or password
+Popust je PERCENT ili AMOUNT	A discount is PERCENT or AMOUNT
+Popust je veći od iznosa na koji se odnosi	The discount is larger than what it is taken off
+Popust mora biti veći od nule	The discount must be more than zero
+Popust ne može biti veći od 100%	A discount cannot be more than 100%
+Popust zahteva razlog	A discount needs a reason
+Poslednji prijem mora biti pre zatvaranja	The last seating must be before closing
+Potrebna je prijava	Sign in first
+Povraćaj zahteva razlog	A refund needs a reason
+Početak i kraj ne mogu biti isti	The start and the end cannot be the same
+Pre objavljivanja dodajte bar jedan sto	Add at least one table before publishing
+Pre objavljivanja podesite radno vreme i objavite raspored	Set and publish your opening hours before publishing
+Previše oznaka, ili je neka predugačka	Too many tags, or one of them is too long
+Previše zahteva. Sačekajte malo pa pokušajte ponovo.	Too many requests. Wait a little and try again.
+Prijavite se	Sign in
+Prostor '{}' već postoji	There is already an area '{}'
+Prošli dani se ne mogu menjati	Past days cannot be changed
+Prvo potvrdite email adresu, pa se ponovo prijavite	Verify your email address first, then sign in again
+Raspored '{}' već postoji	There is already a schedule '{}'
+Raspored se završava pre nego što počne	The schedule ends before it starts
+Razlog je predugačak	The reason is too long
+Razmak između dolazaka: {} minuta	Time between arrivals: {} minutes
+Račun je već delimično plaćen i ne može se ponovo deliti	The bill is partly paid and cannot be split again
+Račun je već plaćen	The bill is already paid
+Račun još nije plaćen	The bill is not paid yet
+Račun može da se podeli na najviše {} delova	A bill can be split {} ways at most
+Referenca je predugačka	The reference is too long
+Reon '{}' već postoji	There is already a section '{}'
+Restoran mora imati bar jednog vlasnika. Prvo dodajte drugog.	A restaurant needs at least one owner. Add another one first.
+Restoran tada ne prima goste	The restaurant is not serving then
+Restoran trenutno ne prima rezervacije	The restaurant is not taking bookings at the moment
+Rezervacija je {}	The booking is {}
+Rezervacija je {} i ne može se menjati	The booking is {} and cannot be changed
+Rezervacija mora imati bar jedan sto	A booking needs at least one table
+Rezervacije se primaju 1 do {} dana unapred	Bookings are taken 1 to {} days ahead
+Sesija je istekla	The session has expired
+Sesija je opozvana	The session has been ended
+Sesija je već obnovljena	The session has already been renewed
+Sesija mora imati bar jedan sto	A bill needs at least one table
+Slika mora biti JPEG, PNG ili WebP	The picture must be JPEG, PNG or WebP
+Slika može imati najviše 2 MB	The picture can be 2 MB at most
+Smena je otkazana	The shift is cancelled
+Smena traje najviše {} sati	A shift lasts {} hours at most
+Spajanje zahteva bar dva dela stola	A combination needs at least two tables
+Spoj '{}' već postoji	There is already a combination '{}'
+Spojeni stolovi primaju bar jednu osobu	The combination seats at least one person
+Status mora biti OPEN ili CLOSED	The status must be OPEN or CLOSED
+Status se ne može promeniti u {}	The status cannot be changed to {}
+Stavka je već stornirana	The item is already void
+Stavka {}: raspoređeno {} od {}	Item {}: {} of {} given to a bill
+Sto '{}' je podeljen. Spojite ga pa menjajte broj mesta.	Table '{}' is split. Put it back together, then change the seats.
+Sto '{}' već postoji	There is already a table '{}'
+Sto je izvan plana sale	The table is outside the floor plan
+Sto je upravo zauzet	The table has just been taken
+Sto je već zatvoren	The table is already closed
+Sto ne postoji u ovom restoranu	There is no such table at this restaurant
+Sto prima bar jednu osobu	A table seats at least one person
+Sto se uklanja iz plana sale, ne promenom statusa	A table is removed in the floor plan, not by changing its status
+Sto se za danas zatvara ili dodaje	A table is either closed or added for today
+Sto {} nije deljiv	Table {} cannot be split
+Stopa '{}' već postoji	There is already a rate '{}'
+Stopa mora biti od 0 do 100	The rate must be from 0 to 100
+Storniranje zahteva razlog	Voiding needs a reason
+Svaka mogućnost mora imati ime	Every option needs a name
+Svaki deo mora imati bar jedno mesto	Every part needs at least one seat
+Svaki termin mora imati ime	Every service needs a name
+Svi delovi moraju pripadati ovom restoranu i biti aktivni	Every part must belong to this restaurant and be in use
+Telo zahteva nije ispravno	The request cannot be read
+Tempo kuhinje mora biti bar 1 gost	The kitchen's pace must be at least 1 guest
+Termin '{}' se zatvara pre nego što se otvori; označite prelazak ponoći	'{}' closes before it opens; say that it runs past midnight
+Termin je već počeo. Pozovite restoran.	The booking has already started. Call the restaurant.
+Termin je već prošao	That time has already passed
+Termin još nije počeo	The booking has not started yet
+Termini u istom pravilu moraju imati različita imena	Services in one rule need different names
+To što dodeljujete ne postoji u ovom restoranu	What you are assigning does not exist at this restaurant
+Trajanje mora biti od {} do {} minuta	The length must be from {} to {} minutes
+Traži se više izbora nego što ih ima	More choices are asked for than there are
+Trenutna lozinka nije tačna	The current password is wrong
+U grupi još ima jela ({}). Premestite ih ili ih uklonite.	There are still dishes in the group ({}). Move or remove them.
+U prostoru '{}' još ima stolova ({}). Premestite ih ili ih uklonite.	There are still tables in '{}' ({}). Move or remove them.
+Ugao mora biti između -360 i 360	The angle must be between -360 and 360
+Uklonite popust sa podeljenih računa, pa ih ponovo podelite	Remove the discount from the split bills, then split them again
+Uloga {} se ne može dodeliti na nivou {}	The role {} cannot be given at the level {}
+Usluga može biti od 0 do {}%	The service charge can be from 0 to {}%
+Valuta mora biti troslovna oznaka, npr. RSD	The currency must be a three-letter code, such as RSD
+Vreme mora biti u ISO-8601 obliku	The time must be in ISO-8601 form
+Vreme mora biti u obliku HH:mm	The time must look like HH:mm
+Vreme mora biti u obliku HH:mm, dobijeno '{}'	The time must look like HH:mm, not '{}'
+Za taj datum rezervacije još nisu otvorene	That date is not open for booking yet
+Zaduženje mora biti u okviru smene	The assignment must be within the shift
+Zaduženje mora trajati duže od nula minuta	The assignment must last longer than zero minutes
+Zahtev nije ispravan	The request is not valid
+Zbir mesta ({}) mora biti jednak kapacitetu stola ({})	The seats ({}) must add up to what the table seats ({})
+na čekanju	pending
+otkazana	cancelled
+označena kao nedolazak	marked as a no-show
+potvrđena	confirmed
+u toku	in progress
+završena	completed
+{} je na računu na kojem je već nešto plaćeno	{} is on a bill that has been partly paid
+{} je podeljeno na više računa. Spojite račune, pa menjajte količinu.	{} is split between several bills. Put the bills back together, then change the quantity.
+{} je već u kuhinji. Stornirajte stavku ili dodajte novu.	The kitchen already has {}. Void it, or add another.
+{} nema cenu u ovom trenutku	{} has no price right now
+{} trenutno nije dostupno	{} is not available right now
+{} već ima smenu u to vreme	{} already has a shift at that time
+{} više ne radi ovde	{} no longer works here
+{} više nije u ponudi	{} is no longer on the menu
+{}: izaberite bar {}	{}: choose at least {}
+{}: najviše {}	{}: {} at most
+Šifru '{}' već ima drugo jelo	Another dish already has the code '{}'

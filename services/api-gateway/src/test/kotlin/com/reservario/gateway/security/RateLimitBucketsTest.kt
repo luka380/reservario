@@ -3,6 +3,7 @@ package com.reservario.gateway.security
 import com.reservario.gateway.security.RateLimitFilter.Buckets.API_LIMIT
 import com.reservario.gateway.security.RateLimitFilter.Buckets.AUTH_LIMIT
 import com.reservario.gateway.security.RateLimitFilter.Buckets.BOOKING_LIMIT
+import com.reservario.gateway.security.RateLimitFilter.Buckets.LOOKUP_LIMIT
 import com.reservario.gateway.security.RateLimitFilter.Buckets.bucketFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,11 +22,21 @@ class RateLimitBucketsTest {
     fun `signing in is held far tighter than everything else`() {
         assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/login", "POST"))
         assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/register", "POST"))
+        assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/password/forgotten", "POST"))
+        assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/email/send-link", "POST"))
+        assertEquals("api" to API_LIMIT, bucketFor("/api/auth/refresh", "POST"))
+    }
+
+    @Test
+    fun `asking whether a code or an address exists is held down too`() {
+        assertEquals("lookup" to LOOKUP_LIMIT, bucketFor("/api/reservations/lookup", "POST"))
+        assertEquals("lookup" to LOOKUP_LIMIT, bucketFor("/api/restaurants/$restaurant/users/lookup", "POST"))
     }
 
     @Test
     fun `booking has its own limit on the route the gateway really serves`() {
         assertEquals("booking" to BOOKING_LIMIT, bucketFor("/api/restaurants/$restaurant/reservations", "POST"))
+        assertEquals("booking" to BOOKING_LIMIT, bucketFor("/api/restaurants/$restaurant/holds", "POST"))
     }
 
     @Test

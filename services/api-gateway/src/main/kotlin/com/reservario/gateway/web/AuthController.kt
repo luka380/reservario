@@ -3,14 +3,21 @@ package com.reservario.gateway.web
 import com.google.protobuf.Empty
 import com.reservario.contracts.identity.v1.AuthTokens
 import com.reservario.contracts.identity.v1.AuthenticateRequest
+import com.reservario.contracts.identity.v1.ChangePasswordRequest
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
+import com.reservario.contracts.identity.v1.RequestPasswordResetRequest
+import com.reservario.contracts.identity.v1.ResetPasswordRequest
 import com.reservario.contracts.identity.v1.RevokeRequest
+import com.reservario.contracts.identity.v1.UserProfile
+import com.reservario.contracts.identity.v1.VerifyEmailRequest
 import com.reservario.gateway.client.ServiceClients
+import com.reservario.gateway.security.ClientAddress
 import com.reservario.gateway.security.currentCaller
 import com.reservario.gateway.security.requireCaller
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseCookie
+import org.springframework.http.ResponseEntity
 import org.springframework.http.server.reactive.ServerHttpRequest
 import org.springframework.http.server.reactive.ServerHttpResponse
 import org.springframework.web.bind.annotation.GetMapping
@@ -35,12 +42,16 @@ data class LoginBody(
     val password: String,
 )
 
+/** [attemptId] is the same when a page asks again because it never saw the answer. */
+data class RefreshBody(
+    val attemptId: String? = null,
+)
+
 /**
  * The session response.
  *
  * There is deliberately no refresh token here. It goes back as an httpOnly cookie the page's
- * JavaScript cannot read, so an XSS bug cannot walk away with a long-lived credential — the
- * mistake the previous project made by keeping everything in localStorage.
+ * JavaScript cannot read, so an XSS bug cannot walk away with a long-lived credential.
  *
  * The wrapper is the gateway's own — an access token and its lifetime are not part of any
  * service's contract. The profile inside it is **not**: it is rendered through the same
@@ -60,6 +71,7 @@ class AuthController(
     private val clients: ServiceClients,
     private val json: ProtoJson,
     private val mapper: ObjectMapper,
+    private val addresses: ClientAddress,
 ) {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -94,12 +106,8 @@ class AuthController(
                     .setEmail(body.email)
                     .setPassword(body.password)
                     .setUserAgent(request.headers.getFirst("User-Agent").orEmpty())
-                    .setIp(
-                        request.remoteAddress
-                            ?.address
-                            ?.hostAddress
-                            .orEmpty(),
-                    ).build(),
+                    .setIp(addresses.of(request))
+                    .build(),
                 currentCaller().metadata(),
             )
         return issue(tokens, response)
@@ -114,6 +122,7 @@ class AuthController(
      */
     @PostMapping("/refresh")
     suspend fun refresh(
+        @RequestBody(required = false) body: RefreshBody?,
         request: ServerHttpRequest,
         response: ServerHttpResponse,
     ): SessionView {
@@ -130,12 +139,9 @@ class AuthController(
                     .newBuilder()
                     .setRefreshToken(cookie)
                     .setUserAgent(request.headers.getFirst("User-Agent").orEmpty())
-                    .setIp(
-                        request.remoteAddress
-                            ?.address
-                            ?.hostAddress
-                            .orEmpty(),
-                    ).build(),
+                    .setIp(addresses.of(request))
+                    .setAttemptId(body?.attemptId.orEmpty())
+                    .build(),
                 currentCaller().metadata(),
             )
         return issue(tokens, response)
@@ -155,6 +161,61 @@ class AuthController(
         }
         response.addCookie(cookie("", Duration.ZERO))
         return mapOf("status" to "signed-out")
+    }
+
+    /** Ends every session this account has, on every device. */
+    @PostMapping("/logout-everywhere")
+    suspend fun logoutEverywhere(response: ServerHttpResponse): ResponseEntity<String> {
+        requireCaller()
+        clients.identityService.revoke(RevokeRequest.newBuilder().setAllSessions(true).build(), currentCaller().metadata())
+        response.addCookie(cookie("", Duration.ZERO))
+        return ResponseEntity.noContent().build()
+    }
+
+    // ---- passwords and addresses ------------------------------------------
+
+    /** Answers the same whether or not the address has an account. */
+    @PostMapping("/password/forgotten")
+    suspend fun forgotten(
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        clients.identityService.requestPasswordReset(
+            json.parse(body, RequestPasswordResetRequest.newBuilder()).build(),
+            currentCaller().metadata(),
+        )
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/password/reset")
+    suspend fun reset(
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        clients.identityService.resetPassword(json.parse(body, ResetPasswordRequest.newBuilder()).build(), currentCaller().metadata())
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/password/change")
+    suspend fun changePassword(
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        requireCaller()
+        clients.identityService.changePassword(json.parse(body, ChangePasswordRequest.newBuilder()).build(), currentCaller().metadata())
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/email/send-link")
+    suspend fun sendVerification(): ResponseEntity<String> {
+        requireCaller()
+        clients.identityService.sendVerificationEmail(Empty.getDefaultInstance(), currentCaller().metadata())
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/email/verify")
+    suspend fun verifyEmail(
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        clients.identityService.verifyEmail(json.parse(body, VerifyEmailRequest.newBuilder()).build(), currentCaller().metadata())
+        return ResponseEntity.noContent().build()
     }
 
     @GetMapping("/me")
@@ -194,7 +255,7 @@ class AuthController(
             .maxAge(maxAge)
             .build()
 
-    private fun profileOf(profile: com.reservario.contracts.identity.v1.UserProfile): JsonNode = mapper.readTree(json.render(profile))
+    private fun profileOf(profile: UserProfile): JsonNode = mapper.readTree(json.render(profile))
 
     private companion object {
         const val REFRESH_COOKIE = "reservario_refresh"

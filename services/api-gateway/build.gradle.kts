@@ -22,3 +22,10 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-webflux-test")
     testImplementation("io.projectreactor:reactor-test")
 }
+
+tasks.withType<Test>().configureEach {
+    // TranslationsTest reads what the services say to people from their sources.
+    inputs
+        .files(rootProject.fileTree(rootDir) { include("services/*/src/main/kotlin/**", "platform/*/src/main/kotlin/**") })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

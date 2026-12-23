@@ -1,7 +1,11 @@
 package com.reservario.gateway.web
 
 import com.reservario.contracts.ordering.v1.GetMenuRequest
+import com.reservario.contracts.ordering.v1.GetMenuSetupRequest
+import com.reservario.contracts.ordering.v1.ListPricesRequest
 import com.reservario.contracts.ordering.v1.RetireItemRequest
+import com.reservario.contracts.ordering.v1.RetireModifierGroupRequest
+import com.reservario.contracts.ordering.v1.RetireSectionRequest
 import com.reservario.contracts.ordering.v1.SetItemAvailabilityRequest
 import com.reservario.contracts.ordering.v1.SetPriceRequest
 import com.reservario.contracts.ordering.v1.UpsertItemRequest
@@ -45,8 +49,8 @@ class MenuController(
         @RequestParam(required = false) at: String?,
         @RequestParam(defaultValue = "false") includeUnavailable: Boolean,
     ): ResponseEntity<String> {
-        // Items marked unavailable are a kitchen detail; the guest sees a shorter menu.
-        if (includeUnavailable) permissions.require("menu:manage", restaurantId)
+        // What has run out is for the waiter to know; the guest sees a shorter menu.
+        if (includeUnavailable) permissions.require("order:create", restaurantId)
         val request =
             GetMenuRequest
                 .newBuilder()
@@ -55,6 +59,20 @@ class MenuController(
         menuId?.takeIf(String::isNotBlank)?.let { request.menuId = Params.uuid(it, "menuId") }
         Params.instant(at, "at")?.let { request.at = it }
         return json.ok(clients.menuService.getMenu(request.build(), currentCaller().metadata()))
+    }
+
+    /** Everything it takes to edit the menu, including what no guest gets to see. */
+    @GetMapping("/setup")
+    suspend fun setup(
+        @PathVariable restaurantId: String,
+    ): ResponseEntity<String> {
+        permissions.require("menu:manage", restaurantId)
+        return json.ok(
+            clients.menuService.getMenuSetup(
+                GetMenuSetupRequest.newBuilder().setRestaurantId(Params.uuid(restaurantId, "restaurantId")).build(),
+                currentCaller().metadata(),
+            ),
+        )
     }
 
     @PutMapping
@@ -91,6 +109,23 @@ class MenuController(
                 currentCaller().metadata(),
             ),
         )
+    }
+
+    @DeleteMapping("/sections/{sectionId}")
+    suspend fun retireSection(
+        @PathVariable restaurantId: String,
+        @PathVariable sectionId: String,
+    ): ResponseEntity<String> {
+        permissions.require("menu:manage", restaurantId)
+        clients.menuService.retireSection(
+            RetireSectionRequest
+                .newBuilder()
+                .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                .setSectionId(Params.uuid(sectionId, "sectionId"))
+                .build(),
+            currentCaller().metadata(),
+        )
+        return ResponseEntity.noContent().build()
     }
 
     @PutMapping("/items")
@@ -181,6 +216,41 @@ class MenuController(
             json
                 .parse(body, SetPriceRequest.newBuilder())
                 .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                .build(),
+            currentCaller().metadata(),
+        )
+        return ResponseEntity.noContent().build()
+    }
+
+    @GetMapping("/price-lists/{priceListId}/prices")
+    suspend fun prices(
+        @PathVariable restaurantId: String,
+        @PathVariable priceListId: String,
+    ): ResponseEntity<String> {
+        permissions.require("menu:manage", restaurantId)
+        return json.ok(
+            clients.menuService.listPrices(
+                ListPricesRequest
+                    .newBuilder()
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .setPriceListId(Params.uuid(priceListId, "priceListId"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @DeleteMapping("/modifier-groups/{groupId}")
+    suspend fun retireModifierGroup(
+        @PathVariable restaurantId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<String> {
+        permissions.require("menu:manage", restaurantId)
+        clients.menuService.retireModifierGroup(
+            RetireModifierGroupRequest
+                .newBuilder()
+                .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                .setId(Params.uuid(groupId, "groupId"))
                 .build(),
             currentCaller().metadata(),
         )

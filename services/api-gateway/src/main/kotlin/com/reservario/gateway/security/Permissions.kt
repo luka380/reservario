@@ -28,7 +28,7 @@ class Permissions(
             throw GatewayException(
                 HttpStatus.FORBIDDEN,
                 "PERMISSION_DENIED",
-                "Nemate ovlascenje za ovu radnju",
+                "Nemate ovlašćenje za ovu radnju",
                 mapOf("permission" to permission),
             )
         }
@@ -38,9 +38,4 @@ class Permissions(
         permission: String,
         restaurantId: String,
     ) = require(permission, UUID.fromString(Params.uuid(restaurantId, "restaurantId").value))
-
-    suspend fun has(
-        permission: String,
-        restaurantId: UUID?,
-    ): Boolean = currentCaller().token?.let { evaluator.has(it, permission, restaurantId) } ?: false
 }

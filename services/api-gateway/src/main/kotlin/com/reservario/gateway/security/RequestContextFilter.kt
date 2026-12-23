@@ -1,7 +1,6 @@
 package com.reservario.gateway.security
 
 import com.reservario.platform.core.error.DomainError
-import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.security.JwtVerifier
 import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
@@ -51,6 +50,7 @@ class RequestContextFilter(
                 rawToken = raw?.takeIf { token != null },
                 correlationId = correlationId,
                 idempotencyKey = exchange.request.headers.getFirst(IDEMPOTENCY_HEADER),
+                expired = raw != null && token == null,
             )
 
         exchange.response.headers.add(CORRELATION_HEADER, correlationId.toString())
@@ -83,7 +83,5 @@ class RequestContextFilter(
 
         /** The caller, for filters that run after this one and cannot suspend. */
         fun of(exchange: ServerWebExchange): Caller? = exchange.attributes[Caller.KEY] as? Caller
-
-        val CallContextKeys = CallContext
     }
 }

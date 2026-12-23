@@ -27,14 +27,14 @@ import java.time.Duration
  * resets, and the caller is locked out for good by the mechanism meant to slow them down.
  * A new key each minute cannot fail that way.
  *
- * Login is held far tighter than everything else, because that is the endpoint worth
- * guessing at. If Redis is unavailable the limiter **fails open**: a rate limiter that
- * takes the whole site down when its counter store blinks has caused a worse outage than
- * the one it was guarding against.
+ * Signing in is held far tighter than everything else, because that is worth guessing at. If
+ * Redis is unavailable the limiter **fails open**: taking the whole site down with it would be
+ * a worse outage than the one it guards against.
  */
 @Component
 class RateLimitFilter(
     private val redis: ReactiveStringRedisTemplate,
+    private val addresses: ClientAddress,
     private val clock: Clock,
 ) : WebFilter,
     Ordered {
@@ -53,7 +53,7 @@ class RateLimitFilter(
         if (limit == null) return chain.filter(exchange)
 
         val window = clock.instant().epochSecond / WINDOW.seconds
-        val key = "rl:${limit.first}:${identityOf(exchange.request)}:$window"
+        val key = "rl:${limit.first}:${identityOf(exchange, limit.first)}:$window"
         return redis
             .opsForValue()
             .increment(key)
@@ -97,14 +97,23 @@ class RateLimitFilter(
             method: String,
         ): Pair<String, Int>? =
             when {
-                path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register") -> "auth" to AUTH_LIMIT
-                method == "POST" && RESERVATIONS.containsMatchIn(path) -> "booking" to BOOKING_LIMIT
+                method == "POST" && GUESSABLE.containsMatchIn(path) -> AUTH to AUTH_LIMIT
+                method == "POST" && LOOKUPS.containsMatchIn(path) -> LOOKUP to LOOKUP_LIMIT
+                method == "POST" && BOOKINGS.containsMatchIn(path) -> "booking" to BOOKING_LIMIT
                 path.startsWith("/api/") -> "api" to API_LIMIT
                 else -> null
             }
 
-        private val RESERVATIONS = Regex("^/api/restaurants/[^/]+/reservations$")
+        /** Everything that takes a password, or sends somebody an email. */
+        private val GUESSABLE = Regex("^/api/auth/(login|register|password/.+|email/.+)$")
+
+        /** Asking whether a booking code or somebody's address exists. */
+        private val LOOKUPS = Regex("^/api/(reservations/lookup|restaurants/[^/]+/users/lookup)$")
+        private val BOOKINGS = Regex("^/api/restaurants/[^/]+/(reservations|holds)$")
+        const val AUTH = "auth"
+        const val LOOKUP = "lookup"
         const val AUTH_LIMIT = 5
+        const val LOOKUP_LIMIT = 10
         const val BOOKING_LIMIT = 30
         const val API_LIMIT = 300
 
@@ -118,14 +127,16 @@ class RateLimitFilter(
     /**
      * Who is being counted.
      *
-     * A signed-in caller is counted as themselves, so a whole café behind one address is not
-     * throttled because of one busy user; anonymous traffic falls back to the address.
+     * Somebody signed in is counted as themselves, so a whole café behind one address is not
+     * slowed down by one busy person. Signing in is always counted by address: whoever is
+     * guessing passwords has an account to do it from, or can make one. A token that does not
+     * verify counts for nothing, or every made-up one would start a new count.
      */
-    private fun identityOf(request: ServerHttpRequest): String =
-        request.headers
-            .getFirst("Authorization")
-            ?.hashCode()
-            ?.toString()
-            ?: request.remoteAddress?.address?.hostAddress
-            ?: "unknown"
+    private fun identityOf(
+        exchange: ServerWebExchange,
+        bucket: String,
+    ): String {
+        val signedIn = RequestContextFilter.of(exchange)?.token?.subject
+        return if (bucket == AUTH || signedIn == null) addresses.of(exchange.request) else signedIn.toString()
+    }
 }

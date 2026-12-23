@@ -20,6 +20,7 @@ import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Duration
@@ -43,6 +44,7 @@ import java.util.Optional
 @Component
 class IdempotencyFilter(
     private val redis: ReactiveStringRedisTemplate,
+    private val addresses: ClientAddress,
 ) : WebFilter,
     Ordered {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -54,6 +56,13 @@ class IdempotencyFilter(
         chain: WebFilterChain,
     ): Mono<Void> {
         if (exchange.request.method != HttpMethod.POST) return chain.filter(exchange)
+        // An answer that carries somebody's session is not kept for the next one to ask.
+        if (exchange.request.path
+                .value()
+                .startsWith(SESSIONS)
+        ) {
+            return chain.filter(exchange)
+        }
         val key = exchange.request.headers.getFirst(RequestContextFilter.IDEMPOTENCY_HEADER)
         if (key.isNullOrBlank()) return chain.filter(exchange)
 
@@ -75,7 +84,7 @@ class IdempotencyFilter(
         key: String,
         body: ByteArray,
     ): Mono<Void> {
-        val fingerprint = digest(body)
+        val fingerprint = digest("${exchange.request.path.value()}\n".toByteArray() + body)
         val redisKey = "idem:$key"
         val replayed = exchange.withReplayedBody(body)
 
@@ -116,7 +125,7 @@ class IdempotencyFilter(
     ): Mono<Void> =
         redis
             .opsForValue()
-            .setIfAbsent(redisKey, fingerprint + SEPARATOR, TTL)
+            .setIfAbsent(redisKey, fingerprint + SEPARATOR, LONGEST_REQUEST)
             .flatMap { claimed ->
                 if (claimed) {
                     proceed(exchange, chain, redisKey, fingerprint)
@@ -154,7 +163,7 @@ class IdempotencyFilter(
         redisKey: String,
         fingerprint: String,
     ): Mono<Void> {
-        val captured = StringBuilder()
+        val captured = ByteArrayOutputStream()
         val capturing =
             object : ServerWebExchangeDecorator(exchange) {
                 override fun getResponse(): ServerHttpResponse =
@@ -162,7 +171,9 @@ class IdempotencyFilter(
                         override fun writeWith(body: Publisher<out DataBuffer>): Mono<Void> =
                             super.writeWith(
                                 Flux.from(body).doOnNext { buffer ->
-                                    captured.append(buffer.toString(StandardCharsets.UTF_8))
+                                    val bytes = ByteArray(buffer.readableByteCount())
+                                    buffer.toByteBuffer().get(bytes)
+                                    captured.writeBytes(bytes)
                                 },
                             )
                     }
@@ -172,7 +183,7 @@ class IdempotencyFilter(
             Mono.defer {
                 val status = exchange.response.statusCode
                 if (status != null && status.is2xxSuccessful) {
-                    val record = fingerprint + SEPARATOR + status.value() + SEPARATOR + captured
+                    val record = fingerprint + SEPARATOR + status.value() + SEPARATOR + captured.toString(StandardCharsets.UTF_8)
                     redis.opsForValue().set(redisKey, record, TTL).then()
                 } else {
                     // A failed attempt should not be replayed; release the key so the caller
@@ -198,8 +209,7 @@ class IdempotencyFilter(
     /**
      * Who owns this key.
      *
-     * The verified subject when there is one. Anonymous POSTs — registering, signing in —
-     * fall back to the address, which is the same identity the rate limiter counts.
+     * The verified subject when there is one, and otherwise the address, as for the rate limiter.
      */
     private fun callerOf(exchange: ServerWebExchange): String =
         RequestContextFilter
@@ -207,10 +217,7 @@ class IdempotencyFilter(
             ?.token
             ?.subject
             ?.toString()
-            ?: exchange.request.remoteAddress
-                ?.address
-                ?.hostAddress
-            ?: "anonymous"
+            ?: addresses.of(exchange.request)
 
     private fun digest(body: ByteArray): String =
         MessageDigest
@@ -231,16 +238,20 @@ class IdempotencyFilter(
     private companion object {
         val BUFFERS = DefaultDataBufferFactory()
         val TTL: Duration = Duration.ofHours(24)
+
+        /** After this a request nobody answered, because the gateway went down, may be tried again. */
+        val LONGEST_REQUEST: Duration = Duration.ofMinutes(1)
+        const val SESSIONS = "/api/auth/"
         const val SEPARATOR = " "
         const val REPLAY_HEADER = "Idempotent-Replay"
         const val FILTER_ORDER = -80
 
         const val KEY_REUSE_BODY =
             """{"type":"/errors/idempotency-key-reuse","title":"IDEMPOTENCY_KEY_REUSE","status":422,""" +
-                """"detail":"Isti kljuc je vec upotrebljen sa drugacijim zahtevom"}"""
+                """"detail":"Isti ključ je već upotrebljen sa drugačijim zahtevom"}"""
 
         const val IN_PROGRESS_BODY =
             """{"type":"/errors/in-progress","title":"IN_PROGRESS","status":409,""" +
-                """"detail":"Isti zahtev se vec obradjuje"}"""
+                """"detail":"Isti zahtev se već obrađuje"}"""
     }
 }

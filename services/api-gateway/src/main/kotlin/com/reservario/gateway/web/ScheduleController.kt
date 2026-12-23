@@ -3,11 +3,13 @@ package com.reservario.gateway.web
 import com.reservario.contracts.restaurant.v1.DeleteRuleRequest
 import com.reservario.contracts.restaurant.v1.EditTodayRequest
 import com.reservario.contracts.restaurant.v1.GetBusinessDayRequest
+import com.reservario.contracts.restaurant.v1.GetTurnTimesRequest
 import com.reservario.contracts.restaurant.v1.ListBusinessDaysRequest
 import com.reservario.contracts.restaurant.v1.ListPlansRequest
 import com.reservario.contracts.restaurant.v1.MaterializeRequest
 import com.reservario.contracts.restaurant.v1.OverrideBusinessDayRequest
 import com.reservario.contracts.restaurant.v1.PreviewDaysRequest
+import com.reservario.contracts.restaurant.v1.ResetBusinessDayRequest
 import com.reservario.contracts.restaurant.v1.SetTurnTimesRequest
 import com.reservario.contracts.restaurant.v1.UpsertPlanRequest
 import com.reservario.contracts.restaurant.v1.UpsertRuleRequest
@@ -106,6 +108,19 @@ class ScheduleController(
     }
 
     /** How long a table is held for a party of a given size. */
+    @GetMapping("/schedule/turn-times")
+    suspend fun turnTimes(
+        @PathVariable restaurantId: String,
+    ): ResponseEntity<String> {
+        permissions.require("schedule:read", restaurantId)
+        return json.ok(
+            clients.scheduleService.getTurnTimes(
+                GetTurnTimesRequest.newBuilder().setRestaurantId(Params.uuid(restaurantId, "restaurantId")).build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
     @PutMapping("/schedule/turn-times")
     suspend fun setTurnTimes(
         @PathVariable restaurantId: String,
@@ -179,6 +194,25 @@ class ScheduleController(
         )
     }
 
+    /** Back to what the rules say about that day. */
+    @DeleteMapping("/days/{date}/override")
+    suspend fun resetDay(
+        @PathVariable restaurantId: String,
+        @PathVariable date: String,
+    ): ResponseEntity<String> {
+        permissions.require("schedule:override:future", restaurantId)
+        return json.ok(
+            clients.scheduleService.resetBusinessDay(
+                ResetBusinessDayRequest
+                    .newBuilder()
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .setDate(Params.date(date))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
     /**
      * Today only: the kitchen is out of gas, close at nine.
      *
@@ -203,24 +237,21 @@ class ScheduleController(
     }
 
     /**
-     * What re-running the rules would change, before it changes anything.
+     * What the rules, or a change to them that has not been saved, would do to each day.
      *
-     * It reports which days a human has edited, because those are the ones materialisation
-     * will refuse to overwrite — and a manager needs to see that before they wonder why
-     * their special Saturday survived a template change.
+     * It says which days somebody has edited by hand, because those stay as they are.
      */
-    @GetMapping("/schedule/preview")
+    @PostMapping("/schedule/preview")
     suspend fun preview(
         @PathVariable restaurantId: String,
-        @RequestParam(defaultValue = "30") days: Int,
+        @RequestBody(required = false) body: String?,
     ): ResponseEntity<String> {
         permissions.require("schedule:read", restaurantId)
         return json.ok(
             clients.scheduleService.previewDays(
-                PreviewDaysRequest
-                    .newBuilder()
+                json
+                    .parse(body, PreviewDaysRequest.newBuilder())
                     .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
-                    .setDays(days)
                     .build(),
                 currentCaller().metadata(),
             ),

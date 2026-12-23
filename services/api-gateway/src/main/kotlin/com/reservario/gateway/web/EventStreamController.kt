@@ -2,6 +2,7 @@ package com.reservario.gateway.web
 
 import com.reservario.gateway.events.LiveEvents
 import com.reservario.gateway.security.Permissions
+import com.reservario.gateway.security.requireCaller
 import org.springframework.http.MediaType
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.web.bind.annotation.GetMapping
@@ -9,7 +10,10 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Flux
+import reactor.core.publisher.Mono
+import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 
 /**
  * The live feed the floor view listens to.
@@ -24,12 +28,14 @@ import java.time.Duration
 class EventStreamController(
     private val events: LiveEvents,
     private val permissions: Permissions,
+    private val clock: Clock,
 ) {
     @GetMapping(produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
     suspend fun stream(
         @PathVariable restaurantId: String,
     ): Flux<ServerSentEvent<Any>> {
         permissions.require("reservation:read", restaurantId)
+        val until = Duration.between(Instant.now(clock), requireCaller().expiresAt).coerceAtLeast(Duration.ZERO)
 
         val live =
             events.forRestaurant(restaurantId).map { event ->
@@ -56,7 +62,10 @@ class EventStreamController(
 
         // merge, not concat: all three are subscribed at once, so an event that lands while
         // the greeting is being written is still delivered.
-        return Flux.merge(open, live, heartbeat)
+        //
+        // It ends when the token does, so that somebody who has lost their role does not go on
+        // watching. The page comes back with a new token.
+        return Flux.merge(open, live, heartbeat).takeUntilOther(Mono.delay(until))
     }
 
     private companion object {

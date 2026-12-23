@@ -16,8 +16,9 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
   http:
     codecs:
-      # Nothing the browser sends is large; a cap keeps a runaway body from filling the heap.
-      max-in-memory-size: 1MB
+      # A photo is the largest thing the browser sends; a cap keeps a runaway body from
+      # filling the heap.
+      max-in-memory-size: 4MB
 
 server:
   port: ${HTTP_PORT:8080}
@@ -25,6 +26,9 @@ server:
 reservario:
   web:
     origins: ${WEB_ORIGINS:http://localhost:5173,http://localhost:4173}
+  # Addresses or networks (10.0.0.0/8) of the proxies in front of the gateway, separated by
+  # commas. Without one, every visitor behind a proxy would share its rate limit.
+  trusted-proxies: ${TRUSTED_PROXIES:}
   identity:
     refresh-seconds: ${IDENTITY_REFRESH_SECONDS:60}
   services:

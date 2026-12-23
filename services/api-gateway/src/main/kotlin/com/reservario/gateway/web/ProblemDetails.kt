@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
+import org.springframework.http.server.reactive.ServerHttpRequest
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.server.ResponseStatusException
@@ -23,35 +24,48 @@ import java.net.URI
  * times instead of a dead end.
  */
 @RestControllerAdvice
-class ProblemDetails {
+class ProblemDetails(
+    private val translations: Translations,
+) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @ExceptionHandler(StatusRuntimeException::class)
-    fun onGrpcFailure(failure: StatusRuntimeException): ResponseEntity<ProblemDetail> = translate(failure)
+    fun onGrpcFailure(
+        failure: StatusRuntimeException,
+        request: ServerHttpRequest,
+    ): ResponseEntity<ProblemDetail> = describe(failure, request)
 
     @ExceptionHandler(StatusException::class)
-    fun onGrpcFailure(failure: StatusException): ResponseEntity<ProblemDetail> =
-        translate(StatusRuntimeException(failure.status, failure.trailers))
+    fun onGrpcFailure(
+        failure: StatusException,
+        request: ServerHttpRequest,
+    ): ResponseEntity<ProblemDetail> = describe(StatusRuntimeException(failure.status, failure.trailers), request)
 
     @ExceptionHandler(GatewayException::class)
-    fun onGatewayFailure(failure: GatewayException): ResponseEntity<ProblemDetail> {
+    fun onGatewayFailure(
+        failure: GatewayException,
+        request: ServerHttpRequest,
+    ): ResponseEntity<ProblemDetail> {
         val problem = ProblemDetail.forStatus(failure.status)
         problem.type = URI.create("/errors/${failure.code.lowercase().replace('_', '-')}")
         problem.title = failure.code
-        problem.detail = failure.message
+        problem.detail = translations.forReader(failure.message, request)
         failure.metadata.forEach { (key, value) -> problem.setProperty(key, value) }
         return ResponseEntity.status(failure.status).body(problem)
     }
 
     /** What Spring itself refuses: an unknown address, a wrong method, a body it cannot read. */
     @ExceptionHandler(ResponseStatusException::class)
-    fun onRefusedRequest(failure: ResponseStatusException): ResponseEntity<ProblemDetail> {
+    fun onRefusedRequest(
+        failure: ResponseStatusException,
+        request: ServerHttpRequest,
+    ): ResponseEntity<ProblemDetail> {
         val status = HttpStatus.resolve(failure.statusCode.value())
-        if (status == null || status.is5xxServerError) return onUnexpectedFailure(failure)
+        if (status == null || status.is5xxServerError) return onUnexpectedFailure(failure, request)
         val problem = ProblemDetail.forStatus(status)
         problem.type = URI.create("/errors/${status.name.lowercase().replace('_', '-')}")
         problem.title = status.name
-        problem.detail = "Zahtev nije ispravan"
+        problem.detail = translations.forReader("Zahtev nije ispravan", request)
         return ResponseEntity.status(status).headers(failure.headers).body(problem)
     }
 
@@ -64,22 +78,30 @@ class ProblemDetails {
      * connects this deliberately vague message to the stack trace in the log.
      */
     @ExceptionHandler(Exception::class)
-    fun onUnexpectedFailure(failure: Exception): ResponseEntity<ProblemDetail> {
+    fun onUnexpectedFailure(
+        failure: Exception,
+        request: ServerHttpRequest,
+    ): ResponseEntity<ProblemDetail> {
         log.error("unhandled failure at the gateway", failure)
         val problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR)
         problem.type = URI.create("/errors/internal")
         problem.title = "INTERNAL"
-        problem.detail = "Došlo je do greške. Pokušajte ponovo."
+        problem.detail = translations.forReader(UNEXPECTED, request)
         return ResponseEntity.internalServerError().body(problem)
     }
 
-    private fun translate(failure: StatusRuntimeException): ResponseEntity<ProblemDetail> {
+    private fun describe(
+        failure: StatusRuntimeException,
+        request: ServerHttpRequest,
+    ): ResponseEntity<ProblemDetail> {
         val code = GrpcErrorMapping.codeOf(failure) ?: "INTERNAL"
         val status = httpStatusFor(failure.status.code, code)
         val problem = ProblemDetail.forStatus(status)
         problem.type = URI.create("/errors/${code.lowercase().replace('_', '-')}")
         problem.title = code
-        problem.detail = failure.status.description ?: "Zahtev nije uspeo"
+        // What went wrong inside is for the log, not for whoever is asking.
+        val said = failure.status.description.takeUnless { status.is5xxServerError } ?: UNEXPECTED
+        problem.detail = translations.forReader(said, request)
 
         // Whatever the service attached — the alternatives for a taken table, the largest
         // party a room can seat — travels through to the client that has to explain it.
@@ -104,6 +126,7 @@ class ProblemDetails {
     ): HttpStatus = BY_DOMAIN_CODE[domainCode] ?: BY_GRPC_CODE[grpcCode] ?: HttpStatus.INTERNAL_SERVER_ERROR
 
     private companion object {
+        const val UNEXPECTED = "Došlo je do greške. Pokušajte ponovo."
         val DETAIL_KEYS = listOf("alternatives", "max", "horizonDays", "permission", "retryAfter", "field", "date")
 
         /** Where the domain's meaning outranks the transport's. */

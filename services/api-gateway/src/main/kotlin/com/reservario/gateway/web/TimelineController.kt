@@ -75,6 +75,7 @@ class TimelineController(
         @PathVariable restaurantId: String,
         @RequestParam(required = false) actorUserId: String?,
         @RequestParam(required = false) eventType: String?,
+        @RequestParam(required = false) streamType: String?,
         @RequestParam(required = false) text: String?,
         @RequestParam(required = false) from: String?,
         @RequestParam(required = false) to: String?,
@@ -88,6 +89,7 @@ class TimelineController(
                 .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
                 .setEventType(eventType.orEmpty())
                 .setText(text.orEmpty())
+                .setStreamType(streamType.orEmpty().uppercase())
                 .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
         actorUserId?.takeIf(String::isNotBlank)?.let { request.actorUserId = Params.uuid(it, "actorUserId") }
         Params.instant(from, "from")?.let { request.from = it }

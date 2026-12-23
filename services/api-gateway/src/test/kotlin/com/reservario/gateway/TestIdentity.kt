@@ -22,7 +22,7 @@ object TestIdentity {
             when (role) {
                 "OWNER" -> setOf("restaurant:write", "reservation:read", "reservation:create", "floorplan:manage")
                 "HOST" -> setOf("reservation:read", "reservation:create")
-                "CUSTOMER" -> setOf("reservation:create")
+                "CUSTOMER" -> setOf("restaurant:read", "schedule:read", "menu:read")
                 else -> emptySet()
             }
         }

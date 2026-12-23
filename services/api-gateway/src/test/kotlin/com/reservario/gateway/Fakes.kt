@@ -1,5 +1,6 @@
 package com.reservario.gateway
 
+import com.google.protobuf.ByteString
 import com.google.protobuf.Empty
 import com.reservario.contracts.common.v1.Uuid
 import com.reservario.contracts.identity.v1.AuthTokens
@@ -14,13 +15,19 @@ import com.reservario.contracts.reservation.v1.ListReservationsRequest
 import com.reservario.contracts.reservation.v1.ListReservationsResponse
 import com.reservario.contracts.reservation.v1.Reservation
 import com.reservario.contracts.reservation.v1.ReservationServiceGrpcKt
+import com.reservario.contracts.restaurant.v1.GetPhotoRequest
 import com.reservario.contracts.restaurant.v1.ListRestaurantsRequest
 import com.reservario.contracts.restaurant.v1.ListRestaurantsResponse
+import com.reservario.contracts.restaurant.v1.PhotoContent
 import com.reservario.contracts.restaurant.v1.Restaurant
 import com.reservario.contracts.restaurant.v1.RestaurantServiceGrpcKt
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.GrpcErrorMapping
+import com.reservario.platform.testing.Containers
+import io.grpc.ServerBuilder
+import org.springframework.test.context.DynamicPropertyRegistry
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -36,8 +43,36 @@ object Fakes {
     const val REFRESH_TOKEN = "opaque-refresh-token"
 
     val reservationCalls = AtomicInteger()
+    val refreshAttempts = CopyOnWriteArrayList<String>()
+    val signInAddresses = CopyOnWriteArrayList<String>()
 
-    fun reset() = reservationCalls.set(0)
+    fun reset() {
+        reservationCalls.set(0)
+        refreshAttempts.clear()
+        signInAddresses.clear()
+    }
+
+    /** Points a gateway under test at these, at a Redis and at no Kafka. */
+    fun serve(registry: DynamicPropertyRegistry) {
+        val server =
+            ServerBuilder
+                .forPort(0)
+                .addService(Identity())
+                .addService(Restaurants())
+                .addService(Reservations())
+                .build()
+                .start()
+        Containers.redis.start()
+        registry.add("spring.data.redis.host") { Containers.redisHost() }
+        registry.add("spring.data.redis.port") { Containers.redisPort() }
+        registry.add("spring.kafka.listener.auto-startup") { "false" }
+        // The test client itself, so that a test can say where a request comes from.
+        registry.add("reservario.trusted-proxies") { "127.0.0.0/8,::1" }
+        listOf("identity", "restaurant", "reservation", "ordering", "timeline", "notification").forEach { service ->
+            registry.add("reservario.services.$service.host") { "localhost" }
+            registry.add("reservario.services.$service.port") { server.port }
+        }
+    }
 
     private fun uuid(value: UUID) = Uuid.newBuilder().setValue(value.toString()).build()
 
@@ -58,6 +93,7 @@ object Fakes {
 
     class Identity : IdentityServiceGrpcKt.IdentityServiceCoroutineImplBase() {
         override suspend fun authenticate(request: AuthenticateRequest): AuthTokens {
+            signInAddresses += request.ip
             if (request.password != "tajna") {
                 throw GrpcErrorMapping.asStatusException(DomainError.Unauthenticated("Pogrešan email ili lozinka"))
             }
@@ -65,6 +101,7 @@ object Fakes {
         }
 
         override suspend fun refresh(request: RefreshRequest): AuthTokens {
+            refreshAttempts += request.attemptId
             if (request.refreshToken != REFRESH_TOKEN) {
                 throw GrpcErrorMapping.asStatusException(DomainError.Unauthenticated("Sesija je opozvana"))
             }
@@ -98,6 +135,13 @@ object Fakes {
                         .setCity("Novi Sad")
                         .setCurrency("RSD"),
                 ).build()
+
+        override suspend fun getPhoto(request: GetPhotoRequest): PhotoContent =
+            PhotoContent
+                .newBuilder()
+                .setContentType("image/png")
+                .setContent(ByteString.copyFrom(byteArrayOf(1, 2, 3)))
+                .build()
     }
 
     class Reservations : ReservationServiceGrpcKt.ReservationServiceCoroutineImplBase() {

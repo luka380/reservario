@@ -4,17 +4,22 @@ import com.reservario.contracts.ordering.v1.AddLinesRequest
 import com.reservario.contracts.ordering.v1.ApplyDiscountRequest
 import com.reservario.contracts.ordering.v1.CloseSessionRequest
 import com.reservario.contracts.ordering.v1.FireCourseRequest
+import com.reservario.contracts.ordering.v1.GetBillingSettingsRequest
 import com.reservario.contracts.ordering.v1.GetBillsRequest
 import com.reservario.contracts.ordering.v1.GetReceiptRequest
 import com.reservario.contracts.ordering.v1.GetSessionRequest
+import com.reservario.contracts.ordering.v1.GetTakingsRequest
 import com.reservario.contracts.ordering.v1.IssueReceiptRequest
 import com.reservario.contracts.ordering.v1.ListOpenSessionsRequest
-import com.reservario.contracts.ordering.v1.MoveSessionRequest
-import com.reservario.contracts.ordering.v1.OpenSessionRequest
+import com.reservario.contracts.ordering.v1.ListReceiptsRequest
+import com.reservario.contracts.ordering.v1.RefundPaymentRequest
+import com.reservario.contracts.ordering.v1.RemoveDiscountRequest
 import com.reservario.contracts.ordering.v1.ReprintReceiptRequest
 import com.reservario.contracts.ordering.v1.ServeLineRequest
+import com.reservario.contracts.ordering.v1.SetBillRequestedRequest
 import com.reservario.contracts.ordering.v1.SplitBillRequest
 import com.reservario.contracts.ordering.v1.TakePaymentRequest
+import com.reservario.contracts.ordering.v1.UpdateBillingSettingsRequest
 import com.reservario.contracts.ordering.v1.UpdateLineRequest
 import com.reservario.contracts.ordering.v1.VoidLineRequest
 import com.reservario.gateway.client.ServiceClients
@@ -28,10 +33,11 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 /**
- * Service at the table: opening it, ordering on it, splitting the bill, taking the money.
+ * Service at the table: ordering, splitting the bill, taking the money.
  *
  * Every route sits under a restaurant even though a session id would be enough on its own.
  * That is what lets the gateway pre-check a permission — roles are held *at a restaurant*,
@@ -57,24 +63,6 @@ class ServiceController(
         )
     }
 
-    /** Seating a booked party or a walk-in; both end up as the same open session. */
-    @PostMapping("/sessions")
-    suspend fun open(
-        @PathVariable restaurantId: String,
-        @RequestBody body: String,
-    ): ResponseEntity<String> {
-        permissions.require("order:create", restaurantId)
-        return json.created(
-            clients.orderService.openSession(
-                json
-                    .parse(body, OpenSessionRequest.newBuilder())
-                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
-                    .build(),
-                currentCaller().metadata(),
-            ),
-        )
-    }
-
     @GetMapping("/sessions/{sessionId}")
     suspend fun session(
         @PathVariable restaurantId: String,
@@ -89,31 +77,33 @@ class ServiceController(
         )
     }
 
-    /** The party moves outside to the terrace; the bill goes with them. */
-    @PostMapping("/sessions/{sessionId}/move")
-    suspend fun move(
+    /** The guests have asked for the bill, or changed their minds. */
+    @PostMapping("/sessions/{sessionId}/bill-request")
+    suspend fun requestBill(
         @PathVariable restaurantId: String,
         @PathVariable sessionId: String,
-        @RequestBody body: String,
+        @RequestParam requested: Boolean,
     ): ResponseEntity<String> {
-        permissions.require("order:modify", restaurantId)
+        permissions.require("order:create", restaurantId)
         return json.ok(
-            clients.orderService.moveSession(
-                json
-                    .parse(body, MoveSessionRequest.newBuilder())
+            clients.orderService.setBillRequested(
+                SetBillRequestedRequest
+                    .newBuilder()
                     .setId(Params.uuid(sessionId, "sessionId"))
+                    .setRequested(requested)
                     .build(),
                 currentCaller().metadata(),
             ),
         )
     }
 
+    /** Closes the bill, once nothing is owed on it. The booking and the table follow by themselves. */
     @PostMapping("/sessions/{sessionId}/close")
     suspend fun close(
         @PathVariable restaurantId: String,
         @PathVariable sessionId: String,
     ): ResponseEntity<String> {
-        permissions.require("order:modify", restaurantId)
+        permissions.require("payment:take", restaurantId)
         return json.ok(
             clients.orderService.closeSession(
                 CloseSessionRequest.newBuilder().setId(Params.uuid(sessionId, "sessionId")).build(),
@@ -282,6 +272,43 @@ class ServiceController(
         )
     }
 
+    @DeleteMapping("/sessions/{sessionId}/discounts/{discountId}")
+    suspend fun removeDiscount(
+        @PathVariable restaurantId: String,
+        @PathVariable sessionId: String,
+        @PathVariable discountId: String,
+    ): ResponseEntity<String> {
+        permissions.require("discount:apply", restaurantId)
+        return json.ok(
+            clients.billingService.removeDiscount(
+                RemoveDiscountRequest
+                    .newBuilder()
+                    .setSessionId(Params.uuid(sessionId, "sessionId"))
+                    .setDiscountId(Params.uuid(discountId, "discountId"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @PostMapping("/payments/{paymentId}/refund")
+    suspend fun refund(
+        @PathVariable restaurantId: String,
+        @PathVariable paymentId: String,
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        permissions.require("payment:refund", restaurantId)
+        return json.ok(
+            clients.billingService.refundPayment(
+                json
+                    .parse(body, RefundPaymentRequest.newBuilder())
+                    .setPaymentId(Params.uuid(paymentId, "paymentId"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
     @PostMapping("/bills/{billId}/payments")
     suspend fun pay(
         @PathVariable restaurantId: String,
@@ -303,9 +330,7 @@ class ServiceController(
     /**
      * Issues the receipt and burns its number.
      *
-     * Receipt numbers are gapless by law, so this is the one action in the system that is
-     * genuinely serialised — and the reason it is a POST that is safe to retry: the same bill
-     * issued twice returns the same receipt rather than consuming a second number.
+     * Safe to retry: the same bill issued twice returns the same receipt.
      */
     @PostMapping("/bills/{billId}/receipt")
     suspend fun issueReceipt(
@@ -345,6 +370,76 @@ class ServiceController(
         return json.ok(
             clients.billingService.reprintReceipt(
                 ReprintReceiptRequest.newBuilder().setBillId(Params.uuid(billId, "billId")).build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @GetMapping("/receipts")
+    suspend fun receipts(
+        @PathVariable restaurantId: String,
+        @RequestParam date: String,
+    ): ResponseEntity<String> {
+        permissions.require("receipt:issue", restaurantId)
+        return json.ok(
+            clients.billingService.listReceipts(
+                ListReceiptsRequest
+                    .newBuilder()
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .setDate(Params.date(date))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    // ---- the house --------------------------------------------------------
+
+    @GetMapping("/billing-settings")
+    suspend fun billingSettings(
+        @PathVariable restaurantId: String,
+    ): ResponseEntity<String> {
+        permissions.require("order:create", restaurantId)
+        return json.ok(
+            clients.billingService.getBillingSettings(
+                GetBillingSettingsRequest.newBuilder().setRestaurantId(Params.uuid(restaurantId, "restaurantId")).build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @PutMapping("/billing-settings")
+    suspend fun updateBillingSettings(
+        @PathVariable restaurantId: String,
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        permissions.require("price:manage", restaurantId)
+        return json.ok(
+            clients.billingService.updateBillingSettings(
+                json
+                    .parse(body, UpdateBillingSettingsRequest.newBuilder())
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    @GetMapping("/takings")
+    suspend fun takings(
+        @PathVariable restaurantId: String,
+        @RequestParam from: String,
+        @RequestParam to: String,
+    ): ResponseEntity<String> {
+        permissions.require("report:view", restaurantId)
+        return json.ok(
+            clients.billingService.getTakings(
+                GetTakingsRequest
+                    .newBuilder()
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .setFrom(Params.date(from, "from"))
+                    .setTo(Params.date(to, "to"))
+                    .build(),
                 currentCaller().metadata(),
             ),
         )

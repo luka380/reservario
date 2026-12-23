@@ -3,6 +3,7 @@ package com.reservario.gateway.web
 import com.google.protobuf.Empty
 import com.reservario.contracts.common.v1.PageRequest
 import com.reservario.contracts.identity.v1.AssignRoleRequest
+import com.reservario.contracts.identity.v1.FindUserRequest
 import com.reservario.contracts.identity.v1.ListUsersRequest
 import com.reservario.contracts.identity.v1.RevokeRoleRequest
 import com.reservario.contracts.notification.v1.ListNotificationsRequest
@@ -123,6 +124,29 @@ class AccountController(
                     .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
                     .setQuery(query.orEmpty())
                     .setPage(PageRequest.newBuilder().setSize(size).setCursor(cursor.orEmpty()))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
+    /**
+     * One person by their exact address, for taking them on.
+     *
+     * Nobody gets to look through the accounts: whoever manages the staff has to know the
+     * address already. It is in the body because addresses do not belong in a log of URLs.
+     */
+    @PostMapping("/restaurants/{restaurantId}/users/lookup")
+    suspend fun findUser(
+        @PathVariable restaurantId: String,
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        permissions.require("staff:manage", restaurantId)
+        return json.ok(
+            clients.identityService.findUser(
+                json
+                    .parse(body, FindUserRequest.newBuilder())
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
                     .build(),
                 currentCaller().metadata(),
             ),

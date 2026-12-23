@@ -1,10 +1,12 @@
 package com.reservario.gateway.security
 
+import com.reservario.gateway.web.GatewayException
 import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.security.AccessToken
 import io.grpc.Metadata
 import kotlinx.coroutines.reactor.ReactorContext
 import kotlinx.coroutines.reactor.asCoroutineContext
+import org.springframework.http.HttpStatus
 import reactor.util.context.Context
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
@@ -20,6 +22,8 @@ data class Caller(
     val rawToken: String?,
     val correlationId: UUID,
     val idempotencyKey: String?,
+    /** They sent a token, and it is not one we believe any more. */
+    val expired: Boolean = false,
 ) {
     val isAuthenticated: Boolean get() = token != null
 
@@ -48,13 +52,17 @@ suspend fun currentCaller(): Caller {
         ?: Caller(null, null, UUID.randomUUID(), null)
 }
 
-suspend fun requireCaller(): AccessToken =
-    currentCaller().token
-        ?: throw com.reservario.gateway.web.GatewayException(
-            org.springframework.http.HttpStatus.UNAUTHORIZED,
-            "UNAUTHENTICATED",
-            "Potrebna je prijava",
-        )
+suspend fun requireCaller(): AccessToken = currentCaller().token ?: throw signInFirst()
+
+/**
+ * For what a guest may do with or without an account.
+ *
+ * Somebody whose token has just run out is asked to renew it: carrying on without it would
+ * make their booking nobody's.
+ */
+suspend fun callerOrGuest(): Caller = currentCaller().also { if (it.expired) throw signInFirst() }
+
+private fun signInFirst() = GatewayException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Potrebna je prijava")
 
 fun Context.withCaller(caller: Caller): Context = put(Caller.KEY, caller)
 

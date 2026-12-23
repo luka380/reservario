@@ -4,14 +4,18 @@ import com.reservario.contracts.restaurant.v1.AssignServerRequest
 import com.reservario.contracts.restaurant.v1.CancelShiftRequest
 import com.reservario.contracts.restaurant.v1.DeactivateStaffRequest
 import com.reservario.contracts.restaurant.v1.GetDayRosterRequest
+import com.reservario.contracts.restaurant.v1.ListMyShiftsRequest
 import com.reservario.contracts.restaurant.v1.ListStaffRequest
 import com.reservario.contracts.restaurant.v1.PlanShiftRequest
 import com.reservario.contracts.restaurant.v1.PublishShiftsRequest
+import com.reservario.contracts.restaurant.v1.RemoveAssignmentRequest
+import com.reservario.contracts.restaurant.v1.RetireSectionRequest
 import com.reservario.contracts.restaurant.v1.UpsertSectionRequest
 import com.reservario.contracts.restaurant.v1.UpsertStaffRequest
 import com.reservario.gateway.client.ServiceClients
 import com.reservario.gateway.security.Permissions
 import com.reservario.gateway.security.currentCaller
+import com.reservario.gateway.security.requireCaller
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -101,6 +105,44 @@ class StaffController(
         )
     }
 
+    @DeleteMapping("/sections/{sectionId}")
+    suspend fun retireSection(
+        @PathVariable restaurantId: String,
+        @PathVariable sectionId: String,
+    ): ResponseEntity<String> {
+        permissions.require("assignment:manage", restaurantId)
+        clients.staffService.retireSection(
+            RetireSectionRequest
+                .newBuilder()
+                .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                .setId(Params.uuid(sectionId, "sectionId"))
+                .build(),
+            currentCaller().metadata(),
+        )
+        return ResponseEntity.noContent().build()
+    }
+
+    /** Whoever works here, looking at when they work. */
+    @GetMapping("/shifts/mine")
+    suspend fun myShifts(
+        @PathVariable restaurantId: String,
+        @RequestParam from: String,
+        @RequestParam to: String,
+    ): ResponseEntity<String> {
+        requireCaller()
+        return json.ok(
+            clients.staffService.listMyShifts(
+                ListMyShiftsRequest
+                    .newBuilder()
+                    .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                    .setFrom(Params.date(from, "from"))
+                    .setTo(Params.date(to, "to"))
+                    .build(),
+                currentCaller().metadata(),
+            ),
+        )
+    }
+
     @PostMapping("/shifts")
     suspend fun planShift(
         @PathVariable restaurantId: String,
@@ -174,6 +216,23 @@ class StaffController(
                 currentCaller().metadata(),
             ),
         )
+    }
+
+    @DeleteMapping("/assignments/{assignmentId}")
+    suspend fun unassign(
+        @PathVariable restaurantId: String,
+        @PathVariable assignmentId: String,
+    ): ResponseEntity<String> {
+        permissions.require("assignment:manage", restaurantId)
+        clients.staffService.removeAssignment(
+            RemoveAssignmentRequest
+                .newBuilder()
+                .setRestaurantId(Params.uuid(restaurantId, "restaurantId"))
+                .setId(Params.uuid(assignmentId, "assignmentId"))
+                .build(),
+            currentCaller().metadata(),
+        )
+        return ResponseEntity.noContent().build()
     }
 
     @GetMapping("/roster")
