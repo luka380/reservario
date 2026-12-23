@@ -19,14 +19,14 @@ export default function NewPassword() {
   })
 
   return (
-    <Page width="narrow">
+    <Page width="narrow" title={t('auth.newPassword')}>
       {!token && (
         <Empty title={t('auth.noToken')}>
           <ButtonLink to="/zaboravljena-lozinka">{t('auth.sendResetLink')}</ButtonLink>
         </Empty>
       )}
       {token && (
-        <Panel title={t('auth.newPassword')}>
+        <Panel>
           {reset.isSuccess ? (
             <div role="status" className="stack">
               <p className="flush">{t('auth.passwordSet')}</p>

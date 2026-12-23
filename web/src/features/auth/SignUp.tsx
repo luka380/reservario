@@ -17,8 +17,8 @@ export default function SignUp() {
   const signUp = useMutation({ mutationFn: () => auth.register(form), onSuccess: signedIn })
 
   return (
-    <Page width="narrow">
-      <Panel title={t('auth.signUp')}>
+    <Page width="narrow" title={t('auth.signUp')}>
+      <Panel>
         <form
           onSubmit={(event) => {
             event.preventDefault()

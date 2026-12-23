@@ -23,11 +23,11 @@ export default function VerifyEmail() {
     },
   })
   return (
-    <Page width="narrow">
+    <Page width="narrow" title={t('auth.verifyEmail')}>
       {token === '' ? (
         <Empty title={t('auth.noToken')} />
       ) : (
-        <Panel title={t('auth.verifyEmail')}>
+        <Panel>
           <Loaded query={verified}>
             {() => (
               <div role="status" className="stack">

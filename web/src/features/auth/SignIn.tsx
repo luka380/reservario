@@ -17,8 +17,8 @@ export default function SignIn() {
 
   if (already && signIn.isIdle) return <Navigate to={from ?? '/'} replace />
   return (
-    <Page width="narrow">
-      <Panel title={t('auth.signIn')}>
+    <Page width="narrow" title={t('auth.signIn')}>
+      <Panel>
         <form
           onSubmit={(event) => {
             event.preventDefault()

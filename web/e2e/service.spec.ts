@@ -81,7 +81,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     const parts = bills(waiter).getByRole('article')
     await expect(parts).toHaveCount(3)
     const amounts = await parts.getByText('Ukupno', { exact: true }).evaluateAll((labels) => labels.map((label) => label.parentElement!.textContent))
-    expect(amounts.map((text) => minor(text!)).reduce((sum, part) => sum + part, 0)).toBe(277_200)
+    expect(amounts.map((text) => minor(text)).reduce((sum, part) => sum + part, 0)).toBe(277_200)
     await bills(waiter).getByRole('button', { name: 'Jedan račun' }).click()
     await expect(parts).toHaveCount(1)
   })

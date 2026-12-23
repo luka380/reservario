@@ -49,9 +49,7 @@ export default function Floor() {
       actions={
         <>
           <Live state={live} />
-          <Button disabledReason={!can('reservation:create') && t('errors.PERMISSION_DENIED')} onClick={() => setBooking(true)}>
-            {t('bookings.new')}
-          </Button>
+          {can('reservation:create') && <Button onClick={() => setBooking(true)}>{t('bookings.new')}</Button>}
           <Button onClick={() => setView(view === 'plan' ? 'list' : 'plan')}>{t(view === 'plan' ? 'floor.asList' : 'floor.asPlan')}</Button>
         </>
       }

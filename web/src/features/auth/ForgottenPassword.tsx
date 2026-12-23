@@ -9,8 +9,8 @@ export default function ForgottenPassword() {
   const [email, setEmail] = useState('')
   const ask = useMutation({ mutationFn: () => auth.forgotten(email) })
   return (
-    <Page width="narrow">
-      <Panel title={t('auth.forgotten')}>
+    <Page width="narrow" title={t('auth.forgotten')}>
+      <Panel>
         {ask.isSuccess ? (
           // The same whether there is such an account or not, so that nobody can find out here.
           <p role="status" className="flush">

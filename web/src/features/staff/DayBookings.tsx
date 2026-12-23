@@ -33,9 +33,11 @@ export default function DayBookings() {
       title={t('pages.bookings')}
       subtitle={formatDay(date)}
       actions={
-        <Button variant="primary" disabledReason={!can('reservation:create') && t('errors.PERMISSION_DENIED')} onClick={() => setAdding(true)}>
-          {t('bookings.new')}
-        </Button>
+        can('reservation:create') && (
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            {t('bookings.new')}
+          </Button>
+        )
       }
     >
       <div className="row">
