@@ -10,7 +10,21 @@ data class StaffMember(
     val displayName: String,
     val position: String,
     val status: String = "ACTIVE",
-)
+) {
+    val isActive: Boolean get() = status == "ACTIVE"
+
+    fun validate() {
+        requireField(displayName.isNotBlank() && displayName.length <= MAX_NAME, "displayName", "Ime je obavezno")
+        requirePosition(position)
+    }
+
+    companion object {
+        private const val MAX_NAME = 120
+        private val POSITIONS = setOf("SERVER", "HOST", "BARTENDER", "MANAGER", "CHEF")
+
+        fun requirePosition(position: String) = requireField(position in POSITIONS, "position", "Nepoznata pozicija: $position")
+    }
+}
 
 data class ServiceSection(
     val id: UUID,
@@ -22,6 +36,7 @@ data class ServiceSection(
 data class Shift(
     val id: UUID,
     val staffId: UUID,
+    val staffUserId: UUID,
     val staffDisplayName: String,
     val businessDate: LocalDate,
     val startsAt: Instant,

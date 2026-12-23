@@ -28,6 +28,12 @@ service RestaurantService {
   // Pre-approve a merge: two four-tops pushed together seat more than 4+4.
   rpc DefineCombination (DefineCombinationRequest) returns (Combination);
   rpc RetireCombination (RetireCombinationRequest) returns (google.protobuf.Empty);
+
+  // Pictures for the public page. The bytes come one at a time through GetPhoto.
+  rpc ListPhotos (ListPhotosRequest) returns (ListPhotosResponse);
+  rpc GetPhoto (GetPhotoRequest) returns (PhotoContent);
+  rpc AddPhoto (AddPhotoRequest) returns (Photo);
+  rpc RetirePhoto (RetirePhotoRequest) returns (google.protobuf.Empty);
 }
 
 message Restaurant {
@@ -59,6 +65,8 @@ message ListRestaurantsRequest {
   string query = 1;
   string city = 2;
   reservario.common.v1.PageRequest page = 3;
+  // The restaurants the caller owns or works at, whatever state they are in.
+  bool mine = 4;
 }
 
 message ListRestaurantsResponse {
@@ -82,13 +90,14 @@ message CreateRestaurantRequest {
 }
 
 message UpdateRestaurantRequest {
+  // An optional field left out stays as it is; sent empty, it is cleared.
   reservario.common.v1.Uuid id = 1;
   string name = 2;
-  string description = 3;
-  string phone = 4;
-  string email = 5;
-  string address_line = 6;
-  string city = 7;
+  optional string description = 3;
+  optional string phone = 4;
+  optional string email = 5;
+  optional string address_line = 6;
+  optional string city = 7;
   int32 booking_horizon_days = 8;
   int32 min_party_size = 9;
   int32 max_party_size = 10;
@@ -221,9 +230,41 @@ message DefineCombinationRequest {
   int32 seats_min = 4;
   int32 seats_max = 5;
   bool auto_assignable = 6;
+  reservario.common.v1.Uuid id = 7;   // absent creates
 }
 
 message RetireCombinationRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+// ---- photos ---------------------------------------------------------------
+
+message Photo {
+  reservario.common.v1.Uuid id = 1;
+  string caption = 2;
+}
+
+message PhotoContent {
+  string content_type = 1;
+  bytes content = 2;
+}
+
+message ListPhotosRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+message ListPhotosResponse { repeated Photo photos = 1; }
+
+message GetPhotoRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message AddPhotoRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  string caption = 2;
+  bytes content = 3;   // JPEG, PNG or WebP; what it is gets read from the bytes, not from a claim
+}
+
+message RetirePhotoRequest {
   reservario.common.v1.Uuid restaurant_id = 1;
   reservario.common.v1.Uuid id = 2;
 }

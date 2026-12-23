@@ -50,15 +50,6 @@ class FloorPlanRepository(
         restaurantId: UUID,
         areaId: UUID,
     ) {
-        val activeTables =
-            jdbc
-                .sql("SELECT count(*) FROM dining_table WHERE area_id = :area AND status <> 'RETIRED'")
-                .param("area", areaId)
-                .query(Int::class.java)
-                .single()
-        if (activeTables > 0) {
-            throw DomainError.Conflict("Prostor još uvek sadrži $activeTables sto(lova)")
-        }
         jdbc
             .sql("UPDATE dining_area SET status = 'RETIRED', retired_at = now() WHERE id = :id AND restaurant_id = :restaurant")
             .param("id", areaId)
@@ -183,18 +174,6 @@ class FloorPlanRepository(
         tableId: UUID,
     ): DiningTable = findTable(restaurantId, tableId) ?: throw DomainError.NotFound("table", tableId.toString())
 
-    fun findTableByLabel(
-        restaurantId: UUID,
-        label: String,
-    ): DiningTable? =
-        jdbc
-            .sql("SELECT * FROM dining_table WHERE restaurant_id = :restaurant AND label = :label")
-            .param("restaurant", restaurantId)
-            .param("label", label)
-            .query(::mapTable)
-            .optional()
-            .orElse(null)
-
     /**
      * A table's bookable pieces.
      *
@@ -283,23 +262,28 @@ class FloorPlanRepository(
         restaurantId: UUID,
         combination: Combination,
     ) {
-        jdbc
-            .sql(
-                """
-                INSERT INTO table_combination (id, restaurant_id, label, seats_min, seats_max, auto_assignable, status)
-                VALUES (:id, :restaurant, :label, :seatsMin, :seatsMax, :auto, :status)
-                ON CONFLICT (id) DO UPDATE
-                SET label = excluded.label, seats_min = excluded.seats_min, seats_max = excluded.seats_max,
-                    auto_assignable = excluded.auto_assignable
-                """.trimIndent(),
-            ).param("id", combination.id)
-            .param("restaurant", restaurantId)
-            .param("label", combination.label)
-            .param("seatsMin", combination.seatsMin)
-            .param("seatsMax", combination.seatsMax)
-            .param("auto", combination.autoAssignable)
-            .param("status", combination.status.name)
-            .update()
+        val written =
+            jdbc
+                .sql(
+                    """
+                    INSERT INTO table_combination (id, restaurant_id, label, seats_min, seats_max, auto_assignable, status)
+                    VALUES (:id, :restaurant, :label, :seatsMin, :seatsMax, :auto, :status)
+                    ON CONFLICT (id) DO UPDATE
+                    SET label = excluded.label, seats_min = excluded.seats_min, seats_max = excluded.seats_max,
+                        auto_assignable = excluded.auto_assignable
+                    WHERE table_combination.restaurant_id = excluded.restaurant_id
+                      AND table_combination.status = 'ACTIVE'
+                    """.trimIndent(),
+                ).param("id", combination.id)
+                .param("restaurant", restaurantId)
+                .param("label", combination.label)
+                .param("seatsMin", combination.seatsMin)
+                .param("seatsMax", combination.seatsMax)
+                .param("auto", combination.autoAssignable)
+                .param("status", combination.status.name)
+                .update()
+        // Nothing written means the id exists and belongs to another restaurant, or is retired.
+        if (written == 0) throw DomainError.NotFound("combination", combination.id.toString())
 
         jdbc
             .sql("DELETE FROM table_combination_member WHERE combination_id = :id")

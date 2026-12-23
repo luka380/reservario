@@ -5,10 +5,14 @@ import com.reservario.contracts.restaurant.v1.AssignServerRequest
 import com.reservario.contracts.restaurant.v1.CancelShiftRequest
 import com.reservario.contracts.restaurant.v1.DeactivateStaffRequest
 import com.reservario.contracts.restaurant.v1.GetDayRosterRequest
+import com.reservario.contracts.restaurant.v1.ListMyShiftsRequest
+import com.reservario.contracts.restaurant.v1.ListMyShiftsResponse
 import com.reservario.contracts.restaurant.v1.ListStaffRequest
 import com.reservario.contracts.restaurant.v1.ListStaffResponse
 import com.reservario.contracts.restaurant.v1.PlanShiftRequest
 import com.reservario.contracts.restaurant.v1.PublishShiftsRequest
+import com.reservario.contracts.restaurant.v1.RemoveAssignmentRequest
+import com.reservario.contracts.restaurant.v1.RetireSectionRequest
 import com.reservario.contracts.restaurant.v1.StaffServiceGrpcKt
 import com.reservario.contracts.restaurant.v1.UpsertSectionRequest
 import com.reservario.contracts.restaurant.v1.UpsertStaffRequest
@@ -48,7 +52,7 @@ class StaffGrpcService(
                 StaffMember(
                     id = request.id.toUuidOrNull() ?: UUID(0, 0),
                     userId = requireId(request.userId.toUuidOrNull()),
-                    displayName = request.displayName,
+                    displayName = request.displayName.trim(),
                     position = request.position.ifBlank { "SERVER" },
                 )
             toProto(staff.upsertStaff(caller.require(), requireId(request.restaurantId.toUuidOrNull()), member))
@@ -70,6 +74,30 @@ class StaffGrpcService(
                     tableIds = request.tableIdsList.mapNotNull { it.toUuidOrNull() },
                 )
             toProto(staff.upsertSection(caller.require(), requireId(request.restaurantId.toUuidOrNull()), section))
+        }
+
+    override suspend fun retireSection(request: RetireSectionRequest): Empty =
+        mapDomainErrors {
+            staff.retireSection(caller.require(), requireId(request.restaurantId.toUuidOrNull()), requireId(request.id.toUuidOrNull()))
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun removeAssignment(request: RemoveAssignmentRequest): Empty =
+        mapDomainErrors {
+            staff.removeAssignment(
+                caller.require(),
+                requireId(request.restaurantId.toUuidOrNull()),
+                requireId(request.id.toUuidOrNull()),
+            )
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun listMyShifts(request: ListMyShiftsRequest): ListMyShiftsResponse =
+        mapDomainErrors {
+            val from = request.from.toLocalDateOrNull() ?: throw DomainError.Invalid("from", "Obavezan")
+            val to = request.to.toLocalDateOrNull() ?: throw DomainError.Invalid("to", "Obavezan")
+            val shifts = staff.myShifts(caller.require(), requireId(request.restaurantId.toUuidOrNull()), from, to)
+            ListMyShiftsResponse.newBuilder().addAllShifts(shifts.map(::toProto)).build()
         }
 
     override suspend fun planShift(request: PlanShiftRequest): ProtoShift =

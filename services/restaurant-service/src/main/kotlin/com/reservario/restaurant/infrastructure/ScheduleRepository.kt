@@ -6,17 +6,11 @@ import com.reservario.restaurant.domain.PlanSpec
 import com.reservario.restaurant.domain.Recurrence
 import com.reservario.restaurant.domain.RuleSpec
 import com.reservario.restaurant.domain.SlotMode
+import com.reservario.restaurant.domain.TurnTimeBand
 import com.reservario.restaurant.domain.WindowSpec
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
-import java.time.LocalDate
 import java.util.UUID
-
-data class TurnTimeBand(
-    val minParty: Int,
-    val maxParty: Int,
-    val minutes: Int,
-)
 
 @Repository
 class ScheduleRepository(
@@ -122,15 +116,7 @@ class ScheduleRepository(
             }.list()
             .groupBy({ it.first }, { it.second })
 
-    fun upsertPlan(
-        restaurantId: UUID,
-        id: UUID,
-        name: String,
-        priority: Int,
-        activeFrom: LocalDate?,
-        activeTo: LocalDate?,
-        status: String,
-    ): UUID {
+    fun upsertPlan(plan: PlanSpec) {
         val written =
             jdbc
                 .sql(
@@ -142,17 +128,16 @@ class ScheduleRepository(
                         active_to = excluded.active_to, status = excluded.status, version = schedule_plan.version + 1
                     WHERE schedule_plan.restaurant_id = excluded.restaurant_id
                     """.trimIndent(),
-                ).param("id", id)
-                .param("restaurant", restaurantId)
-                .param("name", name)
-                .param("priority", priority)
-                .param("from", activeFrom?.let(java.sql.Date::valueOf))
-                .param("to", activeTo?.let(java.sql.Date::valueOf))
-                .param("status", status)
+                ).param("id", plan.id)
+                .param("restaurant", plan.restaurantId)
+                .param("name", plan.name)
+                .param("priority", plan.priority)
+                .param("from", plan.activeFrom?.let(java.sql.Date::valueOf))
+                .param("to", plan.activeTo?.let(java.sql.Date::valueOf))
+                .param("status", plan.status)
                 .update()
         // Nothing written means the id exists and belongs to another restaurant.
-        if (written == 0) throw DomainError.NotFound("schedule plan", id.toString())
-        return id
+        if (written == 0) throw DomainError.NotFound("schedule plan", plan.id.toString())
     }
 
     /**
@@ -208,7 +193,7 @@ class ScheduleRepository(
     fun upsertRule(
         planId: UUID,
         rule: RuleSpec,
-    ): UUID {
+    ) {
         val written =
             jdbc
                 .sql(
@@ -217,7 +202,7 @@ class ScheduleRepository(
                                                range_from, range_to, priority, is_closed, note)
                     VALUES (:id, :plan, :recurrence, :mask, :specific, :from, :to, :priority, :closed, :note)
                     ON CONFLICT (id) DO UPDATE
-                    SET recurrence = excluded.recurrence, weekday_mask = excluded.weekday_mask,
+                    SET plan_id = excluded.plan_id, recurrence = excluded.recurrence, weekday_mask = excluded.weekday_mask,
                         specific_date = excluded.specific_date, range_from = excluded.range_from,
                         range_to = excluded.range_to, priority = excluded.priority,
                         is_closed = excluded.is_closed, note = excluded.note
@@ -241,14 +226,13 @@ class ScheduleRepository(
 
         jdbc.sql("DELETE FROM service_window WHERE rule_id = :id").param("id", rule.id).update()
         rule.windows.forEach { insertWindow(rule.id, it) }
-        return rule.id
     }
 
     private fun insertWindow(
         ruleId: UUID,
         window: WindowSpec,
     ) {
-        val windowId = if (window.id.version() == 0) Uuid7.generate() else window.id
+        val windowId = Uuid7.generate()
         jdbc
             .sql(
                 """
@@ -304,9 +288,6 @@ class ScheduleRepository(
     ) {
         jdbc.sql("DELETE FROM turn_time_rule WHERE restaurant_id = :restaurant").param("restaurant", restaurantId).update()
         bands.forEach { band ->
-            if (band.maxParty < band.minParty) {
-                throw DomainError.Invalid("bands", "Opseg ${band.minParty}-${band.maxParty} nije ispravan")
-            }
             jdbc
                 .sql(
                     """

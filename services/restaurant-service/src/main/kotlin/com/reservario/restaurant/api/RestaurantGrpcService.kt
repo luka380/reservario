@@ -1,15 +1,21 @@
 package com.reservario.restaurant.api
 
+import com.google.protobuf.ByteString
 import com.google.protobuf.Empty
+import com.reservario.contracts.restaurant.v1.AddPhotoRequest
 import com.reservario.contracts.restaurant.v1.CreateRestaurantRequest
 import com.reservario.contracts.restaurant.v1.DefineCombinationRequest
 import com.reservario.contracts.restaurant.v1.FloorPlanRequest
+import com.reservario.contracts.restaurant.v1.GetPhotoRequest
 import com.reservario.contracts.restaurant.v1.GetRestaurantRequest
+import com.reservario.contracts.restaurant.v1.ListPhotosRequest
+import com.reservario.contracts.restaurant.v1.ListPhotosResponse
 import com.reservario.contracts.restaurant.v1.ListRestaurantsRequest
 import com.reservario.contracts.restaurant.v1.ListRestaurantsResponse
 import com.reservario.contracts.restaurant.v1.RestaurantServiceGrpcKt
 import com.reservario.contracts.restaurant.v1.RetireAreaRequest
 import com.reservario.contracts.restaurant.v1.RetireCombinationRequest
+import com.reservario.contracts.restaurant.v1.RetirePhotoRequest
 import com.reservario.contracts.restaurant.v1.RetireTableRequest
 import com.reservario.contracts.restaurant.v1.SetTableStatusRequest
 import com.reservario.contracts.restaurant.v1.SplitTableRequest
@@ -20,6 +26,8 @@ import com.reservario.contracts.restaurant.v1.UpsertTableRequest
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.mapDomainErrors
 import com.reservario.restaurant.application.FloorPlanAppService
+import com.reservario.restaurant.application.PhotoAppService
+import com.reservario.restaurant.application.RestaurantAppService
 import com.reservario.restaurant.domain.Area
 import com.reservario.restaurant.domain.Combination
 import com.reservario.restaurant.domain.DiningTable
@@ -33,11 +41,15 @@ import java.util.UUID
 import com.reservario.contracts.restaurant.v1.Area as ProtoArea
 import com.reservario.contracts.restaurant.v1.Combination as ProtoCombination
 import com.reservario.contracts.restaurant.v1.FloorPlan as ProtoFloorPlan
+import com.reservario.contracts.restaurant.v1.Photo as ProtoPhoto
+import com.reservario.contracts.restaurant.v1.PhotoContent as ProtoPhotoContent
 import com.reservario.contracts.restaurant.v1.Restaurant as ProtoRestaurant
 import com.reservario.contracts.restaurant.v1.Table as ProtoTable
 
 @Component
 class RestaurantGrpcService(
+    private val restaurants: RestaurantAppService,
+    private val photos: PhotoAppService,
     private val floorPlan: FloorPlanAppService,
     private val caller: CallerResolver,
 ) : RestaurantServiceGrpcKt.RestaurantServiceCoroutineImplBase() {
@@ -46,8 +58,8 @@ class RestaurantGrpcService(
             val byId = request.id.toUuidOrNull()
             val restaurant =
                 when {
-                    byId != null -> floorPlan.get(byId)
-                    request.slug.isNotBlank() -> floorPlan.getBySlug(request.slug)
+                    byId != null -> restaurants.get(caller.orNull(), byId)
+                    request.slug.isNotBlank() -> restaurants.getBySlug(caller.orNull(), request.slug)
                     else -> throw DomainError.Invalid("id", "Navedite id ili adresu restorana")
                 }
             ProtoMappers.restaurant(restaurant)
@@ -56,61 +68,99 @@ class RestaurantGrpcService(
     override suspend fun listRestaurants(request: ListRestaurantsRequest): ListRestaurantsResponse =
         mapDomainErrors {
             val found =
-                floorPlan.search(
-                    query = request.query.ifBlank { null },
-                    city = request.city.ifBlank { null },
-                    limit = if (request.page.size > 0) request.page.size else DEFAULT_PAGE,
-                )
+                if (request.mine) {
+                    restaurants.mine(caller.require())
+                } else {
+                    restaurants.search(
+                        query = request.query.ifBlank { null },
+                        city = request.city.ifBlank { null },
+                        limit = if (request.page.size > 0) request.page.size else DEFAULT_PAGE,
+                    )
+                }
             ListRestaurantsResponse.newBuilder().addAllRestaurants(found.map(ProtoMappers::restaurant)).build()
         }
 
     override suspend fun createRestaurant(request: CreateRestaurantRequest): ProtoRestaurant =
         mapDomainErrors {
+            val owner = caller.require()
             val restaurant =
                 Restaurant(
-                    id = ProtoMappers.uuid(EMPTY_UUID).let { EMPTY_UUID },
+                    id = EMPTY_UUID,
                     slug = request.slug,
-                    name = request.name,
+                    name = request.name.trim(),
                     description = request.description.ifBlank { null },
-                    timezone = request.timezone.ifBlank { "Europe/Belgrade" },
-                    currency = request.currency.ifBlank { "RSD" },
+                    timezone = request.timezone.ifBlank { DEFAULT_TIMEZONE },
+                    currency = request.currency.ifBlank { DEFAULT_CURRENCY },
                     phone = request.phone.ifBlank { null },
                     email = request.email.ifBlank { null },
                     addressLine = request.addressLine.ifBlank { null },
                     city = request.city.ifBlank { null },
-                    bookingHorizonDays = if (request.bookingHorizonDays > 0) request.bookingHorizonDays else 60,
-                    minPartySize = if (request.minPartySize > 0) request.minPartySize else 1,
-                    maxPartySize = if (request.maxPartySize > 0) request.maxPartySize else 20,
-                    ownerUserId = caller.require().subject,
-                    status = "ACTIVE",
+                    bookingHorizonDays = request.bookingHorizonDays.orDefault(DEFAULT_HORIZON),
+                    minPartySize = request.minPartySize.orDefault(1),
+                    maxPartySize = request.maxPartySize.orDefault(DEFAULT_MAX_PARTY),
+                    ownerUserId = owner.subject,
                 )
-            ProtoMappers.restaurant(floorPlan.create(caller.require(), restaurant))
+            ProtoMappers.restaurant(restaurants.create(owner, restaurant))
         }
 
     override suspend fun updateRestaurant(request: UpdateRestaurantRequest): ProtoRestaurant =
         mapDomainErrors {
-            val id = request.id.toUuidOrNull() ?: throw DomainError.Invalid("id", "Obavezan")
-            val existing = floorPlan.get(id)
             val updated =
-                existing.copy(
-                    name = request.name.ifBlank { existing.name },
-                    description = request.description.ifBlank { existing.description },
-                    phone = request.phone.ifBlank { existing.phone },
-                    email = request.email.ifBlank { existing.email },
-                    addressLine = request.addressLine.ifBlank { existing.addressLine },
-                    city = request.city.ifBlank { existing.city },
-                    bookingHorizonDays =
-                        if (request.bookingHorizonDays > 0) request.bookingHorizonDays else existing.bookingHorizonDays,
-                    minPartySize = if (request.minPartySize > 0) request.minPartySize else existing.minPartySize,
-                    maxPartySize = if (request.maxPartySize > 0) request.maxPartySize else existing.maxPartySize,
-                    status = request.status.ifBlank { existing.status },
-                )
-            ProtoMappers.restaurant(floorPlan.update(caller.require(), updated, request.expectedVersion))
+                restaurants.update(caller.require(), requireId(request.id.toUuidOrNull()), request.expectedVersion) { existing ->
+                    existing.copy(
+                        name = request.name.trim().ifBlank { existing.name },
+                        description = if (request.hasDescription()) request.description.ifBlank { null } else existing.description,
+                        phone = if (request.hasPhone()) request.phone.ifBlank { null } else existing.phone,
+                        email = if (request.hasEmail()) request.email.ifBlank { null } else existing.email,
+                        addressLine = if (request.hasAddressLine()) request.addressLine.ifBlank { null } else existing.addressLine,
+                        city = if (request.hasCity()) request.city.ifBlank { null } else existing.city,
+                        bookingHorizonDays = request.bookingHorizonDays.orDefault(existing.bookingHorizonDays),
+                        minPartySize = request.minPartySize.orDefault(existing.minPartySize),
+                        maxPartySize = request.maxPartySize.orDefault(existing.maxPartySize),
+                        status = request.status.ifBlank { existing.status },
+                    )
+                }
+            ProtoMappers.restaurant(updated)
+        }
+
+    /** Zero on the wire is "not sent"; anything else, sensible or not, is for the domain to judge. */
+    private fun Int.orDefault(default: Int): Int = if (this == 0) default else this
+
+    override suspend fun listPhotos(request: ListPhotosRequest): ListPhotosResponse =
+        mapDomainErrors {
+            // Asked through the restaurant first, so a draft's pictures are as hidden as it is.
+            val restaurant = restaurants.get(caller.orNull(), requireId(request.restaurantId.toUuidOrNull()))
+            ListPhotosResponse.newBuilder().addAllPhotos(photos.list(restaurant.id).map(ProtoMappers::photo)).build()
+        }
+
+    override suspend fun getPhoto(request: GetPhotoRequest): ProtoPhotoContent =
+        mapDomainErrors {
+            val photo = photos.content(requireId(request.restaurantId.toUuidOrNull()), requireId(request.id.toUuidOrNull()))
+            ProtoPhotoContent
+                .newBuilder()
+                .setContentType(photo.contentType)
+                .setContent(ByteString.copyFrom(photo.content))
+                .build()
+        }
+
+    override suspend fun addPhoto(request: AddPhotoRequest): ProtoPhoto =
+        mapDomainErrors {
+            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            ProtoMappers.photo(
+                photos.add(caller.require(), restaurantId, request.caption.trim().ifBlank { null }, request.content.toByteArray()),
+            )
+        }
+
+    override suspend fun retirePhoto(request: RetirePhotoRequest): Empty =
+        mapDomainErrors {
+            photos.retire(caller.require(), requireId(request.restaurantId.toUuidOrNull()), requireId(request.id.toUuidOrNull()))
+            Empty.getDefaultInstance()
         }
 
     override suspend fun getFloorPlan(request: FloorPlanRequest): ProtoFloorPlan =
         mapDomainErrors {
             val restaurantId = request.restaurantId.toUuidOrNull() ?: throw DomainError.Invalid("restaurantId", "Obavezan")
+            restaurants.get(caller.orNull(), restaurantId)
             val plan = floorPlan.plan(restaurantId, request.includeRetired)
             ProtoFloorPlan
                 .newBuilder()
@@ -127,7 +177,7 @@ class RestaurantGrpcService(
             val area =
                 Area(
                     id = request.id.toUuidOrNull() ?: EMPTY_UUID,
-                    name = request.name,
+                    name = request.name.trim(),
                     displayOrder = request.displayOrder,
                     indoor = request.indoor,
                     smoking = request.smoking,
@@ -149,8 +199,8 @@ class RestaurantGrpcService(
                 DiningTable(
                     id = request.id.toUuidOrNull() ?: EMPTY_UUID,
                     areaId = request.areaId.toUuidOrNull(),
-                    label = request.label,
-                    seatsMin = if (request.seatsMin > 0) request.seatsMin else 1,
+                    label = request.label.trim(),
+                    seatsMin = request.seatsMin.orDefault(1),
                     seatsMax = request.seatsMax,
                     shape = request.shape.ifBlank { "RECTANGLE" },
                     posX = request.posX,
@@ -217,8 +267,8 @@ class RestaurantGrpcService(
         mapDomainErrors {
             val combination =
                 Combination(
-                    id = EMPTY_UUID,
-                    label = request.label,
+                    id = request.id.toUuidOrNull() ?: EMPTY_UUID,
+                    label = request.label.trim(),
                     seatsMin = request.seatsMin,
                     seatsMax = request.seatsMax,
                     autoAssignable = request.autoAssignable,
@@ -243,6 +293,10 @@ class RestaurantGrpcService(
 
     private companion object {
         const val DEFAULT_PAGE = 25
+        const val DEFAULT_TIMEZONE = "Europe/Belgrade"
+        const val DEFAULT_CURRENCY = "RSD"
+        const val DEFAULT_HORIZON = 60
+        const val DEFAULT_MAX_PARTY = 20
 
         /** Stands for "not supplied"; the service replaces it with a generated id. */
         val EMPTY_UUID: UUID = UUID(0, 0)

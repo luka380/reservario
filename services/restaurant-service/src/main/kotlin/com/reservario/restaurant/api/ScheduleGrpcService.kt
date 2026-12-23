@@ -4,6 +4,7 @@ import com.google.protobuf.Empty
 import com.reservario.contracts.restaurant.v1.DeleteRuleRequest
 import com.reservario.contracts.restaurant.v1.EditTodayRequest
 import com.reservario.contracts.restaurant.v1.GetBusinessDayRequest
+import com.reservario.contracts.restaurant.v1.GetTurnTimesRequest
 import com.reservario.contracts.restaurant.v1.ListBusinessDaysRequest
 import com.reservario.contracts.restaurant.v1.ListBusinessDaysResponse
 import com.reservario.contracts.restaurant.v1.ListPlansRequest
@@ -13,24 +14,30 @@ import com.reservario.contracts.restaurant.v1.MaterializeResponse
 import com.reservario.contracts.restaurant.v1.OverrideBusinessDayRequest
 import com.reservario.contracts.restaurant.v1.PreviewDaysRequest
 import com.reservario.contracts.restaurant.v1.PreviewDaysResponse
+import com.reservario.contracts.restaurant.v1.ResetBusinessDayRequest
 import com.reservario.contracts.restaurant.v1.ScheduleServiceGrpcKt
 import com.reservario.contracts.restaurant.v1.SetTurnTimesRequest
+import com.reservario.contracts.restaurant.v1.TurnTimes
 import com.reservario.contracts.restaurant.v1.UpsertPlanRequest
 import com.reservario.contracts.restaurant.v1.UpsertRuleRequest
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.grpc.mapDomainErrors
+import com.reservario.restaurant.application.DayPreview
 import com.reservario.restaurant.application.ScheduleAppService
+import com.reservario.restaurant.application.TodayEdit
 import com.reservario.restaurant.domain.DayStatus
 import com.reservario.restaurant.domain.PlanSpec
 import com.reservario.restaurant.domain.Recurrence
 import com.reservario.restaurant.domain.RuleSpec
+import com.reservario.restaurant.domain.ScheduleChange
 import com.reservario.restaurant.domain.SlotMode
+import com.reservario.restaurant.domain.TurnTimeBand
 import com.reservario.restaurant.domain.WindowSpec
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.ProtoMappers.toLocalDateOrNull
 import com.reservario.restaurant.infrastructure.ProtoMappers.toUuidOrNull
 import com.reservario.restaurant.infrastructure.TableExceptionRow
-import com.reservario.restaurant.infrastructure.TurnTimeBand
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.time.LocalTime
@@ -102,74 +109,57 @@ class ScheduleGrpcService(
             ).build()
 
     override suspend fun upsertPlan(request: UpsertPlanRequest): ProtoSchedulePlan =
-        mapDomainErrors {
-            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
-            val planId =
-                request.id.toUuidOrNull() ?: com.reservario.platform.core.id.Uuid7
-                    .generate()
-            schedule.upsertPlan(
-                caller = caller.require(),
-                restaurantId = restaurantId,
-                planId = planId,
-                name = request.name,
-                priority = request.priority,
-                activeFrom = request.activeFrom.toLocalDateOrNull(),
-                activeTo = request.activeTo.toLocalDateOrNull(),
-                status = request.status.ifBlank { "ACTIVE" },
-            )
-            ProtoSchedulePlan
-                .newBuilder()
-                .setId(ProtoMappers.uuid(planId))
-                .setRestaurantId(ProtoMappers.uuid(restaurantId))
-                .setName(request.name)
-                .setPriority(request.priority)
-                .setStatus(request.status.ifBlank { "ACTIVE" })
-                .build()
-        }
+        mapDomainErrors { toProto(schedule.upsertPlan(caller.require(), toPlan(request))) }
+
+    private fun toPlan(request: UpsertPlanRequest) =
+        PlanSpec(
+            id = request.id.toUuidOrNull() ?: Uuid7.generate(),
+            restaurantId = requireId(request.restaurantId.toUuidOrNull()),
+            name = request.name.trim(),
+            priority = request.priority,
+            activeFrom = request.activeFrom.toLocalDateOrNull(),
+            activeTo = request.activeTo.toLocalDateOrNull(),
+            status = request.status.ifBlank { "ACTIVE" },
+        )
 
     override suspend fun upsertRule(request: UpsertRuleRequest): ProtoScheduleRule =
         mapDomainErrors {
-            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
-            val planId = requireId(request.planId.toUuidOrNull())
-            val ruleId =
-                request.id.toUuidOrNull() ?: com.reservario.platform.core.id.Uuid7
-                    .generate()
-            val recurrence =
-                runCatching { Recurrence.valueOf(request.recurrence) }
-                    .getOrElse { throw DomainError.Invalid("recurrence", "Nepoznato ponavljanje: ${request.recurrence}") }
-
-            val rule =
-                RuleSpec(
-                    id = ruleId,
-                    planId = planId,
-                    planName = "",
-                    planPriority = 0,
-                    recurrence = recurrence,
-                    weekdayMask = request.weekdayMask.takeIf { recurrence == Recurrence.WEEKLY },
-                    specificDate = request.specificDate.toLocalDateOrNull(),
-                    rangeFrom = request.rangeFrom.toLocalDateOrNull(),
-                    rangeTo = request.rangeTo.toLocalDateOrNull(),
-                    priority = request.priority,
-                    isClosed = request.isClosed,
-                    note = request.note.ifBlank { null },
-                    windows = request.windowsList.map(::toWindowSpec),
-                )
-            schedule.upsertRule(caller.require(), restaurantId, planId, rule)
-            ProtoScheduleRule
-                .newBuilder()
-                .setId(ProtoMappers.uuid(ruleId))
-                .setPlanId(ProtoMappers.uuid(planId))
-                .setRecurrence(recurrence.name)
-                .setPriority(request.priority)
-                .setIsClosed(request.isClosed)
-                .addAllWindows(request.windowsList)
-                .build()
+            val rule = toRule(request)
+            toProto(schedule.upsertRule(caller.require(), requireId(request.restaurantId.toUuidOrNull()), rule.planId, rule))
         }
+
+    /** Only the dates its recurrence uses are kept, so changing a rule's kind leaves none behind. */
+    private fun toRule(request: UpsertRuleRequest): RuleSpec {
+        val recurrence =
+            runCatching { Recurrence.valueOf(request.recurrence) }
+                .getOrElse { throw DomainError.Invalid("recurrence", "Nepoznato ponavljanje: ${request.recurrence}") }
+        return RuleSpec(
+            id = request.id.toUuidOrNull() ?: Uuid7.generate(),
+            planId = requireId(request.planId.toUuidOrNull()),
+            planName = "",
+            planPriority = 0,
+            recurrence = recurrence,
+            weekdayMask = request.weekdayMask.takeIf { recurrence == Recurrence.WEEKLY },
+            specificDate = request.specificDate.toLocalDateOrNull().takeIf { recurrence == Recurrence.DATE },
+            rangeFrom = request.rangeFrom.toLocalDateOrNull().takeIf { recurrence == Recurrence.DATE_RANGE },
+            rangeTo = request.rangeTo.toLocalDateOrNull().takeIf { recurrence == Recurrence.DATE_RANGE },
+            priority = request.priority,
+            isClosed = request.isClosed,
+            note = request.note.ifBlank { null },
+            windows = if (request.isClosed) emptyList() else request.windowsList.map(::toWindowSpec),
+        )
+    }
 
     override suspend fun deleteRule(request: DeleteRuleRequest): Empty =
         mapDomainErrors {
             schedule.deleteRule(caller.require(), requireId(request.restaurantId.toUuidOrNull()), requireId(request.id.toUuidOrNull()))
             Empty.getDefaultInstance()
+        }
+
+    override suspend fun getTurnTimes(request: GetTurnTimesRequest): TurnTimes =
+        mapDomainErrors {
+            val bands = schedule.turnTimes(caller.require(), requireId(request.restaurantId.toUuidOrNull()))
+            TurnTimes.newBuilder().addAllBands(bands.map(ProtoMappers::turnTimeBand)).build()
         }
 
     override suspend fun setTurnTimes(request: SetTurnTimesRequest): Empty =
@@ -189,24 +179,47 @@ class ScheduleGrpcService(
                     caller.require(),
                     requireId(request.restaurantId.toUuidOrNull()),
                     if (request.days > 0) request.days else DEFAULT_HORIZON,
+                    changeIn(request),
                 )
             PreviewDaysResponse
                 .newBuilder()
                 .addAllDays(
-                    previews.map {
-                        ProtoDayPreview
-                            .newBuilder()
-                            .setDate(ProtoMappers.date(it.date))
-                            .setStatus(it.status.name)
-                            .setResolvedFrom(it.resolvedFrom)
-                            .setChanges(it.changes)
-                            .setProtectedByHumanEdit(it.protectedByHumanEdit)
-                            .build()
-                    },
+                    previews.map(::toProto),
                 ).setChangedCount(previews.count { it.changes && !it.protectedByHumanEdit })
                 .setProtectedCount(previews.count { it.protectedByHumanEdit })
                 .build()
         }
+
+    private fun changeIn(request: PreviewDaysRequest): ScheduleChange? =
+        when (request.changeCase) {
+            PreviewDaysRequest.ChangeCase.PLAN -> ScheduleChange.SavePlan(toPlan(request.plan))
+            PreviewDaysRequest.ChangeCase.RULE -> ScheduleChange.SaveRule(toRule(request.rule))
+            PreviewDaysRequest.ChangeCase.DELETED_RULE_ID ->
+                ScheduleChange.DeleteRule(requireId(request.deletedRuleId.toUuidOrNull()))
+            PreviewDaysRequest.ChangeCase.CHANGE_NOT_SET, null -> null
+        }
+
+    private fun toProto(day: DayPreview): ProtoDayPreview =
+        ProtoDayPreview
+            .newBuilder()
+            .setDate(ProtoMappers.date(day.date))
+            .setStatus(day.status.name)
+            .setResolvedFrom(day.resolvedFrom)
+            .addAllAlsoMatched(day.alsoMatched)
+            .addAllWindows(day.windows.map(ProtoMappers::window))
+            .setCurrentStatus(
+                day.current
+                    ?.status
+                    ?.name
+                    .orEmpty(),
+            ).addAllCurrentWindows(
+                day.current
+                    ?.windows
+                    .orEmpty()
+                    .map(ProtoMappers::window),
+            ).setChanges(day.changes)
+            .setProtectedByHumanEdit(day.protectedByHumanEdit)
+            .build()
 
     override suspend fun getBusinessDay(request: GetBusinessDayRequest): ProtoBusinessDay =
         mapDomainErrors {
@@ -240,13 +253,20 @@ class ScheduleGrpcService(
             ProtoMappers.businessDay(saved)
         }
 
+    override suspend fun resetBusinessDay(request: ResetBusinessDayRequest): ProtoBusinessDay =
+        mapDomainErrors {
+            val date = request.date.toLocalDateOrNull() ?: throw DomainError.Invalid("date", "Obavezan")
+            ProtoMappers.businessDay(
+                schedule.resetDay(caller.require(), requireId(request.restaurantId.toUuidOrNull()), date),
+            )
+        }
+
     override suspend fun editToday(request: EditTodayRequest): ProtoBusinessDay =
         mapDomainErrors {
-            val saved =
-                schedule.editToday(
-                    caller = caller.require(),
-                    restaurantId = requireId(request.restaurantId.toUuidOrNull()),
+            val edit =
+                TodayEdit(
                     status = request.status.ifBlank { null }?.let(::statusOf),
+                    keepNote = !request.hasNote(),
                     note = request.note.ifBlank { null },
                     windows = request.windowsList.map(::toWindowSpec),
                     exceptions =
@@ -258,8 +278,11 @@ class ScheduleGrpcService(
                                 reason = it.reason.ifBlank { null },
                             )
                         },
+                    clearedTableIds = request.clearedTableIdsList.mapNotNull { it.toUuidOrNull() },
                 )
-            ProtoMappers.businessDay(saved)
+            ProtoMappers.businessDay(
+                schedule.editToday(caller.require(), requireId(request.restaurantId.toUuidOrNull()), edit),
+            )
         }
 
     override suspend fun materialize(request: MaterializeRequest): MaterializeResponse =

@@ -14,6 +14,7 @@ service ScheduleService {
   rpc UpsertPlan (UpsertPlanRequest) returns (SchedulePlan);
   rpc UpsertRule (UpsertRuleRequest) returns (ScheduleRule);
   rpc DeleteRule (DeleteRuleRequest) returns (google.protobuf.Empty);
+  rpc GetTurnTimes (GetTurnTimesRequest) returns (TurnTimes);
   rpc SetTurnTimes (SetTurnTimesRequest) returns (google.protobuf.Empty);
 
   // Resolve the horizon without persisting, so a manager sees which days a rule change
@@ -23,6 +24,8 @@ service ScheduleService {
   rpc GetBusinessDay (GetBusinessDayRequest) returns (BusinessDay);
   rpc ListBusinessDays (ListBusinessDaysRequest) returns (ListBusinessDaysResponse);
   rpc OverrideBusinessDay (OverrideBusinessDayRequest) returns (BusinessDay);   // manager, any future date
+  // Undoes an override or an edit: the day goes back to what the rules say.
+  rpc ResetBusinessDay (ResetBusinessDayRequest) returns (BusinessDay);
   rpc EditToday (EditTodayRequest) returns (BusinessDay);                       // staff, today only
   rpc Materialize (MaterializeRequest) returns (MaterializeResponse);
 }
@@ -107,6 +110,9 @@ message TurnTimeBand {
   int32 minutes = 3;
 }
 
+message GetTurnTimesRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+message TurnTimes { repeated TurnTimeBand bands = 1; }
+
 message SetTurnTimesRequest {
   reservario.common.v1.Uuid restaurant_id = 1;
   repeated TurnTimeBand bands = 2;   // replaces every band; they may not overlap
@@ -166,17 +172,31 @@ message OverrideBusinessDayRequest {
   repeated ServiceWindow windows = 5;   // local wall clock, resolved server-side
 }
 
+message ResetBusinessDayRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+}
+
 message EditTodayRequest {
   reservario.common.v1.Uuid restaurant_id = 1;
   string status = 2;                    // may close the rest of the day
-  string note = 3;
+  optional string note = 3;             // left out, the note stays
   repeated TableException exceptions = 4;
   repeated ServiceWindow windows = 5;   // optional: shorten the evening
+  repeated reservario.common.v1.Uuid cleared_table_ids = 6;   // back to how they normally are
 }
 
 message PreviewDaysRequest {
   reservario.common.v1.Uuid restaurant_id = 1;
   int32 days = 2;
+
+  // A change that has not been saved, to see what it would do first. None previews the rules
+  // as they are.
+  oneof change {
+    UpsertPlanRequest plan = 3;
+    UpsertRuleRequest rule = 4;
+    reservario.common.v1.Uuid deleted_rule_id = 5;
+  }
 }
 
 message DayPreview {
@@ -185,6 +205,10 @@ message DayPreview {
   string resolved_from = 3;    // which plan and rule won
   bool changes = 4;            // differs from what is stored today
   bool protected_by_human_edit = 5;
+  repeated BusinessDayWindow windows = 6;           // what the rules would make of it
+  string current_status = 7;                        // empty when the day is not published yet
+  repeated BusinessDayWindow current_windows = 8;
+  repeated string also_matched = 9;                 // rules that apply too and were outranked
 }
 
 message PreviewDaysResponse {

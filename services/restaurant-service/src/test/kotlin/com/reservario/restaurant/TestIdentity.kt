@@ -58,6 +58,7 @@ object TestIdentity {
         userId: UUID = UUID.randomUUID(),
         displayName: String = "Marko Petrović",
         scopes: List<Pair<UUID?, List<String>>> = emptyList(),
+        emailVerified: Boolean = true,
     ): String {
         val claims =
             JWTClaimsSet
@@ -66,6 +67,7 @@ object TestIdentity {
                 .claim("sid", UUID.randomUUID().toString())
                 .claim("name", displayName)
                 .claim("perm_ver", 1)
+                .claim("email_verified", emailVerified)
                 .claim(
                     "scopes",
                     scopes.map { (restaurant, roles) ->

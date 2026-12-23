@@ -3,6 +3,7 @@ package com.reservario.restaurant.infrastructure
 import com.reservario.contracts.restaurant.v1.BusinessDayMaterialized
 import com.reservario.contracts.restaurant.v1.BusinessDayOverridden
 import com.reservario.contracts.restaurant.v1.TurnTimesChanged
+import com.reservario.restaurant.domain.TurnTimeBand
 import org.springframework.stereotype.Component
 import java.util.UUID
 

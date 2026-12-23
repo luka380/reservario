@@ -1,9 +1,12 @@
 package com.reservario.restaurant.domain
 
 import com.reservario.platform.core.error.DomainError
+import java.time.ZoneId
 import java.util.UUID
 
 enum class TableStatus { ACTIVE, OUT_OF_SERVICE, RETIRED }
+
+private const val MAX_LABEL = 60
 
 enum class LifecycleStatus { ACTIVE, RETIRED }
 
@@ -23,9 +26,42 @@ data class Restaurant(
     val minPartySize: Int = 1,
     val maxPartySize: Int = 20,
     val ownerUserId: UUID,
-    val status: String = "DRAFT",
+    val status: String = DRAFT,
     val version: Int = 0,
-)
+) {
+    fun validate() {
+        requireField(SLUG.matches(slug), "slug", "Adresa: 3 do 60 malih slova bez kvačica, cifara i crtica")
+        requireField(name.isNotBlank() && name.length <= MAX_NAME, "name", "Ime je obavezno, najviše $MAX_NAME znakova")
+        requireField(description.orEmpty().length <= MAX_TEXT, "description", "Opis je predugačak")
+        requireField(timezone in ZoneId.getAvailableZoneIds(), "timezone", "Nepoznata vremenska zona: $timezone")
+        requireField(CURRENCY.matches(currency), "currency", "Valuta mora biti troslovna oznaka, npr. RSD")
+        requireField(bookingHorizonDays in 1..MAX_HORIZON, "bookingHorizonDays", "Rezervacije se primaju 1 do $MAX_HORIZON dana unapred")
+        requireField(minPartySize >= 1, "minPartySize", "Najmanji broj gostiju je bar 1")
+        requireField(maxPartySize in minPartySize..MAX_PARTY, "maxPartySize", "Najveći broj gostiju: od $minPartySize do $MAX_PARTY")
+    }
+
+    companion object {
+        const val DRAFT = "DRAFT"
+        const val ACTIVE = "ACTIVE"
+        const val SUSPENDED = "SUSPENDED"
+        const val RETIRED = "RETIRED"
+        private const val MAX_NAME = 120
+        private const val MAX_TEXT = 2000
+        private const val MAX_HORIZON = 365
+        private const val MAX_PARTY = 200
+        private val SLUG = Regex("[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]")
+        private val CURRENCY = Regex("[A-Z]{3}")
+    }
+}
+
+/** Refuses the request, naming the field, unless [valid]. */
+internal fun requireField(
+    valid: Boolean,
+    field: String,
+    message: String,
+) {
+    if (!valid) throw DomainError.Invalid(field, message)
+}
 
 data class Area(
     val id: UUID,
@@ -34,7 +70,9 @@ data class Area(
     val indoor: Boolean = true,
     val smoking: Boolean = false,
     val status: LifecycleStatus = LifecycleStatus.ACTIVE,
-)
+) {
+    fun validate() = requireField(name.isNotBlank() && name.length <= MAX_LABEL, "name", "Ime prostora je obavezno")
+}
 
 data class TableUnit(
     val id: UUID,
@@ -61,8 +99,23 @@ data class DiningTable(
     val status: TableStatus = TableStatus.ACTIVE,
     val units: List<TableUnit> = emptyList(),
 ) {
+    val isSplit: Boolean get() = units.size > 1
+
+    fun validate() {
+        requireField(label.isNotBlank() && label.length <= MAX_LABEL, "label", "Oznaka stola je obavezna")
+        requireField(seatsMin >= 1, "seatsMin", "Sto prima bar jednu osobu")
+        requireField(seatsMax in seatsMin..MAX_SEATS, "seatsMax", "Najviše mesta: od $seatsMin do $MAX_SEATS")
+        requireField(shape in SHAPES, "shape", "Nepoznat oblik stola: $shape")
+        requireField(listOf(posX, posY, width, height).all { it in 0.0..MAX_COORDINATE }, "posX", "Sto je izvan plana sale")
+        requireField(rotation in -MAX_ROTATION..MAX_ROTATION, "rotation", "Ugao mora biti između -360 i 360")
+    }
+
     companion object {
         const val WHOLE_UNIT = "whole"
+        val SHAPES = setOf("RECTANGLE", "ROUND", "SQUARE", "BOOTH", "BAR")
+        private const val MAX_SEATS = 100
+        private const val MAX_COORDINATE = 10_000.0
+        private const val MAX_ROTATION = 360.0
 
         /**
          * Splitting must conserve seats.
@@ -106,7 +159,14 @@ data class Combination(
     val autoAssignable: Boolean = true,
     val status: LifecycleStatus = LifecycleStatus.ACTIVE,
     val unitIds: List<UUID> = emptyList(),
-)
+) {
+    fun validate() {
+        requireField(label.isNotBlank() && label.length <= MAX_LABEL, "label", "Naziv spoja je obavezan")
+        requireField(unitIds.toSet().size >= 2, "tableUnitIds", "Spajanje zahteva bar dva dela stola")
+        requireField(seatsMin >= 1, "seatsMin", "Spojeni stolovi primaju bar jednu osobu")
+        requireField(seatsMax >= seatsMin, "seatsMax", "Najviše mesta ne može biti manje od najmanje")
+    }
+}
 
 data class FloorPlan(
     val restaurantId: UUID,

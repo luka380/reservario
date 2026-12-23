@@ -1,12 +1,18 @@
 package com.reservario.restaurant.infrastructure
 
 import com.google.protobuf.Timestamp
+import com.reservario.contracts.restaurant.v1.PublishedShift
+import com.reservario.platform.grpc.WireValues
 import com.reservario.restaurant.domain.Area
 import com.reservario.restaurant.domain.Combination
 import com.reservario.restaurant.domain.DiningTable
 import com.reservario.restaurant.domain.ResolvedWindow
 import com.reservario.restaurant.domain.Restaurant
+import com.reservario.restaurant.domain.Shift
 import com.reservario.restaurant.domain.TableUnit
+import com.reservario.restaurant.domain.TurnTimeBand
+import com.reservario.restaurant.infrastructure.ProtoMappers.toLocalDateOrNull
+import com.reservario.restaurant.infrastructure.ProtoMappers.toUuidOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -16,6 +22,7 @@ import com.reservario.contracts.restaurant.v1.Area as ProtoArea
 import com.reservario.contracts.restaurant.v1.BusinessDay as ProtoBusinessDay
 import com.reservario.contracts.restaurant.v1.BusinessDayWindow as ProtoBusinessDayWindow
 import com.reservario.contracts.restaurant.v1.Combination as ProtoCombination
+import com.reservario.contracts.restaurant.v1.Photo as ProtoPhoto
 import com.reservario.contracts.restaurant.v1.Restaurant as ProtoRestaurant
 import com.reservario.contracts.restaurant.v1.Table as ProtoTable
 import com.reservario.contracts.restaurant.v1.TableException as ProtoTableException
@@ -28,7 +35,7 @@ object ProtoMappers {
 
     fun uuidOrNull(value: UUID?): ProtoUuid = value?.let(::uuid) ?: ProtoUuid.getDefaultInstance()
 
-    fun ProtoUuid.toUuidOrNull(): UUID? = value.takeIf(String::isNotBlank)?.let(UUID::fromString)
+    fun ProtoUuid.toUuidOrNull(): UUID? = WireValues.uuidOrNull(value)
 
     fun date(value: LocalDate): ProtoDate =
         ProtoDate
@@ -38,7 +45,7 @@ object ProtoMappers {
             .setDay(value.dayOfMonth)
             .build()
 
-    fun ProtoDate.toLocalDateOrNull(): LocalDate? = if (year == 0) null else LocalDate.of(year, month, day)
+    fun ProtoDate.toLocalDateOrNull(): LocalDate? = WireValues.dateOrNull(year, month, day)
 
     fun timestamp(value: Instant): Timestamp =
         Timestamp
@@ -67,6 +74,13 @@ object ProtoMappers {
             .setStatus(restaurant.status)
             .setOwnerUserId(uuid(restaurant.ownerUserId))
             .setVersion(restaurant.version)
+            .build()
+
+    fun photo(photo: Photo): ProtoPhoto =
+        ProtoPhoto
+            .newBuilder()
+            .setId(uuid(photo.id))
+            .setCaption(photo.caption.orEmpty())
             .build()
 
     fun area(area: Area): ProtoArea =
@@ -119,6 +133,16 @@ object ProtoMappers {
             .setAutoAssignable(combination.autoAssignable)
             .setStatus(combination.status.name)
             .addAllTableUnitIds(combination.unitIds.map(::uuid))
+            .build()
+
+    fun publishedShift(shift: Shift): PublishedShift =
+        PublishedShift
+            .newBuilder()
+            .setUserId(uuid(shift.staffUserId))
+            .setStaffDisplayName(shift.staffDisplayName)
+            .setStartsAt(timestamp(shift.startsAt))
+            .setEndsAt(timestamp(shift.endsAt))
+            .setPosition(shift.position)
             .build()
 
     fun turnTimeBand(band: TurnTimeBand): ProtoTurnTimeBand =

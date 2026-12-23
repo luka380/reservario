@@ -49,12 +49,18 @@ class BusinessDayMaterializer(
             return ResolvedDay(date, DayStatus.CLOSED, rule.id, describe(rule), emptyList())
         }
 
-        val windows = rule.windows.sortedBy { it.displayOrder }.map { resolve(date, it) }
+        val windows = windows(date, rule.windows)
         // A rule that is open but has no windows describes a day nobody can book, which is
         // a closed day however it was meant.
         val status = if (windows.isEmpty()) DayStatus.CLOSED else DayStatus.OPEN
         return ResolvedDay(date, status, rule.id, describe(rule), windows)
     }
+
+    /** Wall-clock services as the instants they are on [date]. */
+    fun windows(
+        date: LocalDate,
+        specs: List<WindowSpec>,
+    ): List<ResolvedWindow> = specs.sortedBy { it.displayOrder }.map { resolve(date, it) }
 
     private fun resolve(
         date: LocalDate,

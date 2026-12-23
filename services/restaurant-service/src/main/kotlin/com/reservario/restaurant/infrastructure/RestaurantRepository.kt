@@ -1,6 +1,7 @@
 package com.reservario.restaurant.infrastructure
 
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.sql.SqlArrays
 import com.reservario.restaurant.domain.Restaurant
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
@@ -55,6 +56,55 @@ class RestaurantRepository(
             .query(::map)
             .optional()
             .orElse(null)
+
+    /** Makes one person's requests to open restaurants take turns, so a limit on them holds. */
+    fun lockOwner(ownerUserId: UUID) {
+        jdbc
+            .sql("SELECT pg_advisory_xact_lock(hashtextextended(:owner, 0))")
+            .param("owner", ownerUserId.toString())
+            .query { _, _ -> true }
+            .list()
+    }
+
+    /** Makes changes that count something at a restaurant take turns. */
+    fun lock(id: UUID) {
+        jdbc
+            .sql("SELECT id FROM restaurant WHERE id = :id FOR UPDATE")
+            .param("id", id)
+            .query(UUID::class.java)
+            .optional()
+            .orElseThrow { DomainError.NotFound("restaurant", id.toString()) }
+    }
+
+    fun countOwnedBy(ownerUserId: UUID): Int =
+        jdbc
+            .sql("SELECT count(*) FROM restaurant WHERE owner_user_id = :owner AND status <> 'RETIRED'")
+            .param("owner", ownerUserId)
+            .query(Int::class.java)
+            .single()
+
+    fun ofPerson(
+        userId: UUID,
+        worksAt: List<UUID>,
+    ): List<Restaurant> =
+        jdbc
+            .sql(
+                """
+                SELECT * FROM restaurant
+                WHERE status <> 'RETIRED' AND (owner_user_id = :user OR id = ANY(CAST(:ids AS uuid[])))
+                ORDER BY name
+                """.trimIndent(),
+            ).param("user", userId)
+            .param("ids", SqlArrays.uuids(worksAt))
+            .query(::map)
+            .list()
+
+    /** Every restaurant whose schedule has to be kept filled in, including those still being set up. */
+    fun allInUse(): List<Restaurant> =
+        jdbc
+            .sql("SELECT * FROM restaurant WHERE status <> 'RETIRED' ORDER BY id")
+            .query(::map)
+            .list()
 
     fun require(id: UUID): Restaurant = findById(id) ?: throw DomainError.NotFound("restaurant", id.toString())
 

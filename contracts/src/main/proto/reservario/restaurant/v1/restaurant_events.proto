@@ -71,6 +71,22 @@ message BusinessDayOverridden {
 message ShiftPublished {
   reservario.common.v1.Uuid restaurant_id = 1;
   reservario.common.v1.BusinessDate business_date = 2;
+  repeated PublishedShift shifts = 3;   // so that the people on them can be told
+}
+
+message PublishedShift {
+  reservario.common.v1.Uuid user_id = 1;
+  string staff_display_name = 2;
+  google.protobuf.Timestamp starts_at = 3;
+  google.protobuf.Timestamp ends_at = 4;
+  string position = 5;
+}
+
+message ShiftCancelled {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate business_date = 2;
+  PublishedShift shift = 3;
+  bool was_published = 4;
 }
 
 message AssignmentChanged {
@@ -81,4 +97,5 @@ message AssignmentChanged {
   reservario.common.v1.Uuid scope_id = 5;
   google.protobuf.Timestamp from = 6;
   google.protobuf.Timestamp to = 7;
+  bool removed = 8;
 }

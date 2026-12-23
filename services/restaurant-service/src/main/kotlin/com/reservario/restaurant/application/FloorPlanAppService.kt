@@ -2,7 +2,6 @@ package com.reservario.restaurant.application
 
 import com.reservario.contracts.restaurant.v1.AreaChanged
 import com.reservario.contracts.restaurant.v1.CombinationChanged
-import com.reservario.contracts.restaurant.v1.RestaurantChanged
 import com.reservario.contracts.restaurant.v1.TableChanged
 import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.platform.core.error.DomainError
@@ -13,16 +12,16 @@ import com.reservario.restaurant.domain.Area
 import com.reservario.restaurant.domain.Combination
 import com.reservario.restaurant.domain.DiningTable
 import com.reservario.restaurant.domain.FloorPlan
-import com.reservario.restaurant.domain.Restaurant
+import com.reservario.restaurant.domain.LifecycleStatus
 import com.reservario.restaurant.domain.TableStatus
 import com.reservario.restaurant.domain.TableUnit
+import com.reservario.restaurant.infrastructure.ConstraintViolations
 import com.reservario.restaurant.infrastructure.FloorPlanRepository
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.RestaurantEvents
 import com.reservario.restaurant.infrastructure.RestaurantRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.ZoneId
 import java.util.UUID
 
 @Service
@@ -32,48 +31,6 @@ class FloorPlanAppService(
     private val permissions: PermissionEvaluator,
     private val events: RestaurantEvents,
 ) {
-    // ---- restaurant --------------------------------------------------------
-
-    @Transactional
-    fun create(
-        caller: AccessToken,
-        restaurant: Restaurant,
-    ): Restaurant {
-        if (restaurants.findBySlug(restaurant.slug) != null) {
-            throw DomainError.Conflict("Restoran sa adresom '${restaurant.slug}' već postoji")
-        }
-        requireKnownTimezone(restaurant.timezone)
-        val created = restaurant.copy(id = Uuid7.generate(), ownerUserId = caller.subject)
-        restaurants.insert(created)
-        publishRestaurant(created)
-        return created
-    }
-
-    @Transactional
-    fun update(
-        caller: AccessToken,
-        restaurant: Restaurant,
-        expectedVersion: Int,
-    ): Restaurant {
-        permissions.require(caller, "restaurant:write", restaurant.id)
-        val updated = restaurants.update(restaurant, expectedVersion)
-        publishRestaurant(updated)
-        return updated
-    }
-
-    @Transactional(readOnly = true)
-    fun get(id: UUID): Restaurant = restaurants.require(id)
-
-    @Transactional(readOnly = true)
-    fun getBySlug(slug: String): Restaurant = restaurants.findBySlug(slug) ?: throw DomainError.NotFound("restaurant", slug)
-
-    @Transactional(readOnly = true)
-    fun search(
-        query: String?,
-        city: String?,
-        limit: Int,
-    ): List<Restaurant> = restaurants.search(query, city, limit.coerceIn(1, MAX_PAGE))
-
     @Transactional(readOnly = true)
     fun plan(
         restaurantId: UUID,
@@ -90,18 +47,12 @@ class FloorPlanAppService(
     ): Area {
         permissions.require(caller, "floorplan:manage", restaurantId)
         restaurants.require(restaurantId)
+        area.validate()
         val saved = if (area.id.version() == 0) area.copy(id = Uuid7.generate()) else area
-        floorPlan.upsertArea(restaurantId, saved)
-        events.publish(
-            "area.upserted",
-            restaurantId,
-            saved.id,
-            AreaChanged
-                .newBuilder()
-                .setRestaurantId(ProtoMappers.uuid(restaurantId))
-                .setArea(ProtoMappers.area(saved))
-                .build(),
-        )
+        ConstraintViolations.translating("ux_area_name", "Prostor '${area.name}' već postoji") {
+            floorPlan.upsertArea(restaurantId, saved)
+        }
+        publishArea("area.upserted", restaurantId, saved)
         return saved
     }
 
@@ -112,8 +63,31 @@ class FloorPlanAppService(
         areaId: UUID,
     ) {
         permissions.require(caller, "floorplan:manage", restaurantId)
+        val area =
+            floorPlan.areas(restaurantId, includeRetired = false).firstOrNull { it.id == areaId }
+                ?: throw DomainError.NotFound("area", areaId.toString())
+        val tables = floorPlan.tables(restaurantId, includeRetired = false).count { it.areaId == areaId }
+        if (tables > 0) {
+            throw DomainError.Conflict("U prostoru '${area.name}' još ima stolova ($tables). Premestite ih ili ih uklonite.")
+        }
         floorPlan.retireArea(restaurantId, areaId)
+        publishArea("area.retired", restaurantId, area.copy(status = LifecycleStatus.RETIRED))
     }
+
+    private fun publishArea(
+        eventType: String,
+        restaurantId: UUID,
+        area: Area,
+    ) = events.publish(
+        eventType,
+        restaurantId,
+        area.id,
+        AreaChanged
+            .newBuilder()
+            .setRestaurantId(ProtoMappers.uuid(restaurantId))
+            .setArea(ProtoMappers.area(area))
+            .build(),
+    )
 
     // ---- tables ------------------------------------------------------------
 
@@ -131,15 +105,22 @@ class FloorPlanAppService(
     ): DiningTable {
         permissions.require(caller, "floorplan:manage", restaurantId)
         restaurants.require(restaurantId)
+        table.validate()
+        if (table.areaId != null && floorPlan.areas(restaurantId, includeRetired = false).none { it.id == table.areaId }) {
+            throw DomainError.Invalid("areaId", "Izabrani prostor ne postoji u ovom restoranu")
+        }
+        return ConstraintViolations.translating("ux_table_label", "Sto '${table.label}' već postoji") { save(restaurantId, table) }
+    }
 
+    private fun save(
+        restaurantId: UUID,
+        table: DiningTable,
+    ): DiningTable {
         val isNew = table.id.version() == 0
         val id = if (isNew) Uuid7.generate() else table.id
         val saved = table.copy(id = id)
 
         if (isNew) {
-            if (floorPlan.findTableByLabel(restaurantId, table.label) != null) {
-                throw DomainError.Conflict("Sto '${table.label}' već postoji")
-            }
             floorPlan.insertTable(restaurantId, saved)
             floorPlan.replaceUnits(
                 restaurantId,
@@ -147,8 +128,15 @@ class FloorPlanAppService(
                 listOf(TableUnit(Uuid7.generate(), DiningTable.WHOLE_UNIT, table.seatsMax)),
             )
         } else {
-            floorPlan.requireTable(restaurantId, id)
+            val existing = requireInUse(restaurantId, id)
+            if (existing.isSplit && (saved.seatsMax != existing.seatsMax || !saved.divisible)) {
+                throw DomainError.Conflict("Sto '${existing.label}' je podeljen. Spojite ga pa menjajte broj mesta.")
+            }
             floorPlan.updateTable(saved)
+            // The whole of a table seats what the table seats; bookings are made against the unit.
+            if (!existing.isSplit && saved.seatsMax != existing.seatsMax) {
+                floorPlan.replaceUnits(restaurantId, id, existing.units.map { it.copy(seats = saved.seatsMax) })
+            }
         }
 
         val stored = floorPlan.requireTable(restaurantId, id)
@@ -165,7 +153,9 @@ class FloorPlanAppService(
         reason: String?,
     ): DiningTable {
         permissions.require(caller, "table:manage", restaurantId)
-        floorPlan.requireTable(restaurantId, tableId)
+        // Retiring is for good and takes the right to change the floor plan, so not through here.
+        if (status == TableStatus.RETIRED) throw DomainError.Invalid("status", "Sto se uklanja iz plana sale, ne promenom statusa")
+        requireInUse(restaurantId, tableId)
         floorPlan.setTableStatus(tableId, status, reason)
         val stored = floorPlan.requireTable(restaurantId, tableId)
         publishTable(restaurantId, stored)
@@ -180,7 +170,12 @@ class FloorPlanAppService(
         tableId: UUID,
     ) {
         permissions.require(caller, "floorplan:manage", restaurantId)
-        val table = floorPlan.requireTable(restaurantId, tableId)
+        val table = requireInUse(restaurantId, tableId)
+        val units = table.units.map { it.id }.toSet()
+        floorPlan
+            .combinations(restaurantId, includeRetired = false)
+            .filter { combination -> combination.unitIds.any { it in units } }
+            .forEach { retire(restaurantId, it) }
         floorPlan.setTableStatus(tableId, TableStatus.RETIRED, null)
         events.publish(
             "table.retired",
@@ -204,7 +199,7 @@ class FloorPlanAppService(
         units: List<Pair<String, Int>>,
     ): DiningTable {
         permissions.require(caller, "table:manage", restaurantId)
-        val table = floorPlan.requireTable(restaurantId, tableId)
+        val table = requireInUse(restaurantId, tableId)
         DiningTable.validateSplit(table, units)
 
         floorPlan.replaceUnits(
@@ -224,7 +219,7 @@ class FloorPlanAppService(
         tableId: UUID,
     ): DiningTable {
         permissions.require(caller, "table:manage", restaurantId)
-        val table = floorPlan.requireTable(restaurantId, tableId)
+        val table = requireInUse(restaurantId, tableId)
         floorPlan.replaceUnits(
             restaurantId,
             tableId,
@@ -244,25 +239,16 @@ class FloorPlanAppService(
         combination: Combination,
     ): Combination {
         permissions.require(caller, "floorplan:manage", restaurantId)
-        if (combination.unitIds.size < 2) {
-            throw DomainError.Invalid("tableUnitIds", "Spajanje zahteva bar dva dela stola")
-        }
-        if (!floorPlan.unitsBelongTo(restaurantId, combination.unitIds)) {
+        combination.validate()
+        val wanted = combination.copy(unitIds = combination.unitIds.distinct())
+        if (!floorPlan.unitsBelongTo(restaurantId, wanted.unitIds)) {
             throw DomainError.Invalid("tableUnitIds", "Svi delovi moraju pripadati ovom restoranu i biti aktivni")
         }
-        val saved =
-            if (combination.id.version() == 0) combination.copy(id = Uuid7.generate()) else combination
-        floorPlan.upsertCombination(restaurantId, saved)
-        events.publish(
-            "combination.defined",
-            restaurantId,
-            saved.id,
-            CombinationChanged
-                .newBuilder()
-                .setRestaurantId(ProtoMappers.uuid(restaurantId))
-                .setCombination(ProtoMappers.combination(saved))
-                .build(),
-        )
+        val saved = if (wanted.id.version() == 0) wanted.copy(id = Uuid7.generate()) else wanted
+        ConstraintViolations.translating("ux_combination_label", "Spoj '${saved.label}' već postoji") {
+            floorPlan.upsertCombination(restaurantId, saved)
+        }
+        publishCombination("combination.defined", restaurantId, saved)
         return saved
     }
 
@@ -273,19 +259,44 @@ class FloorPlanAppService(
         id: UUID,
     ) {
         permissions.require(caller, "floorplan:manage", restaurantId)
-        floorPlan.retireCombination(restaurantId, id)
+        val combination =
+            floorPlan.combinations(restaurantId, includeRetired = false).firstOrNull { it.id == id }
+                ?: throw DomainError.NotFound("combination", id.toString())
+        retire(restaurantId, combination)
     }
+
+    private fun retire(
+        restaurantId: UUID,
+        combination: Combination,
+    ) {
+        floorPlan.retireCombination(restaurantId, combination.id)
+        publishCombination("combination.retired", restaurantId, combination.copy(status = LifecycleStatus.RETIRED))
+    }
+
+    private fun publishCombination(
+        eventType: String,
+        restaurantId: UUID,
+        combination: Combination,
+    ) = events.publish(
+        eventType,
+        restaurantId,
+        combination.id,
+        CombinationChanged
+            .newBuilder()
+            .setRestaurantId(ProtoMappers.uuid(restaurantId))
+            .setCombination(ProtoMappers.combination(combination))
+            .build(),
+    )
 
     // ---- helpers -----------------------------------------------------------
 
-    private fun publishRestaurant(restaurant: Restaurant) {
-        events.publish(
-            "restaurant.changed",
-            restaurant.id,
-            restaurant.id,
-            RestaurantChanged.newBuilder().setRestaurant(ProtoMappers.restaurant(restaurant)).build(),
-        )
-    }
+    /** A table that is still part of the floor plan. A retired one stays as it was. */
+    private fun requireInUse(
+        restaurantId: UUID,
+        tableId: UUID,
+    ): DiningTable =
+        floorPlan.requireTable(restaurantId, tableId).takeIf { it.status != TableStatus.RETIRED }
+            ?: throw DomainError.NotFound("table", tableId.toString())
 
     private fun publishTable(
         restaurantId: UUID,
@@ -301,15 +312,5 @@ class FloorPlanAppService(
                 .setTable(ProtoMappers.table(table))
                 .build(),
         )
-    }
-
-    private fun requireKnownTimezone(timezone: String) {
-        if (timezone !in ZoneId.getAvailableZoneIds()) {
-            throw DomainError.Invalid("timezone", "Nepoznata vremenska zona: $timezone")
-        }
-    }
-
-    private companion object {
-        const val MAX_PAGE = 100
     }
 }

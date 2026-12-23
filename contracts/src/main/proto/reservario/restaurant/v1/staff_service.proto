@@ -15,12 +15,16 @@ service StaffService {
   rpc DeactivateStaff (DeactivateStaffRequest) returns (google.protobuf.Empty);
 
   rpc UpsertSection (UpsertSectionRequest) returns (ServiceSection);
+  rpc RetireSection (RetireSectionRequest) returns (google.protobuf.Empty);
   rpc PlanShift (PlanShiftRequest) returns (Shift);
   rpc PublishShifts (PublishShiftsRequest) returns (google.protobuf.Empty);
   rpc CancelShift (CancelShiftRequest) returns (google.protobuf.Empty);
 
   // Scope is TABLE, AREA or SECTION — "servers can be assigned tables or areas".
   rpc AssignServer (AssignServerRequest) returns (Assignment);
+  rpc RemoveAssignment (RemoveAssignmentRequest) returns (google.protobuf.Empty);
+  // A member of staff looking at their own published shifts. Needs no permission beyond being them.
+  rpc ListMyShifts (ListMyShiftsRequest) returns (ListMyShiftsResponse);
   rpc GetDayRoster (GetDayRosterRequest) returns (DayRoster);
 }
 
@@ -85,6 +89,23 @@ message UpsertSectionRequest {
   string color = 4;
   repeated reservario.common.v1.Uuid table_ids = 5;
 }
+
+message RetireSectionRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message RemoveAssignmentRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid id = 2;
+}
+
+message ListMyShiftsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate from = 2;
+  reservario.common.v1.BusinessDate to = 3;
+}
+message ListMyShiftsResponse { repeated Shift shifts = 1; }
 
 message PlanShiftRequest {
   reservario.common.v1.Uuid restaurant_id = 1;

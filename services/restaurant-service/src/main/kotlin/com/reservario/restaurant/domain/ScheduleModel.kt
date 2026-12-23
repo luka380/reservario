@@ -33,7 +33,35 @@ data class WindowSpec(
     val maxCoversPerInterval: Int? = null,
     val displayOrder: Int = 0,
     val areaIds: List<UUID> = emptyList(),
-)
+) {
+    fun validate() {
+        requireField(name.isNotBlank() && name.length <= MAX_NAME, "windows", "Svaki termin mora imati ime")
+        requireField(
+            crossesMidnight || closesAt > opensAt,
+            "windows",
+            "Termin '$name' se zatvara pre nego što se otvori; označite prelazak ponoći",
+        )
+        requireField(slotIntervalMinutes in INTERVALS, "windows", "Razmak između dolazaka: $INTERVALS minuta")
+        requireField(lastSeatingMinutesBeforeClose in 0..MINUTES_PER_DAY, "windows", "Poslednji prijem mora biti pre zatvaranja")
+        requireField(maxCoversPerInterval == null || maxCoversPerInterval > 0, "windows", "Tempo kuhinje mora biti bar 1 gost")
+    }
+
+    companion object {
+        private const val MAX_NAME = 60
+        private const val MINUTES_PER_DAY = 1440
+        private val INTERVALS = 5..240
+
+        /** The rules that hold for a set of services rather than for each one. */
+        fun validateAll(windows: List<WindowSpec>) {
+            windows.forEach { it.validate() }
+            requireField(
+                windows.map { it.name }.toSet().size == windows.size,
+                "windows",
+                "Termini u istom pravilu moraju imati različita imena",
+            )
+        }
+    }
+}
 
 /**
  * A plan and the rules under it.
@@ -52,7 +80,22 @@ data class PlanSpec(
     val activeTo: LocalDate? = null,
     val status: String = "ACTIVE",
     val rules: List<RuleSpec> = emptyList(),
-)
+) {
+    fun validate() {
+        requireField(name.isNotBlank() && name.length <= MAX_NAME, "name", "Ime rasporeda je obavezno")
+        requireField(
+            activeFrom == null || activeTo == null || !activeTo.isBefore(activeFrom),
+            "activeTo",
+            "Raspored se završava pre nego što počne",
+        )
+        requireField(status in STATUSES, "status", "Nepoznat status: $status")
+    }
+
+    private companion object {
+        const val MAX_NAME = 120
+        val STATUSES = setOf("DRAFT", "ACTIVE", "ARCHIVED")
+    }
+}
 
 data class RuleSpec(
     val id: UUID,
@@ -71,6 +114,24 @@ data class RuleSpec(
     val note: String? = null,
     val windows: List<WindowSpec> = emptyList(),
 ) {
+    /** A rule that names a day has to say which, and says nothing else about when it applies. */
+    fun validate() {
+        when (recurrence) {
+            Recurrence.DAILY -> Unit
+            Recurrence.WEEKLY ->
+                requireField(weekdayMask != null && weekdayMask in WEEKDAY_MASKS, "weekdayMask", "Izaberite bar jedan dan u nedelji")
+            Recurrence.DATE -> requireField(specificDate != null, "specificDate", "Izaberite datum")
+            Recurrence.DATE_RANGE ->
+                requireField(
+                    rangeFrom != null && rangeTo != null && !rangeTo.isBefore(rangeFrom),
+                    "rangeTo",
+                    "Izaberite početak i kraj perioda",
+                )
+        }
+        requireField(isClosed || windows.isNotEmpty(), "windows", "Dodajte bar jedan termin, ili označite da ne radite")
+        WindowSpec.validateAll(windows)
+    }
+
     /** Whether this rule has anything to say about [date]. */
     fun appliesTo(date: LocalDate): Boolean = planCovers(date) && recurrenceMatches(date)
 
@@ -86,4 +147,9 @@ data class RuleSpec(
             Recurrence.DATE_RANGE ->
                 rangeFrom != null && rangeTo != null && !date.isBefore(rangeFrom) && !date.isAfter(rangeTo)
         }
+
+    private companion object {
+        /** One bit for each day from Monday, and at least one of them. */
+        val WEEKDAY_MASKS = 1..127
+    }
 }

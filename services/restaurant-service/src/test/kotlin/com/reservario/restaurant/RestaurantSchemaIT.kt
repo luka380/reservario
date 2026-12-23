@@ -137,7 +137,7 @@ class RestaurantSchemaIT {
     fun `table labels are unique within a restaurant`() {
         newTable("T12")
 
-        assertViolates("dining_table_restaurant_id_label_key") { newTable("T12") }
+        assertViolates("ux_table_label") { newTable("T12") }
     }
 
     @Test

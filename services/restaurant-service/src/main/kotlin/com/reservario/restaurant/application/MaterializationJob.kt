@@ -28,16 +28,12 @@ class MaterializationJob(
     fun nightly() = runForAll("nightly")
 
     private fun runForAll(trigger: String) {
-        val active = restaurants.search(query = null, city = null, limit = MAX_RESTAURANTS)
+        val active = restaurants.allInUse()
         if (active.isEmpty()) return
         log.info("materialising schedules for {} restaurant(s), trigger={}", active.size, trigger)
         active.forEach { restaurant ->
             runCatching { schedule.materialize(restaurant.id) }
                 .onFailure { log.error("materialisation failed for {}", restaurant.slug, it) }
         }
-    }
-
-    private companion object {
-        const val MAX_RESTAURANTS = 500
     }
 }
