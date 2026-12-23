@@ -20,7 +20,7 @@ const table = (label: string) => ({
 })
 
 /** One seated table, S1. S2 is free, S3 has a bill running and B1 is blocked for the evening. */
-function api(permissions: string[], { reservationId = '', lineStatus = 'FIRED' } = {}) {
+function api(permissions: string[], { reservationId = '', lineStatus = 'FIRED', total = 98000 } = {}) {
   const session = {
     id: { value: 's1' },
     status: 'OPEN',
@@ -37,7 +37,7 @@ function api(permissions: string[], { reservationId = '', lineStatus = 'FIRED' }
       },
     ],
   }
-  const bill = { id: { value: 'b1' }, billNo: 1, status: 'OPEN', total: money(98000), paid: money(0) }
+  const bill = { id: { value: 'b1' }, billNo: 1, status: 'OPEN', total: money(total), paid: money(0) }
   const hour = (offset: number) => new Date(Date.now() + offset * 3_600_000).toISOString()
 
   return fakeApi({
@@ -179,5 +179,14 @@ describe('moving a party', () => {
 
     await waitFor(async () => expect(await button('Premesti')).toHaveAttribute('title'))
     expect(await button('Premesti')).toBeDisabled()
+  })
+})
+
+describe('paying', () => {
+  it('waits until there is something to pay', async () => {
+    api(SERVER, { total: 0 })
+    open()
+
+    expect(await button('Naplati')).toBeDisabled()
   })
 })

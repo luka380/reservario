@@ -120,6 +120,24 @@ describe('the api client', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('restores the session once, however many ask for it', async () => {
+    const { adapter, calls } = adapterFor((config) =>
+      config.url === '/auth/refresh'
+        ? { status: 200, data: { accessToken: 'fresh', expiresInSeconds: 900, profile: PROFILE } }
+        : (config.headers as Record<string, string>)['Authorization'] === 'Bearer fresh'
+          ? { status: 200, data: { ok: true } }
+          : { status: 401, data: { title: 'UNAUTHENTICATED', status: 401, detail: 'istekao' } },
+    )
+    http.defaults.adapter = adapter
+
+    // What a page load does under StrictMode, plus a query that got its 401 first.
+    const [first, second] = await Promise.all([auth.restore(), auth.restore(), http.get('/notifications')])
+
+    expect(first?.accessToken).toBe('fresh')
+    expect(second?.accessToken).toBe('fresh')
+    expect(calls.filter((c) => c.url === '/auth/refresh')).toHaveLength(1)
+  })
+
   it('decodes an int64 that arrived as a JSON string', async () => {
     const { decode } = await import('../decode')
     const { MoneySchema } = await import('@/api/gen/reservario/common/v1/common_pb.js')

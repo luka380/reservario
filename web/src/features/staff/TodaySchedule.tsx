@@ -44,7 +44,7 @@ export default function TodaySchedule() {
     <div style={{ maxWidth: 620, margin: '0 auto', padding: 'var(--sp-5)' }}>
       <Panel title={t('schedule.today')} actions={<span style={{ color: 'var(--c-text-dim)' }}>{t(`schedule.source.${day.source}`, { defaultValue: day.source })}</span>}>
         {day.windows.map((window) => (
-          <p key={window.id?.value} style={{ margin: 'var(--sp-1) 0' }}>
+          <p key={`${window.name}-${window.opensAt?.seconds}`} style={{ margin: 'var(--sp-1) 0' }}>
             <strong>{window.name}</strong> · {formatTime(instantOf(window.opensAt), timezone)}–
             {formatTime(instantOf(window.closesAt), timezone)}
           </p>

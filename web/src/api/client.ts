@@ -35,13 +35,36 @@ http.interceptors.request.use((config) => {
 /**
  * The refresh in flight, if any.
  *
- * One promise shared by every request that got a 401, so a screen that fires six queries
- * at once performs one refresh and not six. Six would be worse than wasteful: refresh
- * tokens rotate, so the second one to arrive presents a token the first already spent —
- * which identity-service correctly reads as theft and revokes the whole family, signing
- * the user out for doing nothing but loading a page.
+ * One promise shared by everybody who needs a new token: every request that got a 401, and
+ * the restore that runs when the page loads. A screen that fires six queries at once performs
+ * one refresh and not six. Six would be worse than wasteful: refresh tokens rotate, so the
+ * second one to arrive presents a token the first already spent — which identity-service
+ * correctly reads as theft and revokes the whole family, signing the user out for doing
+ * nothing but loading a page.
  */
-let refreshInFlight: Promise<string> | null = null
+let refreshInFlight: Promise<Session> | null = null
+
+function refreshSession(): Promise<Session> {
+  refreshInFlight ??= oneTabAtATime(async () => {
+    const { data } = await http.post<unknown>(
+      '/auth/refresh',
+      {},
+      { __skipAuthRefresh: true } as AxiosRequestConfig,
+    )
+    return toSession(data)
+  }).finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
+}
+
+/**
+ * The cookie is shared by every tab, and the promise above is not. Browsers without Web Locks
+ * go straight ahead, which is what all of them used to do.
+ */
+async function oneTabAtATime(refresh: () => Promise<Session>): Promise<Session> {
+  return 'locks' in navigator ? await navigator.locks.request('reservario-refresh', refresh) : refresh()
+}
 
 /** Set by the router so a dead session lands on the login screen instead of a blank page. */
 let onSessionLost: (() => void) | null = null
@@ -51,26 +74,15 @@ export function setSessionLostHandler(handler: () => void) {
 }
 
 async function refreshAccessToken(): Promise<string> {
-  refreshInFlight ??= (async () => {
-    try {
-      const { data } = await http.post<unknown>(
-        '/auth/refresh',
-        {},
-        { __skipAuthRefresh: true } as AxiosRequestConfig,
-      )
-      const body = data as { accessToken: string; profile: unknown }
-      const profile = decode(UserProfileSchema, body.profile)
-      useSession.getState().signedIn(body.accessToken, profile)
-      return body.accessToken
-    } catch (failure) {
-      useSession.getState().signedOut()
-      onSessionLost?.()
-      throw toApiError(failure)
-    } finally {
-      refreshInFlight = null
-    }
-  })()
-  return refreshInFlight
+  try {
+    const session = await refreshSession()
+    useSession.getState().signedIn(session.accessToken, session.profile)
+    return session.accessToken
+  } catch (failure) {
+    useSession.getState().signedOut()
+    onSessionLost?.()
+    throw toApiError(failure)
+  }
 }
 
 http.interceptors.response.use(
@@ -140,12 +152,7 @@ export const auth = {
    */
   async restore(): Promise<Session | null> {
     try {
-      const { data } = await http.post(
-        '/auth/refresh',
-        {},
-        { __skipAuthRefresh: true } as AxiosRequestConfig,
-      )
-      return toSession(data)
+      return await refreshSession()
     } catch {
       return null
     }

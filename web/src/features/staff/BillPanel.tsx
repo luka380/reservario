@@ -261,7 +261,7 @@ function BillRow({
           )}
           <Button
             variant="primary"
-            disabled={pay.isPending}
+            disabled={pay.isPending || outstanding <= 0}
             disabledReason={canPay ? undefined : t('errors.PERMISSION_DENIED')}
             onClick={() => pay.mutate()}
           >
