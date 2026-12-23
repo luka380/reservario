@@ -1,7 +1,8 @@
 package com.reservario.notification.application
 
+import com.reservario.notification.domain.BookingNotice
 import com.reservario.notification.domain.NotificationKind
-import com.reservario.notification.domain.ReservationSummary
+import com.reservario.notification.infrastructure.RestaurantNames
 import com.reservario.notification.infrastructure.UpcomingRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -22,6 +23,7 @@ import java.time.Instant
 @Component
 class ReminderJob(
     private val upcoming: UpcomingRepository,
+    private val restaurants: RestaurantNames,
     private val notifications: NotificationService,
     private val transactions: TransactionTemplate,
     private val clock: Clock,
@@ -43,19 +45,14 @@ class ReminderJob(
             due.forEach { reservation ->
                 if (!upcoming.claimReminder(reservation.reservationId)) return@forEach
                 notifications.deliver(
-                    kind = NotificationKind.RESERVATION_REMINDER,
-                    restaurantId = reservation.restaurantId,
-                    userId = reservation.guestUserId,
-                    email = reservation.contactEmail,
-                    reservation =
-                        ReservationSummary(
-                            code = reservation.code,
-                            guestName = reservation.contactName,
-                            restaurantName = reservation.restaurantName,
-                            seatingAt = reservation.seatingAt,
-                            partySize = reservation.partySize,
-                            tableLabels = reservation.tableLabels,
+                    notice =
+                        BookingNotice(
+                            NotificationKind.RESERVATION_REMINDER,
+                            reservation.summary(restaurants.find(reservation.restaurantId).timezone),
                         ),
+                    restaurantId = reservation.restaurantId,
+                    to = Recipient(reservation.guestUserId, reservation.contactEmail, reservation.language),
+                    path = reservation.path,
                 )
                 sent++
             }

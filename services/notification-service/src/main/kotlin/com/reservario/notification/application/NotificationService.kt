@@ -1,13 +1,21 @@
 package com.reservario.notification.application
 
-import com.reservario.notification.domain.NotificationKind
-import com.reservario.notification.domain.ReservationSummary
+import com.reservario.notification.domain.Language
+import com.reservario.notification.domain.Notice
 import com.reservario.notification.domain.Templates
 import com.reservario.notification.infrastructure.EmailRepository
 import com.reservario.notification.infrastructure.NotificationRepository
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.util.UUID
+
+/** Whoever a message is for, by whatever ways there are to reach them. */
+data class Recipient(
+    val userId: UUID?,
+    val email: String? = null,
+    val language: Language = Language.SERBIAN,
+)
 
 /**
  * Delivers a message by whatever routes the recipient has.
@@ -20,25 +28,30 @@ import java.util.UUID
 class NotificationService(
     private val notifications: NotificationRepository,
     private val emails: EmailRepository,
+    @Value("\${reservario.web-url}") private val webUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** [path] is the page in the app the message is about, from its root. */
     fun deliver(
-        kind: NotificationKind,
+        notice: Notice,
         restaurantId: UUID?,
-        userId: UUID?,
-        email: String?,
-        reservation: ReservationSummary,
+        to: Recipient,
+        path: String? = null,
     ) {
-        val rendered = Templates.render(kind, reservation)
+        val rendered = Templates.render(notice, to.language, path?.let { webUrl.trimEnd('/') + it })
 
-        userId?.let { notifications.insert(it, restaurantId, kind, rendered.title, rendered.body) }
-        email?.takeIf(String::isNotBlank)?.let {
-            emails.queue(to = it, templateKey = kind.name, subject = rendered.title, html = rendered.html)
+        to.userId?.let { notifications.insert(it, restaurantId, notice.kind, rendered.title, rendered.body, path) }
+        to.email?.takeIf(String::isNotBlank)?.let {
+            emails.queue(
+                to = it,
+                templateKey = notice.kind.name,
+                subject = rendered.title,
+                html = rendered.html,
+                locale = to.language.code,
+            )
         }
 
-        if (userId == null && email.isNullOrBlank()) {
-            log.debug("no route to reach the guest for {} ({})", reservation.code, kind)
-        }
+        if (to.userId == null && to.email.isNullOrBlank()) log.debug("no route to deliver {}", notice.kind)
     }
 }

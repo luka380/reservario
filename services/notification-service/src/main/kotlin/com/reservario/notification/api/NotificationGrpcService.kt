@@ -85,6 +85,7 @@ class NotificationGrpcService(
                     .setNanos(notification.createdAt.nano)
                     .build(),
             ).setRead(notification.read)
+            .setLink(notification.link.orEmpty())
             .build()
 
     private fun uuid(value: UUID) = ProtoUuid.newBuilder().setValue(value.toString()).build()

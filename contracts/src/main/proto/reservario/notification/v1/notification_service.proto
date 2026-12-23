@@ -25,6 +25,7 @@ message Notification {
   string body = 6;
   google.protobuf.Timestamp created_at = 7;
   bool read = 8;
+  string link = 9;                     // where in the app it leads, e.g. /rezervacija/RSV-8F3K2; may be empty
 }
 
 message ListNotificationsRequest {

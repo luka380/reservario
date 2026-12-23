@@ -17,6 +17,7 @@ data class StoredNotification(
     val body: String,
     val createdAt: Instant,
     val read: Boolean,
+    val link: String? = null,
 )
 
 @Repository
@@ -29,13 +30,14 @@ class NotificationRepository(
         kind: NotificationKind,
         title: String,
         body: String,
+        link: String? = null,
     ): UUID {
         val id = Uuid7.generate()
         jdbc
             .sql(
                 """
-                INSERT INTO notification (id, user_id, restaurant_id, kind, title, body)
-                VALUES (:id, :user, :restaurant, :kind, :title, :body)
+                INSERT INTO notification (id, user_id, restaurant_id, kind, title, body, link)
+                VALUES (:id, :user, :restaurant, :kind, :title, :body, :link)
                 """.trimIndent(),
             ).param("id", id)
             .param("user", userId)
@@ -43,6 +45,7 @@ class NotificationRepository(
             .param("kind", kind.name)
             .param("title", title)
             .param("body", body)
+            .param("link", link)
             .update()
         return id
     }
@@ -73,6 +76,7 @@ class NotificationRepository(
                     body = rs.getString("body"),
                     createdAt = rs.getTimestamp("created_at").toInstant(),
                     read = rs.getTimestamp("read_at") != null,
+                    link = rs.getString("link"),
                 )
             }.list()
 

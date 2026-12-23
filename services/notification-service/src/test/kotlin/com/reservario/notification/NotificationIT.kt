@@ -1,19 +1,28 @@
 package com.reservario.notification
 
+import com.google.protobuf.Message
 import com.google.protobuf.Timestamp
 import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.contracts.identity.v1.RoleAssigned
+import com.reservario.contracts.ordering.v1.ReceiptIssued
 import com.reservario.contracts.reservation.v1.Guest
 import com.reservario.contracts.reservation.v1.Reservation
 import com.reservario.contracts.reservation.v1.ReservationChanged
+import com.reservario.contracts.restaurant.v1.PublishedShift
 import com.reservario.contracts.restaurant.v1.RestaurantChanged
+import com.reservario.contracts.restaurant.v1.ShiftCancelled
+import com.reservario.contracts.restaurant.v1.ShiftPublished
 import com.reservario.notification.application.EmailDispatcher
 import com.reservario.notification.application.NotificationService
 import com.reservario.notification.application.ReminderJob
 import com.reservario.notification.infrastructure.EmailRepository
+import com.reservario.notification.infrastructure.EventReader
 import com.reservario.notification.infrastructure.NotificationRepository
+import com.reservario.notification.infrastructure.OrderingEventConsumer
 import com.reservario.notification.infrastructure.ReservationEventConsumer
 import com.reservario.notification.infrastructure.RestaurantEventConsumer
 import com.reservario.notification.infrastructure.RestaurantNames
+import com.reservario.notification.infrastructure.StaffEventConsumer
 import com.reservario.notification.infrastructure.UpcomingRepository
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.messaging.IdempotentConsumer
@@ -34,6 +43,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import com.google.protobuf.Any as ProtoAny
+import com.reservario.contracts.common.v1.Money as ProtoMoney
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 import com.reservario.contracts.restaurant.v1.Restaurant as ProtoRestaurant
 
@@ -47,11 +57,13 @@ class NotificationIT {
     private val notifications = NotificationRepository(jdbc)
     private val emails = EmailRepository(jdbc)
     private val upcoming = UpcomingRepository(jdbc)
-    private val service = NotificationService(notifications, emails)
+    private val service = NotificationService(notifications, emails, "https://reservario.test/")
     private val restaurantNames = RestaurantNames(jdbc)
-    private val consumer =
-        ReservationEventConsumer(service, upcoming, IdempotentConsumer(jdbc), transactions, restaurantNames)
-    private val restaurantConsumer = RestaurantEventConsumer(restaurantNames, IdempotentConsumer(jdbc), transactions)
+    private val reader = EventReader(IdempotentConsumer(jdbc), transactions)
+    private val consumer = ReservationEventConsumer(service, upcoming, restaurantNames, reader)
+    private val restaurantConsumer = RestaurantEventConsumer(restaurantNames, reader)
+    private val staffConsumer = StaffEventConsumer(service, restaurantNames, reader, clock)
+    private val receiptConsumer = OrderingEventConsumer(service, upcoming, reader)
 
     /** Records what would have been sent, and can be told to fail. */
     private class RecordingMailSender : JavaMailSenderImpl() {
@@ -66,14 +78,14 @@ class NotificationIT {
 
     private val mailSender = RecordingMailSender()
     private val dispatcher = EmailDispatcher(emails, mailSender, transactions, clock, "rezervacije@reservario.local", 20)
-    private val reminders = ReminderJob(upcoming, service, transactions, clock, 120)
+    private val reminders = ReminderJob(upcoming, restaurantNames, service, transactions, clock, 120)
 
     private val restaurantId = UUID.randomUUID()
 
     @BeforeEach
     fun clean() {
         jdbc
-            .sql("TRUNCATE notification, email_message, reminder_sent, upcoming_reservation, processed_event")
+            .sql("TRUNCATE notification, email_message, reminder_sent, upcoming_reservation, rep_restaurant, processed_event")
             .update()
         mailSender.failWith = null
         mailSender.sent.clear()
@@ -87,6 +99,7 @@ class NotificationIT {
         email: String? = "ana@example.com",
         seatingAt: Instant = Instant.now().plus(Duration.ofDays(1)),
         reservationId: UUID = UUID.randomUUID(),
+        language: String = "sr",
     ): EventEnvelope {
         val reservation =
             Reservation
@@ -95,7 +108,12 @@ class NotificationIT {
                 .setCode("RSV-8F3K2")
                 .setContactName("Ana Jovanović")
                 .setPartySize(4)
-                .setStatus(if (change == "cancelled") "CANCELLED" else "CONFIRMED")
+                .setStatus(
+                    when (change) {
+                        "cancelled", "seated", "completed", "no_show" -> change.uppercase()
+                        else -> "CONFIRMED"
+                    },
+                ).setLanguage(language)
                 .setSeatingAt(Timestamp.newBuilder().setSeconds(seatingAt.epochSecond).build())
                 .addTableLabels("T12")
                 .apply {
@@ -123,7 +141,10 @@ class NotificationIT {
     }
 
     /** A `restaurant.changed` event, which is the only kind this service listens to. */
-    private fun restaurantEvent(name: String): EventEnvelope =
+    private fun restaurantEvent(
+        name: String,
+        timezone: String = "Europe/Belgrade",
+    ): EventEnvelope =
         EventEnvelope
             .newBuilder()
             .setEventId(protoUuid(Uuid7.generate()))
@@ -140,7 +161,7 @@ class NotificationIT {
                                 .newBuilder()
                                 .setId(protoUuid(restaurantId))
                                 .setName(name)
-                                .setTimezone("Europe/Belgrade")
+                                .setTimezone(timezone)
                                 .build(),
                         ).build(),
                 ),
@@ -345,6 +366,217 @@ class NotificationIT {
 
         assertEquals(0, reminders.sendDue())
     }
+
+    @Test
+    fun `a party already at the table is not reminded to come`() {
+        val id = UUID.randomUUID()
+        val soon = Instant.now().plus(Duration.ofMinutes(90))
+        consumer.handle(event("confirmed", seatingAt = soon, reservationId = id))
+        consumer.handle(event("seated", seatingAt = soon, reservationId = id))
+
+        assertEquals(0, reminders.sendDue())
+    }
+
+    @Test
+    fun `a booking moved after its reminder is reminded about again`() {
+        val id = UUID.randomUUID()
+        val soon = Instant.now().plus(Duration.ofMinutes(90))
+        consumer.handle(event("confirmed", seatingAt = soon, reservationId = id))
+        reminders.sendDue()
+
+        consumer.handle(event("modified", seatingAt = soon.plus(Duration.ofMinutes(15)), reservationId = id))
+
+        assertEquals(1, reminders.sendDue())
+    }
+
+    // ---- languages and links ------------------------------------------------
+
+    @Test
+    fun `a guest who reads English is written to in English, with a way back to the booking`() {
+        val guest = UUID.randomUUID()
+
+        consumer.handle(event("confirmed", userId = guest, language = "en"))
+
+        val mail = emails.claim(10).single()
+        assertTrue(mail.subject.startsWith("Booking confirmed"), mail.subject)
+        assertTrue(mail.html.contains("https://reservario.test/rezervacija/RSV-8F3K2"), mail.html)
+        assertEquals("/rezervacija/RSV-8F3K2", notifications.list(guest, false, 10).single().link)
+    }
+
+    @Test
+    fun `times are told by the restaurant's clock`() {
+        restaurantConsumer.record(restaurantEvent("Reykjavíkur Bistro", "Atlantic/Reykjavik"))
+
+        consumer.handle(event("confirmed", seatingAt = Instant.parse("2027-07-01T17:00:00Z")))
+
+        assertTrue(
+            emails
+                .claim(10)
+                .single()
+                .html
+                .contains("17:00"),
+        )
+    }
+
+    @Test
+    fun `a guest waiting outside is told that their table is ready`() {
+        val guest = UUID.randomUUID()
+
+        consumer.handle(event("table_ready", userId = guest))
+
+        assertTrue(
+            notifications
+                .list(guest, false, 10)
+                .single()
+                .title
+                .startsWith("Vaš sto je spreman"),
+        )
+    }
+
+    // ---- receipts -----------------------------------------------------------
+
+    private fun receipt(reservationId: UUID?) =
+        envelope(
+            "receipt.issued",
+            ReceiptIssued
+                .newBuilder()
+                .setRestaurantId(protoUuid(restaurantId))
+                .setReceiptNumber("2027-000042")
+                .setTotal(ProtoMoney.newBuilder().setAmountMinor(123450).setCurrency("RSD"))
+                .apply { reservationId?.let { setReservationId(protoUuid(it)) } }
+                .build(),
+        )
+
+    @Test
+    fun `a guest who booked gets the receipt's number and total, once`() {
+        val id = UUID.randomUUID()
+        consumer.handle(event("confirmed", reservationId = id))
+        emails.claim(10).forEach { emails.markSent(it.id, Instant.now()) }
+        val issued = receipt(id)
+
+        receiptConsumer.handle(issued)
+        receiptConsumer.handle(issued)
+        receiptConsumer.handle(receipt(null))
+
+        val mail = emails.claim(10).single()
+        assertTrue(mail.html.contains("2027-000042") && mail.html.contains("1.234,50 RSD"), mail.html)
+    }
+
+    // ---- staff --------------------------------------------------------------
+
+    private fun shift(
+        user: UUID,
+        startsIn: Duration = Duration.ofDays(1),
+    ) = Instant.now().plus(startsIn).let { from ->
+        PublishedShift
+            .newBuilder()
+            .setUserId(protoUuid(user))
+            .setStartsAt(Timestamp.newBuilder().setSeconds(from.epochSecond))
+            .setEndsAt(Timestamp.newBuilder().setSeconds(from.plus(Duration.ofHours(8)).epochSecond))
+            .build()
+    }
+
+    @Test
+    fun `everybody on a published schedule hears about their own shifts, and about nobody's old ones`() {
+        val marko = UUID.randomUUID()
+        val jelena = UUID.randomUUID()
+        val published =
+            envelope(
+                "shift.published",
+                ShiftPublished
+                    .newBuilder()
+                    .setRestaurantId(protoUuid(restaurantId))
+                    .addShifts(shift(marko))
+                    .addShifts(shift(jelena))
+                    .addShifts(shift(jelena, startsIn = Duration.ofDays(-3)))
+                    .build(),
+            )
+
+        staffConsumer.handle(published)
+        staffConsumer.handle(published)
+
+        assertEquals(1, notifications.unreadCount(marko))
+        assertEquals(1, notifications.unreadCount(jelena))
+        assertEquals("/moje-smene", notifications.list(marko, false, 10).single().link)
+    }
+
+    @Test
+    fun `only a shift somebody was told about is called off`() {
+        val marko = UUID.randomUUID()
+        listOf(true, false).forEach { wasPublished ->
+            staffConsumer.handle(
+                envelope(
+                    "shift.cancelled",
+                    ShiftCancelled
+                        .newBuilder()
+                        .setRestaurantId(protoUuid(restaurantId))
+                        .setShift(shift(marko))
+                        .setWasPublished(wasPublished)
+                        .build(),
+                ),
+            )
+        }
+
+        assertTrue(
+            notifications
+                .list(marko, false, 10)
+                .single()
+                .title
+                .startsWith("Smena otkazana"),
+        )
+    }
+
+    @Test
+    fun `somebody given a role at a restaurant is told, and a new guest is not`() {
+        restaurantConsumer.record(restaurantEvent("Tri šešira"))
+        val marko = UUID.randomUUID()
+        listOf("RESTAURANT", "GLOBAL").forEach { scope ->
+            staffConsumer.handle(
+                envelope(
+                    "role.assigned",
+                    RoleAssigned
+                        .newBuilder()
+                        .setUserId(protoUuid(marko))
+                        .setRoleKey("SERVER")
+                        .setScopeType(scope)
+                        .setScopeId(protoUuid(restaurantId))
+                        .build(),
+                ),
+            )
+        }
+
+        assertTrue(
+            notifications
+                .list(marko, false, 10)
+                .single()
+                .body
+                .contains("Tri šešira: konobar"),
+        )
+    }
+
+    // ---- whose it is --------------------------------------------------------
+
+    @Test
+    fun `nobody can mark somebody else's notification as read`() {
+        val guest = UUID.randomUUID()
+        consumer.handle(event("confirmed", userId = guest))
+        val id = notifications.list(guest, false, 10).single().id
+
+        assertEquals(0, notifications.markRead(UUID.randomUUID(), id))
+        assertEquals(1, notifications.unreadCount(guest))
+        assertEquals(1, notifications.markRead(guest, id))
+    }
+
+    private fun envelope(
+        type: String,
+        payload: Message,
+    ): EventEnvelope =
+        EventEnvelope
+            .newBuilder()
+            .setEventId(protoUuid(Uuid7.generate()))
+            .setEventType(type)
+            .setPayload(ProtoAny.pack(payload))
+            .build()
 
     private fun countNotifications() = jdbc.sql("SELECT count(*) FROM notification").query(Int::class.java).single()
 

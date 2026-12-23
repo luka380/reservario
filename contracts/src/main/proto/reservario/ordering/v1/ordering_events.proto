@@ -88,4 +88,5 @@ message ReceiptIssued {
   reservario.common.v1.Money total = 4;
   reservario.common.v1.Uuid session_id = 5;
   int32 reprint_count = 6;
+  reservario.common.v1.Uuid reservation_id = 7;   // absent for people who walked in
 }

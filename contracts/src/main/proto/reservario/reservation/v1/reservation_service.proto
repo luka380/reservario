@@ -28,6 +28,8 @@ service ReservationService {
   rpc SeatReservation (SeatReservationRequest) returns (Reservation);
   rpc CompleteReservation (CompleteReservationRequest) returns (Reservation);
   rpc MarkNoShow (MarkNoShowRequest) returns (Reservation);
+  // Tells a guest who is waiting that they can come in.
+  rpc NotifyTableReady (NotifyTableReadyRequest) returns (Reservation);
 
   // Merge, divide and move are all this one call: it replaces the units a reservation holds.
   rpc AssignTables (AssignTablesRequest) returns (Reservation);
@@ -151,6 +153,8 @@ message Reservation {
   repeated reservario.common.v1.Uuid table_unit_ids = 18;
   repeated string table_labels = 19;      // snapshot for display; history stays readable
   int32 version = 20;
+  string language = 21;                  // what the guest reads: sr | en
+  google.protobuf.Timestamp table_ready_at = 22;   // when they were told their table is ready
 }
 
 message CreateReservationRequest {
@@ -166,6 +170,7 @@ message CreateReservationRequest {
   string guest_note = 10;
   string source = 11;                                       // WEB | PHONE | WALK_IN | STAFF
   string hold_token = 12;
+  string language = 13;                                     // sr | en; sr when left out
 }
 
 message GetReservationRequest {
@@ -210,6 +215,7 @@ message CancelReservationRequest {
 message SeatReservationRequest { reservario.common.v1.Uuid id = 1; }
 message CompleteReservationRequest { reservario.common.v1.Uuid id = 1; }
 message MarkNoShowRequest { reservario.common.v1.Uuid id = 1; }
+message NotifyTableReadyRequest { reservario.common.v1.Uuid id = 1; }
 
 message AssignTablesRequest {
   reservario.common.v1.Uuid id = 1;

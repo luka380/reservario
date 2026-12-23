@@ -13,7 +13,7 @@ import "reservario/reservation/v1/reservation_service.proto";
 message ReservationChanged {
   reservario.common.v1.Uuid restaurant_id = 1;
   Reservation reservation = 2;
-  string change = 3;    // confirmed | modified | cancelled | seated | completed | no_show
+  string change = 3;    // confirmed | modified | cancelled | seated | completed | no_show | table_ready
 }
 
 message TablesReassigned {
@@ -23,6 +23,7 @@ message TablesReassigned {
   repeated string new_labels = 4;
   bool merged = 5;
   bool divided = 6;
+  repeated reservario.common.v1.Uuid new_table_unit_ids = 7;   // the open bill follows the party
 }
 
 message TableBlocked {
