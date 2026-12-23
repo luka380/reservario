@@ -10,12 +10,12 @@ import type { AvailabilityOffer } from '@/api/gen/reservario/reservation/v1/rese
 import { Button, Empty, Loaded } from './ui'
 
 /** What the server offers for a party on a day. Exported so a screen can look an offer up by its time. */
-export const useOffers = (restaurantId: string, date: IsoDate, partySize: number, areaId?: string) =>
+export const useOffers = (restaurantId: string, date: IsoDate, partySize: number, areaId?: string, forStaff?: boolean) =>
   useQuery({
-    queryKey: ['availability', restaurantId, date, partySize, areaId],
+    queryKey: ['availability', restaurantId, date, partySize, areaId, forStaff],
     enabled: date !== '',
     staleTime: 0,
-    queryFn: () => booking.availability(restaurantId, { date, partySize, areaId }),
+    queryFn: () => booking.availability(restaurantId, { date, partySize, areaId, forStaff }),
   })
 
 /** The free times, one button each, under the service they belong to. */
@@ -25,6 +25,7 @@ export function SlotPicker({
   date,
   partySize,
   areaId,
+  forStaff,
   disabled,
   onPick,
 }: {
@@ -33,11 +34,13 @@ export function SlotPicker({
   date: IsoDate
   partySize: number
   areaId?: string
+  /** Staff may be offered tables that have to be joined, which guests are not. */
+  forStaff?: boolean
   disabled?: boolean
   onPick: (offer: AvailabilityOffer) => void
 }) {
   const { t } = useTranslation()
-  const offers = useOffers(restaurantId, date, partySize, areaId)
+  const offers = useOffers(restaurantId, date, partySize, areaId, forStaff)
   const day = useQuery({
     queryKey: ['days', restaurantId, date, date],
     enabled: date !== '',

@@ -71,6 +71,17 @@ class BookingRulesIT {
         assertFailsWith<DomainError.Invalid> { world.book(restaurant, units = listOf(restaurant.unit("T1")), source = "STAFF") }
     }
 
+    @Test
+    fun `a party too big for the website is booked by telephone at tables put together`() {
+        val tooMany = 13
+        assertFailsWith<DomainError.PartyTooLarge> { world.book(restaurant, party = tooMany) }
+
+        val reservation = world.book(restaurant, party = tooMany, source = "PHONE")
+
+        assertTrue(reservation.tables.size > 1)
+        assertEquals(reservation.tables.size, world.activeOccupancies())
+    }
+
     private fun setTable(
         label: String,
         status: String,

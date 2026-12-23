@@ -25,6 +25,7 @@ export interface AvailabilityQuery {
   date: IsoDate
   partySize: number
   areaId?: string
+  forStaff?: boolean
 }
 
 export interface Hold {

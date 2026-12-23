@@ -34,6 +34,7 @@ class AvailabilityGrpcService(
     override suspend fun searchAvailability(request: SearchAvailabilityRequest): AvailabilityResponse =
         mapDomainErrors {
             val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            if (request.forStaff) permissions.require(caller.require(), "reservation:create", restaurantId)
             val date = request.date.toLocalDateOrNull() ?: throw DomainError.Invalid("date", "Obavezan")
             val result =
                 availability.search(
@@ -43,6 +44,7 @@ class AvailabilityGrpcService(
                     preferredAt = if (request.hasPreferredAt()) Instant.ofEpochSecond(request.preferredAt.seconds) else null,
                     windowMinutes = request.windowMinutes.takeIf { it > 0 } ?: DEFAULT_WINDOW_MINUTES,
                     preferredAreaId = request.areaId.toUuidOrNull(),
+                    forStaff = request.forStaff,
                 )
 
             AvailabilityResponse

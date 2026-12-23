@@ -11,7 +11,7 @@ import { formatDateTime, formatTime, people } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 import { useAction, useHere } from '@/routes/here'
 import type { Reservation } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
-import { isFree } from './floorModel'
+import { BIGGEST_PARTY, isFree } from './floorModel'
 import { TablePicker } from './TablePicker'
 import { useDayGrid, useFloorPlan, useOpenSessions } from './useFloor'
 import { FLOOR } from './stale'
@@ -195,7 +195,7 @@ export function ReservationSheet({ reservation, onClose }: { reservation: Reserv
 /** Another time, party or note. A party already at the table keeps its time. */
 function ChangeSheet({ reservation, onClose }: { reservation: Reservation; onClose: () => void }) {
   const { t } = useTranslation()
-  const { id: restaurantId, timezone, restaurant } = useHere()
+  const { id: restaurantId, timezone } = useHere()
   const [date, setDate] = useState(isoOf(reservation.businessDate))
   const [form, setForm] = useState({
     seatingAt: instantOf(reservation.seatingAt)!,
@@ -229,7 +229,7 @@ function ChangeSheet({ reservation, onClose }: { reservation: Reservation; onClo
             </Field>
           )}
           <Field label={t('booking.partySize')}>
-            <NumberInput required min={1} max={Math.max(restaurant.maxPartySize, reservation.partySize)} value={form.partySize} onChange={(value) => setForm({ ...form, partySize: value })} />
+            <NumberInput required min={1} max={BIGGEST_PARTY} value={form.partySize} onChange={(value) => setForm({ ...form, partySize: value })} />
           </Field>
         </div>
         {!seated && (
@@ -238,6 +238,7 @@ function ChangeSheet({ reservation, onClose }: { reservation: Reservation; onClo
               {t('reservation.newTime')}: <strong>{formatDateTime(form.seatingAt, timezone)}</strong>
             </p>
             <SlotPicker
+              forStaff
               restaurantId={restaurantId}
               timezone={timezone}
               date={date}

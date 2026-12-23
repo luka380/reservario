@@ -6,6 +6,7 @@ import { useActionKey } from '@/api/idempotency'
 import { at, uuids } from '@/api/request'
 import { SlotPicker } from '@/components/SlotPicker'
 import { Badge, Button, ErrorNotice, Field, NumberInput, Sheet } from '@/components/ui'
+import { BIGGEST_PARTY } from './floorModel'
 import { instantOf, type IsoDate } from '@/lib/dates'
 import { formatDateTime, people } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
@@ -14,7 +15,7 @@ import type { AvailabilityOffer } from '@/api/gen/reservario/reservation/v1/rese
 /** A booking somebody on the staff takes down, usually over the phone. */
 export function NewBookingSheet({ date: startOn, onClose }: { date: IsoDate; onClose: () => void }) {
   const { t } = useTranslation()
-  const { id, timezone, restaurant } = useHere()
+  const { id, timezone } = useHere()
   const once = useActionKey()
   const [date, setDate] = useState(startOn)
   const [partySize, setPartySize] = useState(2)
@@ -66,10 +67,16 @@ export function NewBookingSheet({ date: startOn, onClose }: { date: IsoDate; onC
             />
           </Field>
           <Field label={t('booking.partySize')}>
-            <NumberInput required min={1} max={restaurant.maxPartySize} value={partySize} onChange={(value) => {
-        setPartySize(value)
-        setOffer(null)
-       }} />
+            <NumberInput
+              required
+              min={1}
+              max={BIGGEST_PARTY}
+              value={partySize}
+              onChange={(value) => {
+                setPartySize(value)
+                setOffer(null)
+              }}
+            />
           </Field>
         </div>
         {offer ? (
@@ -81,7 +88,7 @@ export function NewBookingSheet({ date: startOn, onClose }: { date: IsoDate; onC
             </Button>
           </p>
         ) : (
-          partySize > 0 && <SlotPicker restaurantId={id} timezone={timezone} date={date} partySize={partySize} onPick={setOffer} />
+          partySize > 0 && <SlotPicker restaurantId={id} timezone={timezone} date={date} partySize={partySize} forStaff onPick={setOffer} />
         )}
 
         {offer && (

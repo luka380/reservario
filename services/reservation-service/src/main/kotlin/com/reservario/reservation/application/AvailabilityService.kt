@@ -64,6 +64,7 @@ class AvailabilityService(
         preferredAt: Instant?,
         windowMinutes: Int,
         preferredAreaId: UUID?,
+        forStaff: Boolean = false,
     ): AvailabilityResult {
         val (document, source) = load(restaurantId, date)
         if (document == null) throw DomainError.NotFound("restaurant", restaurantId.toString())
@@ -94,6 +95,7 @@ class AvailabilityService(
                             combinations = combinations,
                             preferredAreaId = preferredAreaId,
                             limit = OFFERS_PER_TIME,
+                            forStaff = forStaff,
                         ).map { TimedOffer(it, seatingAt, turnMinutes) }
                 }
         return AvailabilityResult(
@@ -166,6 +168,16 @@ class AvailabilityService(
                 openedTableIds = opened,
             )
         if (!free.map { it.unitId }.containsAll(unitIds)) throw DomainError.SlotTaken()
+    }
+
+    /** Every day that can be booked, straight from the database. Returns how many there are. */
+    fun rebuildAll(restaurantId: UUID): Int {
+        val restaurant = replica.restaurant(restaurantId) ?: throw DomainError.NotFound("restaurant", restaurantId.toString())
+        val today = LocalDate.now(clock.withZone(ZoneId.of(restaurant.timezone)))
+        // Yesterday's evening may still be going on.
+        val days = (-1L..restaurant.bookingHorizonDays).map(today::plusDays)
+        days.forEach { projector.rebuild(restaurantId, it) }
+        return days.size
     }
 
     fun invalidate(

@@ -63,7 +63,9 @@ class ReservationController(
         @RequestParam(required = false) preferredAt: String?,
         @RequestParam(defaultValue = "120") windowMinutes: Int,
         @RequestParam(required = false) areaId: String?,
+        @RequestParam(defaultValue = "false") forStaff: Boolean,
     ): ResponseEntity<String> {
+        if (forStaff) permissions.require("reservation:create", restaurantId)
         val request =
             SearchAvailabilityRequest
                 .newBuilder()
@@ -71,6 +73,7 @@ class ReservationController(
                 .setDate(Params.date(date))
                 .setPartySize(partySize)
                 .setWindowMinutes(windowMinutes)
+                .setForStaff(forStaff)
         Params.instant(preferredAt, "preferredAt")?.let { request.preferredAt = it }
         areaId?.takeIf(String::isNotBlank)?.let { request.areaId = Params.uuid(it, "areaId") }
         return json.ok(clients.availabilityService.searchAvailability(request.build(), currentCaller().metadata()))

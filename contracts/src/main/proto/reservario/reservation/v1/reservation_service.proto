@@ -53,6 +53,7 @@ message SearchAvailabilityRequest {
   google.protobuf.Timestamp preferred_at = 4;
   int32 window_minutes = 5;                    // "within N minutes of the preferred time"
   reservario.common.v1.Uuid area_id = 6;       // optional preference
+  bool for_staff = 7;                          // may join any tables; needs reservation:create
 }
 
 message AvailabilityOffer {

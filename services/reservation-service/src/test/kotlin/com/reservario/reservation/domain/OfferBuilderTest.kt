@@ -141,4 +141,33 @@ class OfferBuilderTest {
 
         assertTrue(OfferBuilder.offersFor(2, many, emptyList()).size <= 20)
     }
+
+    @Test
+    fun `staff can put tables together when nothing else is big enough`() {
+        val room =
+            listOf(
+                unit("T1", seats = 2),
+                unit("T2", seats = 4),
+                unit("T3", seats = 6),
+                unit("T4", seats = 8),
+                unit("B1", seats = 6, area = terrace, areaName = "Bašta"),
+                unit("B2", seats = 8, area = terrace, areaName = "Bašta", combinable = false),
+            )
+
+        val offers = OfferBuilder.offersFor(10, room, emptyList(), forStaff = true)
+
+        assertEquals(listOf("T1+T4"), offers.map { it.label }, "two tables of one room, and no more seats than needed")
+        assertTrue(offers.single().requiresMerge)
+        assertEquals(listOf("T2+T3+T4"), OfferBuilder.offersFor(17, room, emptyList(), forStaff = true).map { it.label })
+        assertTrue(OfferBuilder.offersFor(21, room, emptyList(), forStaff = true).isEmpty())
+        assertTrue(OfferBuilder.offersFor(10, room, emptyList()).isEmpty(), "a guest is offered only what a manager approved")
+    }
+
+    @Test
+    fun `staff are offered the joins kept for them`() {
+        val tables = listOf(unit("T5", seats = 4), unit("T6", seats = 4))
+        val byHand = BookableCombination(UUID.randomUUID(), "T5+T6", tables.map { it.unitId }, 5, 9, autoAssignable = false)
+
+        assertEquals(listOf("T5+T6"), OfferBuilder.offersFor(9, tables, listOf(byHand), forStaff = true).map { it.label })
+    }
 }

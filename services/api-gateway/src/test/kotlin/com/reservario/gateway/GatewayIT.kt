@@ -357,6 +357,16 @@ class GatewayIT {
             .isEqualTo("date")
     }
 
+    @Test
+    fun `tables that would have to be joined are only for staff to look for`() {
+        client
+            .get()
+            .uri("/api/restaurants/${Fakes.restaurantId}/availability?date=2026-09-12&partySize=20&forStaff=true")
+            .exchange()
+            .expectStatus()
+            .isUnauthorized
+    }
+
     // ---- pressing the button twice ----------------------------------------
 
     @Test

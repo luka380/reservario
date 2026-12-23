@@ -52,7 +52,7 @@ class SeatingPlanner(
 ) {
     fun plan(request: SeatingRequest): Seating {
         val restaurant = openRestaurant(request.restaurantId)
-        validateParty(request.partySize, restaurant)
+        validateParty(request, restaurant)
         val restaurantClock = RestaurantClock(ZoneId.of(restaurant.timezone))
         validateMoment(request, restaurantClock, restaurant.bookingHorizonDays)
 
@@ -112,14 +112,14 @@ class SeatingPlanner(
         return restaurant
     }
 
+    /** The limits are for booking online. Whoever is too many for that is asked to call, and somebody has to be able to say yes. */
     private fun validateParty(
-        partySize: Int,
+        request: SeatingRequest,
         restaurant: ReplicaRestaurant,
     ) {
-        if (partySize < restaurant.minPartySize) {
-            throw DomainError.Invalid("partySize", "Najmanji broj gostiju je ${restaurant.minPartySize}")
-        }
-        if (partySize > restaurant.maxPartySize) throw DomainError.PartyTooLarge(restaurant.maxPartySize)
+        val fewest = if (request.byStaff) 1 else restaurant.minPartySize
+        if (request.partySize < fewest) throw DomainError.Invalid("partySize", "Najmanji broj gostiju je $fewest")
+        if (!request.byStaff && request.partySize > restaurant.maxPartySize) throw DomainError.PartyTooLarge(restaurant.maxPartySize)
     }
 
     /** Staff may write down a party that sat a moment ago, but not one from yesterday. */
@@ -191,7 +191,7 @@ class SeatingPlanner(
                 ).filter { service.uses(it.areaId) }
         if (request.requestedUnitIds.isNotEmpty()) return requested(request, day, free)
 
-        val offers = offers(request.partySize, free, request.restaurantId)
+        val offers = offers(request, free)
         val current = request.currentUnitIds.toSet()
         return offers.firstOrNull { it.unitIds.toSet() == current }?.unitIds
             ?: offers.firstOrNull()?.unitIds
@@ -214,7 +214,7 @@ class SeatingPlanner(
         val freeIds = free.map { it.unitId }.toSet()
         if (!freeIds.containsAll(wanted)) throw DomainError.SlotTaken()
         if (request.byStaff) return wanted
-        val offered = offers(request.partySize, free, request.restaurantId)
+        val offered = offers(request, free)
         if (offered.none { it.unitIds.toSet() == wanted.toSet() }) {
             throw DomainError.Invalid("tableUnitIds", "Izabrani sto nije za toliki broj gostiju")
         }
@@ -222,10 +222,15 @@ class SeatingPlanner(
     }
 
     private fun offers(
-        partySize: Int,
+        request: SeatingRequest,
         units: List<BookableUnit>,
-        restaurantId: UUID,
-    ) = OfferBuilder.offersFor(partySize, units, replica.combinations(restaurantId), limit = Int.MAX_VALUE)
+    ) = OfferBuilder.offersFor(
+        partySize = request.partySize,
+        units = units,
+        combinations = replica.combinations(request.restaurantId),
+        limit = Int.MAX_VALUE,
+        forStaff = request.byStaff,
+    )
 
     /**
      * Tells apart "nothing free then" from "no table here is ever big enough".
@@ -238,7 +243,7 @@ class SeatingPlanner(
         day: ReplicaDay,
     ): DomainError {
         val everyUnit = replica.allUnits(request.restaurantId, day.openedTables)
-        if (offers(request.partySize, everyUnit, request.restaurantId).isNotEmpty()) return DomainError.SlotTaken()
+        if (offers(request, everyUnit).isNotEmpty()) return DomainError.SlotTaken()
         val largestMerge = replica.combinations(request.restaurantId).maxOfOrNull { it.seatsMax } ?: 0
         return DomainError.PartyTooLarge(maxOf(everyUnit.maxOfOrNull { it.seats } ?: 0, largestMerge))
     }

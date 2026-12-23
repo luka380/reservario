@@ -97,3 +97,6 @@ export function isFree(grid: DayGrid | undefined, unitId: string, from: number, 
   const busy = grid?.units.find((unit) => unit.tableUnitId?.value === unitId)?.busy ?? []
   return !busy.some((range) => range.reservationId?.value !== exceptFor && msOf(range.from) < to && from < msOf(range.to))
 }
+
+/** The limit guests have online is not one for somebody taking a booking by telephone. */
+export const BIGGEST_PARTY = 200
