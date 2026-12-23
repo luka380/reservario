@@ -30,6 +30,7 @@ export function BillCard({ bill, session }: { bill: Bill; session: TableSession 
   const left = outstandingOf(bill)
   const settled = bill.status === 'SETTLED'
   const refused = t('errors.PERMISSION_DENIED')
+  const adjusted = minorOf(bill.discountTotal) > 0 || minorOf(bill.serviceCharge) > 0
 
   return (
     <article className="stack stack--tight" aria-label={t('till.billNo', { number: bill.billNo })}>
@@ -48,8 +49,12 @@ export function BillCard({ bill, session }: { bill: Bill; session: TableSession 
         ))}
       </ul>
       <dl className="facts facts--money small">
-        <dt>{t('till.subtotal')}</dt>
-        <dd>{formatMoney(bill.subtotal)}</dd>
+        {adjusted && (
+          <>
+            <dt>{t('till.subtotal')}</dt>
+            <dd>{formatMoney(money(minorOf(bill.total) + minorOf(bill.discountTotal) - minorOf(bill.serviceCharge), bill.total!.currency))}</dd>
+          </>
+        )}
         {bill.discounts.map((discount) => (
           <Discount key={discount.id?.value} discount={discount} bill={bill}>
             {!settled && can('discount:apply') && (

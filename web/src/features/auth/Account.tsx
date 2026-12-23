@@ -33,7 +33,7 @@ export default function Account() {
           </dd>
           {profile.phone && (
             <>
-              <dt>{t('auth.phone')}</dt>
+              <dt>{t('booking.phone')}</dt>
               <dd>{profile.phone}</dd>
             </>
           )}

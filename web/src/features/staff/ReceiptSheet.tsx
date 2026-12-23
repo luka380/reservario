@@ -65,6 +65,10 @@ export function PrintedReceipt({ receipt }: { receipt: Receipt }) {
   const { t } = useTranslation()
   const doc = JSON.parse(receipt.documentJson) as ReceiptDocument
   const amount = (value: string) => formatDecimal(Number(value), doc.currency)
+  const minor = (value: string) => Math.round(Number(value) * 100)
+  // What the dishes come to, so that the column adds up from the top to the total.
+  const before = minor(doc.total) + minor(doc.discountTotal) - minor(doc.serviceCharge)
+  const adjusted = before !== minor(doc.total)
 
   return (
     <article className="receipt" aria-label={`${t('receipt.title')} ${doc.receiptNumber}`}>
@@ -87,7 +91,7 @@ export function PrintedReceipt({ receipt }: { receipt: Receipt }) {
         </div>
       ))}
       <hr />
-      <Line label={t('till.subtotal')} value={amount(doc.subtotal)} />
+      {adjusted && <Line label={t('till.subtotal')} value={formatDecimal(before / 100, doc.currency)} />}
       {doc.discounts.map((discount, index) => (
         <p key={index}>
           {[

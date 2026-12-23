@@ -28,6 +28,7 @@
 .page__head p { margin: var(--sp-1) 0 0; color: var(--c-text-dim); }
 
 .stack { display: grid; gap: var(--sp-3); align-content: start; }
+.sheet form > .row:last-child:not(:first-child) { margin-top: var(--sp-3); }
 .stack--tight { gap: var(--sp-1); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .row--between { justify-content: space-between; }
@@ -301,7 +302,7 @@ legend { padding: 0; margin-bottom: var(--sp-1); font-size: var(--fs-sm); }
 .menu-grid { display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .menu-grid .button { flex-direction: column; align-items: flex-start; justify-content: space-between; gap: var(--sp-1); min-height: 68px; padding: var(--sp-2) var(--sp-3); text-align: left; }
 .line { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: baseline; }
-.line__actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.line__actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .stepper .button { min-width: 36px; padding: 0; }
 

@@ -199,7 +199,7 @@ describe('a printed receipt', () => {
     tables: ['S1', 'S2'],
     guestCount: 3,
     lines: [{ name: 'Kafa', quantity: '2.000', unitPrice: '2.50', taxPercent: '20', lineTotal: '5.00', modifiers: ['Mleko'] }],
-    subtotal: '5.00',
+    subtotal: '3.75',
     discountTotal: '0.50',
     taxTotal: '0.75',
     serviceCharge: '0.00',
@@ -215,6 +215,8 @@ describe('a printed receipt', () => {
     for (const text of ['Bistro Kej', 'Kej 5', 'S1 + S2', '22:15', 'Kafa + Mleko', '−10% Stalni gost', 'KOPIJA 1', 'Ovo nije fiskalni račun.']) {
       expect(receipt).toHaveTextContent(text)
     }
+    // Before the discount and with the tax in it, as the dishes above it are.
+    expect(within(receipt).getByText('Međuzbir').parentElement).toHaveTextContent('5,00 EUR')
     expect(within(receipt).getByText('Ukupno').parentElement).toHaveTextContent('4,50 EUR')
     expect(within(receipt).getByText('Gotovina').parentElement).toHaveTextContent('5,00 EUR')
     expect(within(receipt).getByText('Kusur').parentElement).toHaveTextContent('0,50 EUR')
