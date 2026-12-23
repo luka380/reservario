@@ -4,6 +4,7 @@ import com.reservario.gateway.events.LiveEvents
 import com.reservario.gateway.security.EndedSessions
 import com.reservario.gateway.security.Permissions
 import com.reservario.gateway.security.requireCaller
+import com.reservario.platform.security.JwtVerifier
 import org.springframework.http.MediaType
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.web.bind.annotation.GetMapping
@@ -34,7 +35,7 @@ class EventStreamController(
     ): Flux<ServerSentEvent<Any>> {
         permissions.require("reservation:read", restaurantId)
         val caller = requireCaller()
-        val until = Duration.between(Instant.now(clock), caller.expiresAt).coerceAtLeast(Duration.ZERO)
+        val until = Duration.between(Instant.now(clock), caller.expiresAt.plus(JwtVerifier.LEEWAY)).coerceAtLeast(Duration.ZERO)
         val over = Flux.merge(Mono.delay(until), endedSessions.of(caller.subject))
 
         val live =

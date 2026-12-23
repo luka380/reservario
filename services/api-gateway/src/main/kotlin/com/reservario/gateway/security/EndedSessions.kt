@@ -3,6 +3,7 @@ package com.reservario.gateway.security
 import com.google.protobuf.InvalidProtocolBufferException
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.platform.security.AccessToken
+import com.reservario.platform.security.JwtVerifier
 import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.kafka.annotation.KafkaListener
@@ -46,7 +47,7 @@ class EndedSessions(
     fun of(userId: UUID): Flux<UUID> = ended.asFlux().filter { it == userId }
 
     fun endSession(token: AccessToken): Mono<Boolean> {
-        val left = Duration.between(Instant.now(clock), token.expiresAt).plus(LEEWAY)
+        val left = Duration.between(Instant.now(clock), token.expiresAt).plus(JwtVerifier.LEEWAY)
         if (left.isNegative) return Mono.just(true)
         return redis.opsForValue().set(sessionKey(token.sessionId), "", left).onErrorResume(::unavailable)
     }
@@ -90,9 +91,6 @@ class EndedSessions(
         const val TOPIC = "reservario.identity.events.v1"
         const val NEVER = "0"
         val CHANGES = setOf("role.assigned", "role.revoked", "password.changed")
-
-        /** What the verifier allows a clock to be off by. */
-        val LEEWAY: Duration = Duration.ofSeconds(30)
 
         /** Longer than any access token is good for. */
         val LONGEST_TOKEN: Duration = Duration.ofDays(1)

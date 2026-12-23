@@ -167,10 +167,10 @@ set -a; . deploy/.env; set +a
 
 | Command | Covers | Last run |
 |---|---|---|
-| `./gradlew test` | Domain rules | @@U@@ passed |
-| `./gradlew integrationTest` | Services against real Postgres, Mongo, Redis and Kafka in containers | @@I@@ passed |
-| `cd web && npm test` | Components, the API client, translations, colour contrast | @@W@@ passed |
-| `cd web && npx playwright test` | Whole journeys in a browser, against the running stack. Before the first run: `npx playwright install chromium`. | @@E@@ passed |
+| `./gradlew test` | Domain rules | 236 passed |
+| `./gradlew integrationTest` | Services against real Postgres, Mongo, Redis and Kafka in containers | 454 passed |
+| `cd web && npm test` | Components, the API client, translations, colour contrast | 150 passed |
+| `cd web && npx playwright test` | Whole journeys in a browser, against the running stack. Before the first run: `npx playwright install chromium`. | 23 passed |
 
 The browser tests settle the demo restaurant's open tables first. They include opening a new restaurant and running it up to its first paid booking, and every page at desktop and phone width.
 

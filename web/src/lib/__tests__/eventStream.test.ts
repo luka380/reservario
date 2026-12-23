@@ -50,23 +50,27 @@ describe('what an event makes out of date', () => {
   // The names are the ones the services publish, not ones that sound right.
   it.each([
     ['session.opened', 'sessions'],
-    ['lines.added', 'session'],
-    ['line.voided', 'bills'],
+    ['order.lines.added', 'session'],
+    ['order.line.voided', 'bills'],
     ['payment.taken', 'bills'],
     ['bill.settled', 'takings'],
     ['reservation.confirmed', 'reservations'],
     ['reservation.seated', 'day-grid'],
-    ['tables.assigned', 'reservations'],
+    ['reservation.tables.assigned', 'reservations'],
     ['table.divided', 'floor-plan'],
     ['table.blocked', 'day-grid'],
     ['businessday.overridden', 'days'],
-    ['today.edited', 'day-grid'],
+    ['businessday.today.edited', 'day-grid'],
     ['turntimes.changed', 'turn-times'],
     ['shift.published', 'roster'],
     ['staff.deactivated', 'staff'],
     ['restaurant.changed', 'restaurant'],
   ])('%s refreshes %s', (event, key) => {
     expect(staleAfter(event)).toContain(key)
+  })
+
+  it('does not ask for the whole restaurant again because of one order', () => {
+    expect(staleAfter('order.lines.added')).not.toContain('floor-plan')
   })
 
   it('refreshes everything for a name it does not know', () => {

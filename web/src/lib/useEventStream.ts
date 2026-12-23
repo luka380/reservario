@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { renewToken } from '@/api/client'
+import { http, renewToken } from '@/api/client'
 import { sessionSnapshot } from '@/auth/session'
 import { language } from '@/i18n'
 
 export type StreamState = 'connecting' | 'live' | 'reconnecting'
 
 const LONGEST_WAIT = 30_000
+/** A connection that ends sooner than this counts as one that failed. */
+const BRIEF = 10_000
 
 /**
  * Keeps a restaurant's screens up to date with what others do.
@@ -40,11 +42,12 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
         const body = await open(restaurantId, controller.signal)
         if (missed) forget(ALL_KEYS)
         missed = true
-        failures = 0
+        const since = Date.now()
         setState('live')
         await readFrames(body, (event) => {
           if (event) forget(staleAfter(event))
         })
+        failures = Date.now() - since < BRIEF ? failures + 1 : 0
       } catch {
         failures += 1
       }
@@ -66,7 +69,7 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
 /** The server ends a stream when the token it was opened with runs out, so a 401 is routine. */
 async function open(restaurantId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
   const request = (token: string | null) =>
-    fetch(`/api/restaurants/${restaurantId}/events`, {
+    fetch(`${http.defaults.baseURL}/restaurants/${restaurantId}/events`, {
       headers: { Accept: 'text/event-stream', 'Accept-Language': language(), Authorization: `Bearer ${token ?? ''}` },
       signal,
     })
@@ -106,9 +109,7 @@ const STALE: Record<string, string[]> = {
   tables: [...SEATING, 'floor-plan'],
   guest: ['guests', 'reservations'],
   session: [...TILL, ...SEATING],
-  lines: TILL,
-  line: TILL,
-  course: TILL,
+  order: TILL,
   bill: TILL,
   discount: TILL,
   payment: TILL,
@@ -116,11 +117,9 @@ const STALE: Record<string, string[]> = {
   table: FLOOR,
   area: FLOOR,
   combination: FLOOR,
-  today: DAY,
   businessday: DAY,
   turntimes: ['turn-times', 'day-grid'],
   staff: TEAM,
-  role: TEAM,
   shift: TEAM,
   assignment: TEAM,
   restaurant: ['restaurant'],

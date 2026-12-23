@@ -26,7 +26,7 @@ fun interface JwkSource {
 class JwtVerifier(
     private val jwks: JwkSource,
     private val clock: Clock = Clock.systemUTC(),
-    private val leeway: Duration = DEFAULT_LEEWAY,
+    private val leeway: Duration = LEEWAY,
 ) {
     fun verify(raw: String): AccessToken {
         val jwt = parse(raw)
@@ -113,6 +113,6 @@ class JwtVerifier(
             }.getOrNull()
 
         /** Containers drift. Half a minute of skew is tolerated; a stolen token is not. */
-        private val DEFAULT_LEEWAY: Duration = Duration.ofSeconds(30)
+        val LEEWAY: Duration = Duration.ofSeconds(30)
     }
 }

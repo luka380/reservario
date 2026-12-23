@@ -3,6 +3,7 @@ package com.reservario.gateway
 import com.reservario.contracts.common.v1.ActorRef
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.gateway.events.LiveEvents
+import com.reservario.platform.security.JwtVerifier
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -564,28 +565,36 @@ class GatewayIT {
             .verify(Duration.ofSeconds(10))
     }
 
+    /**
+     * To the second it stops being accepted: ending sooner, the page would come straight back with
+     * the same token, and again, until it was refused.
+     */
     @Test
     fun `the stream ends when the token does`() {
-        val short =
+        val almostOver =
             TestIdentity.token(
                 Fakes.userId,
                 scopes = listOf(Fakes.restaurantId to listOf("OWNER")),
-                expiresAt = Instant.now().plusSeconds(3),
+                expiresAt = Instant.now().minus(JwtVerifier.LEEWAY).plusSeconds(3),
             )
 
-        val received =
+        fun open() =
             client
                 .get()
                 .uri("/api/restaurants/${Fakes.restaurantId}/events")
-                .header("Authorization", "Bearer $short")
+                .header("Authorization", "Bearer $almostOver")
                 .accept(MediaType.TEXT_EVENT_STREAM)
                 .exchange()
+
+        val received =
+            open()
                 .expectStatus()
                 .isOk
                 .returnResult(String::class.java)
                 .responseBody
-
         StepVerifier.create(received).expectComplete().verify(Duration.ofSeconds(15))
+
+        open().expectStatus().isUnauthorized
     }
 
     @Test

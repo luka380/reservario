@@ -112,6 +112,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     await expect(waiter.getByRole('alert')).toBeVisible()
   })
 
+  let receiptNumber = ''
   await test.step('a receipt with the name of the house, and money given back afterwards', async () => {
     const first = bills(waiter).getByRole('article', { name: 'Račun 1' })
     await first.getByRole('button', { name: 'Naplati' }).click()
@@ -121,6 +122,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     await expect(receipt).toContainText('Tri šešira')
     await expect(receipt).toContainText('Skadarska 100')
     await expect(receipt).toContainText('1.764,00 RSD')
+    receiptNumber = /\d{4}-\d{6}/.exec((await receipt.textContent()) ?? '')![0]
     await dialog(waiter).getByRole('button', { name: 'Zatvori' }).click()
 
     await manager.reload()
@@ -136,7 +138,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     await expect(waiter.getByRole('heading', { name: 'Sala', level: 1 })).toBeVisible()
     await expect(host.getByRole('button', { name: new RegExp(`^${table}, (Slobodan|Uskoro)`) })).toBeVisible()
     await manager.goto(`/sala/${SLUG}/racuni`)
-    await expect(manager.getByText('1.764,00 RSD')).toBeVisible()
+    await expect(manager.getByRole('listitem').filter({ hasText: receiptNumber })).toContainText('1.764,00 RSD')
   })
   for (const page of [host, waiter, manager]) await page.close()
 })
