@@ -374,11 +374,9 @@ class ScheduleAppService(
     }
 
     /**
-     * A staff edit, restricted to today.
+     * A staff edit, restricted to the day the restaurant is working on by its own clock.
      *
-     * "Today" is the restaurant's today, not the server's: at 23:50 in Belgrade a server
-     * must still be able to close a broken table, even though a UTC server already thinks
-     * it is tomorrow.
+     * After midnight that is still yesterday, for as long as last night's service goes on.
      */
     @Transactional
     fun editToday(
@@ -388,7 +386,7 @@ class ScheduleAppService(
     ): StoredDay {
         permissions.require(caller, "schedule:write:today", restaurantId)
         val restaurant = restaurants.require(restaurantId)
-        val today = todayAt(restaurant.timezone)
+        val today = serviceDateAt(restaurantId, restaurant.timezone)
         val existing = businessDays.find(restaurantId, today)
 
         val status = edit.status ?: existing?.status ?: DayStatus.OPEN
@@ -435,6 +433,16 @@ class ScheduleAppService(
     }
 
     private fun todayAt(timezone: String): LocalDate = RestaurantClock(ZoneId.of(timezone)).businessDateOf(Instant.now(clock))
+
+    private fun serviceDateAt(
+        restaurantId: UUID,
+        timezone: String,
+    ): LocalDate {
+        val today = todayAt(timezone)
+        val lastNight = businessDays.find(restaurantId, today.minusDays(1)) ?: return today
+        val goesOn = lastNight.status == DayStatus.OPEN && lastNight.windows.any { it.closesAt.isAfter(Instant.now(clock)) }
+        return if (goesOn) lastNight.date else today
+    }
 
     private fun materializerFor(timezone: String) = BusinessDayMaterializer(RestaurantClock(ZoneId.of(timezone)))
 

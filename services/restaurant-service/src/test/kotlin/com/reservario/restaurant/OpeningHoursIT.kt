@@ -16,9 +16,16 @@ import com.reservario.restaurant.RestaurantWorld.Companion.proto
 import com.reservario.restaurant.RestaurantWorld.Companion.refusal
 import com.reservario.restaurant.RestaurantWorld.Companion.today
 import com.reservario.restaurant.RestaurantWorld.House
+import com.reservario.restaurant.domain.DayStatus
+import com.reservario.restaurant.domain.ResolvedWindow
+import com.reservario.restaurant.domain.SlotMode
+import com.reservario.restaurant.infrastructure.BusinessDayRepository
+import com.reservario.restaurant.infrastructure.DaySource
 import io.grpc.Status
 import io.grpc.StatusException
 import kotlinx.coroutines.runBlocking
+import org.springframework.beans.factory.annotation.Autowired
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +33,8 @@ import kotlin.test.assertTrue
 
 /** When a restaurant is open: rules, what a change to them would do, and days a person decided on. */
 class OpeningHoursIT : RestaurantServiceIT() {
+    @Autowired private lateinit var businessDays: BusinessDayRepository
+
     private fun previewOf(
         house: House,
         change: PreviewDaysRequest.Builder.() -> Unit = {},
@@ -168,6 +177,48 @@ class OpeningHoursIT : RestaurantServiceIT() {
                         .build(),
                 ),
             )
+        }
+
+    @Test
+    fun `after midnight today is still the evening that is going on`() =
+        runBlocking<Unit> {
+            val house = world.open()
+            world.openEveryEvening(house)
+            val yesterday = today().minusDays(1)
+            val now = Instant.now()
+            val lateService =
+                ResolvedWindow(
+                    name = "Večera",
+                    opensAt = now.minusSeconds(6 * 3600),
+                    closesAt = now.plusSeconds(3600),
+                    lastSeatingAt = now.plusSeconds(1800),
+                    slotMode = SlotMode.FIXED,
+                    slotIntervalMinutes = 30,
+                    maxCoversPerInterval = null,
+                    displayOrder = 0,
+                    areaIds = emptyList(),
+                )
+            businessDays.saveHumanEdit(
+                house.id,
+                yesterday,
+                DaySource.OVERRIDE,
+                DayStatus.OPEN,
+                null,
+                listOf(lateService),
+                house.ownerId,
+            )
+
+            val closed =
+                world.schedules.editToday(
+                    EditTodayRequest
+                        .newBuilder()
+                        .setRestaurantId(house.proto)
+                        .setStatus("CLOSED")
+                        .build(),
+                    auth(house.token),
+                )
+
+            assertEquals(proto(yesterday), closed.date)
         }
 
     @Test
