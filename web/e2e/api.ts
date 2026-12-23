@@ -26,12 +26,12 @@ const host = as(ACCOUNTS.host)
 export async function bookByPhone(date: string, name: string, options: { partySize?: number; at?: string } = {}) {
   const base = `/restaurants/${id(await host.get(`/restaurants/${SLUG}`))}`
   const partySize = options.partySize ?? 2
-  const { offers = [] } = await host.get(`${base}/availability?date=${date}&partySize=${partySize}`)
-  const offer = offers.find((each: { seatingAt: string }) => !options.at || clock(each.seatingAt) === options.at)
-  expect(offer, `nothing free on ${date}`).toBeTruthy()
+  const day = (await host.get(`${base}/availability?date=${date}&partySize=${partySize}`)) as { offers?: { seatingAt: string }[] }
+  const offer = day.offers?.find((each) => !options.at || clock(each.seatingAt) === options.at)
+  if (!offer) throw new Error(`nothing free on ${date}`)
   return host.post(
     `${base}/reservations`,
     { date: dateParts(date), seatingAt: offer.seatingAt, partySize, contactName: name, contactPhone: '+381641110099', source: 'PHONE' },
     true,
-  )
+  ) as Promise<unknown>
 }

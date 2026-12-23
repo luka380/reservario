@@ -12,7 +12,7 @@ interface RequestOptions extends AxiosRequestConfig {
 type Attempt = InternalAxiosRequestConfig & RequestOptions & { retried?: boolean }
 
 export const http = axios.create({
-  baseURL: import.meta.env['VITE_API_URL'] ?? '/api',
+  baseURL: (import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api',
   // The refresh token is an httpOnly cookie; without this the browser never sends it.
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },

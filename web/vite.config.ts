@@ -16,6 +16,19 @@ export default defineConfig({
       '/api': { target: process.env['GATEWAY_URL'] ?? 'http://localhost:8080', changeOrigin: true },
     },
   },
+  build: {
+    // Libraries apart from the pages, so that a new version leaves them in the browser's cache.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//, priority: 2 },
+            { name: 'libraries', test: /node_modules\//, priority: 1 },
+          ],
+        },
+      },
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',
