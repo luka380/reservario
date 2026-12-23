@@ -3,8 +3,6 @@ package com.reservario.ordering.infrastructure
 import com.google.protobuf.InvalidProtocolBufferException
 import com.reservario.contracts.common.v1.EventEnvelope
 import com.reservario.contracts.restaurant.v1.RestaurantChanged
-import com.reservario.contracts.restaurant.v1.TableChanged
-import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.ordering.domain.Money
 import com.reservario.platform.messaging.IdempotentConsumer
 import org.slf4j.LoggerFactory
@@ -42,13 +40,9 @@ class HouseConsumer(
 
     /** Exposed so tests can drive the same path without a broker in the way. */
     fun handle(envelope: EventEnvelope) {
-        if (envelope.eventType !in HANDLED) return
-        transactions.execute { idempotency.once(UUID.fromString(envelope.eventId.value), TOPIC) { apply(envelope) } }
-    }
-
-    private fun apply(envelope: EventEnvelope) {
-        when (envelope.eventType) {
-            RESTAURANT -> {
+        if (envelope.eventType != CHANGED) return
+        transactions.execute {
+            idempotency.once(UUID.fromString(envelope.eventId.value), TOPIC) {
                 val restaurant = envelope.payload.unpack(RestaurantChanged::class.java).restaurant
                 replica.save(
                     House(
@@ -61,37 +55,11 @@ class HouseConsumer(
                     ),
                 )
             }
-            TABLE -> {
-                val event = envelope.payload.unpack(TableChanged::class.java)
-                replica.saveTable(
-                    restaurantId = UUID.fromString(event.restaurantId.value),
-                    tableId = UUID.fromString(event.table.id.value),
-                    units =
-                        event.table.unitsList.filter { it.status != "RETIRED" }.map {
-                            val label = if (it.label == WHOLE_UNIT) event.table.label else "${event.table.label}/${it.label}"
-                            SessionTable(UUID.fromString(it.id.value), label)
-                        },
-                )
-            }
-            TABLE_RETIRED ->
-                replica.retireTable(
-                    UUID.fromString(
-                        envelope.payload
-                            .unpack(TableRetired::class.java)
-                            .tableId.value,
-                    ),
-                )
         }
     }
 
     companion object {
         const val TOPIC = "reservario.restaurant.events.v1"
-        private const val RESTAURANT = "restaurant.changed"
-        private const val TABLE = "table.changed"
-        private const val TABLE_RETIRED = "table.retired"
-        private val HANDLED = setOf(RESTAURANT, TABLE, TABLE_RETIRED)
-
-        /** The one unit of a table nobody has divided. */
-        private const val WHOLE_UNIT = "whole"
+        private const val CHANGED = "restaurant.changed"
     }
 }

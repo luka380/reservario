@@ -71,9 +71,8 @@ CREATE TABLE billing_settings (
 CREATE INDEX ix_payment_created ON payment (created_at);
 CREATE INDEX ix_session_restaurant_opened ON table_session (restaurant_id, opened_at);
 
--- Read-only copies of what restaurant-service owns, written by the consumer and nothing else:
--- a receipt needs the restaurant's name, currency and time zone, and a table named in a
--- request has to be one of its own.
+-- A read-only copy of what restaurant-service owns, written by the consumer and nothing else:
+-- a receipt needs the restaurant's name, currency and time zone.
 CREATE TABLE rep_restaurant (
     id           uuid PRIMARY KEY,
     name         text NOT NULL,
@@ -82,12 +81,3 @@ CREATE TABLE rep_restaurant (
     address_line text,
     city         text
 );
-
-CREATE TABLE rep_table_unit (
-    id            uuid PRIMARY KEY,
-    table_id      uuid NOT NULL,
-    restaurant_id uuid NOT NULL,
-    label         text NOT NULL,
-    status        text NOT NULL CHECK (status IN ('ACTIVE', 'RETIRED'))
-);
-CREATE INDEX ix_rep_unit_table ON rep_table_unit (table_id);

@@ -29,7 +29,11 @@ data class PaymentRow(
     val changeGiven: BigDecimal?,
     val reference: String?,
     val createdAt: Instant,
-)
+    val refunded: BigDecimal = Money.ZERO,
+) {
+    /** What the house still has of it. */
+    fun kept(): BigDecimal = amount.subtract(refunded)
+}
 
 data class BillRow(
     val id: UUID,
@@ -46,9 +50,10 @@ data class BillRow(
 ) {
     val isOpen: Boolean get() = status == "OPEN"
 
-    fun paid(): BigDecimal = payments.fold(Money.ZERO) { running, payment -> running.add(payment.amount) }
+    fun paid(): BigDecimal = payments.fold(Money.ZERO) { running, payment -> running.add(payment.kept()) }
 
-    fun outstanding(): BigDecimal = totals.total.subtract(paid()).max(Money.ZERO)
+    /** A bill that is settled stays settled, even when the house has given the money back. */
+    fun outstanding(): BigDecimal = if (isOpen) totals.total.subtract(paid()).max(Money.ZERO) else Money.ZERO
 }
 
 @Repository
@@ -133,36 +138,45 @@ class BillingRepository(
             .update()
     }
 
+    /** Money was given back before anything was printed, so there is something to pay again. */
+    fun reopen(billId: UUID) {
+        jdbc
+            .sql("UPDATE bill SET status = 'OPEN', settled_at = NULL, version = version + 1 WHERE id = :id")
+            .param("id", billId)
+            .update()
+    }
+
+    fun sessionOfPayment(paymentId: UUID): UUID? =
+        jdbc
+            .sql("SELECT b.session_id FROM payment p JOIN bill b ON b.id = p.bill_id WHERE p.id = :id")
+            .param("id", paymentId)
+            .query(UUID::class.java)
+            .optional()
+            .orElse(null)
+
+    fun recordRefund(
+        paymentId: UUID,
+        amount: BigDecimal,
+        reason: String,
+        by: UUID,
+    ) {
+        jdbc
+            .sql(
+                """
+                INSERT INTO refund (id, payment_id, amount, reason, refunded_by)
+                VALUES (:id, :payment, :amount, :reason, :by)
+                """.trimIndent(),
+            ).param("id", Uuid7.generate())
+            .param("payment", paymentId)
+            .param("amount", amount)
+            .param("reason", reason)
+            .param("by", by)
+            .update()
+    }
+
     fun billsOf(sessionId: UUID): List<BillRow> {
-        val lines =
-            jdbc
-                .sql(
-                    """
-                    SELECT bl.* FROM bill_line bl
-                    JOIN bill b ON b.id = bl.bill_id
-                    WHERE b.session_id = :session
-                    """.trimIndent(),
-                ).param("session", sessionId)
-                .query { rs, _ ->
-                    rs.getObject("bill_id", UUID::class.java) to
-                        BillLineRow(rs.getObject("order_line_id", UUID::class.java), rs.getBigDecimal("quantity_share"))
-                }.list()
-                .groupBy({ it.first }, { it.second })
-
-        val payments =
-            jdbc
-                .sql(
-                    """
-                    SELECT p.* FROM payment p
-                    JOIN bill b ON b.id = p.bill_id
-                    WHERE b.session_id = :session AND p.status = 'CAPTURED'
-                    ORDER BY p.created_at
-                    """.trimIndent(),
-                ).param("session", sessionId)
-                .query { rs, _ -> rs.getObject("bill_id", UUID::class.java) to mapPayment(rs) }
-                .list()
-                .groupBy({ it.first }, { it.second })
-
+        val lines = linesOf(sessionId)
+        val payments = paymentsOf(sessionId)
         val discounts = discountsOf(sessionId)
 
         return jdbc
@@ -195,6 +209,36 @@ class BillingRepository(
                 )
             }.list()
     }
+
+    private fun linesOf(sessionId: UUID): Map<UUID, List<BillLineRow>> =
+        jdbc
+            .sql(
+                """
+                SELECT bl.* FROM bill_line bl
+                JOIN bill b ON b.id = bl.bill_id
+                WHERE b.session_id = :session
+                """.trimIndent(),
+            ).param("session", sessionId)
+            .query { rs, _ ->
+                rs.getObject("bill_id", UUID::class.java) to
+                    BillLineRow(rs.getObject("order_line_id", UUID::class.java), rs.getBigDecimal("quantity_share"))
+            }.list()
+            .groupBy({ it.first }, { it.second })
+
+    private fun paymentsOf(sessionId: UUID): Map<UUID, List<PaymentRow>> =
+        jdbc
+            .sql(
+                """
+                SELECT p.*, coalesce((SELECT sum(r.amount) FROM refund r WHERE r.payment_id = p.id), 0) AS refunded
+                FROM payment p
+                JOIN bill b ON b.id = p.bill_id
+                WHERE b.session_id = :session AND p.status = 'CAPTURED'
+                ORDER BY p.created_at
+                """.trimIndent(),
+            ).param("session", sessionId)
+            .query { rs, _ -> rs.getObject("bill_id", UUID::class.java) to mapPayment(rs) }
+            .list()
+            .groupBy({ it.first }, { it.second })
 
     fun findBill(billId: UUID): BillRow? =
         jdbc
@@ -420,6 +464,37 @@ class BillingRepository(
             }.optional()
             .orElse(null)
 
+    fun receiptsIssued(
+        restaurantId: UUID,
+        period: ReportPeriod,
+    ): List<ReceiptSummary> =
+        jdbc
+            .sql(
+                """
+                SELECT r.bill_id, b.session_id, r.receipt_number, r.issued_at, b.total, b.currency,
+                       ARRAY(SELECT u.table_label FROM table_session_unit u WHERE u.session_id = b.session_id ORDER BY u.table_label) AS tables,
+                       coalesce((SELECT sum(f.amount) FROM refund f JOIN payment p ON p.id = f.payment_id
+                                 WHERE p.bill_id = b.id), 0) AS refunded
+                FROM receipt r JOIN bill b ON b.id = r.bill_id
+                WHERE r.restaurant_id = :restaurant AND r.issued_at >= :start AND r.issued_at < :end
+                ORDER BY r.issued_at DESC
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .param("start", Timestamp.from(period.start))
+            .param("end", Timestamp.from(period.end))
+            .query { rs, _ ->
+                ReceiptSummary(
+                    billId = rs.getObject("bill_id", UUID::class.java),
+                    sessionId = rs.getObject("session_id", UUID::class.java),
+                    number = rs.getString("receipt_number"),
+                    issuedAt = rs.getTimestamp("issued_at").toInstant(),
+                    tables = (rs.getArray("tables").array as Array<*>).map { it.toString() },
+                    total = rs.getBigDecimal("total"),
+                    refunded = rs.getBigDecimal("refunded"),
+                    currency = rs.getString("currency"),
+                )
+            }.list()
+
     fun countReprint(billId: UUID) {
         jdbc
             .sql("UPDATE receipt SET reprint_count = reprint_count + 1 WHERE bill_id = :bill")
@@ -436,8 +511,20 @@ class BillingRepository(
             changeGiven = rs.getBigDecimal("change_given"),
             reference = rs.getString("reference"),
             createdAt = rs.getTimestamp("created_at").toInstant(),
+            refunded = rs.getBigDecimal("refunded"),
         )
 }
+
+data class ReceiptSummary(
+    val billId: UUID,
+    val sessionId: UUID,
+    val number: String,
+    val issuedAt: Instant,
+    val tables: List<String>,
+    val total: BigDecimal,
+    val refunded: BigDecimal,
+    val currency: String,
+)
 
 data class ReceiptRow(
     val id: UUID,

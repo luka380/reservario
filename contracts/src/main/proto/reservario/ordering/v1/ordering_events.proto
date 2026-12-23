@@ -80,6 +80,15 @@ message PaymentTaken {
   reservario.common.v1.Uuid session_id = 5;
 }
 
+message PaymentRefunded {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  reservario.common.v1.Uuid bill_id = 3;
+  string method = 4;
+  reservario.common.v1.Money amount = 5;
+  string reason = 6;
+}
+
 // Published as receipt.issued and receipt.reprinted.
 message ReceiptIssued {
   reservario.common.v1.Uuid restaurant_id = 1;

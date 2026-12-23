@@ -6,7 +6,6 @@ import com.reservario.ordering.domain.OrderLine
 import com.reservario.ordering.domain.requireField
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.ordering.infrastructure.BillingRepository
-import com.reservario.ordering.infrastructure.HouseReplica
 import com.reservario.ordering.infrastructure.MenuRepository
 import com.reservario.ordering.infrastructure.OrderingEventPublisher
 import com.reservario.ordering.infrastructure.Session
@@ -46,7 +45,6 @@ class OrderAppService(
     private val sessions: SessionRepository,
     private val bills: BillingRepository,
     private val menu: MenuRepository,
-    private val houses: HouseReplica,
     private val permissions: PermissionEvaluator,
     private val events: OrderingEventPublisher,
     private val transactions: TransactionTemplate,
@@ -90,34 +88,6 @@ class OrderAppService(
             opened
         }
 
-    /** People who came without a booking, or whose booking the host seats from the till. */
-    fun seat(
-        caller: AccessToken,
-        restaurantId: UUID,
-        reservationId: UUID?,
-        tables: List<SessionTable>,
-        guestCount: Int,
-    ): Session =
-        transactions.execute {
-            permissions.require(caller, "reservation:seat", restaurantId)
-            requireField(guestCount in 1..MAX_GUESTS, "guestCount", "Broj gostiju mora biti od 1 do $MAX_GUESTS")
-            requireField(tables.isNotEmpty(), "tableUnitIds", "Izaberite bar jedan sto")
-            sessions.lockFloor(restaurantId)
-            reservationId?.let { sessions.findByReservation(restaurantId, it) }?.let { return@execute it }
-            val here = houses.tables(restaurantId, tables.map { it.unitId }, tables.map { it.label })
-            requireFree(restaurantId, here, exceptSession = null)
-            open(restaurantId, reservationId, here, guestCount, caller.subject)
-        }
-
-    private fun requireFree(
-        restaurantId: UUID,
-        tables: List<SessionTable>,
-        exceptSession: UUID?,
-    ) {
-        val taken = sessions.takenBy(restaurantId, tables.map { it.unitId }, exceptSession)
-        if (taken.isNotEmpty()) throw DomainError.Conflict("Za stolom ${taken.joinToString(" i ")} već neko sedi")
-    }
-
     fun get(id: UUID): Session = sessions.require(id)
 
     fun openSessions(
@@ -127,24 +97,6 @@ class OrderAppService(
         permissions.require(caller, "order:create", restaurantId)
         return sessions.openSessions(restaurantId)
     }
-
-    fun move(
-        caller: AccessToken,
-        sessionId: UUID,
-        tables: List<SessionTable>,
-    ): Session =
-        transactions.execute {
-            val session = sessions.requireOpen(sessionId)
-            permissions.require(caller, "order:modify", session.restaurantId)
-            requireField(tables.isNotEmpty(), "tableUnitIds", "Izaberite bar jedan sto")
-            sessions.lockFloor(session.restaurantId)
-            val here = houses.tables(session.restaurantId, tables.map { it.unitId }, tables.map { it.label })
-            requireFree(session.restaurantId, here, exceptSession = sessionId)
-            sessions.replaceTables(sessionId, here)
-            val moved = sessions.require(sessionId)
-            events.sessionChanged(moved, "moved")
-            moved
-        }
 
     /** The bill goes where the booking went. Nothing to do for a party that has no bill yet. */
     fun followReservation(

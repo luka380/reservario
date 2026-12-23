@@ -203,7 +203,7 @@ class TestMenu(
                              pos_order, table_session_unit, table_session, document_sequence,
                              menu_item_modifier_group, modifier_option, modifier_group,
                              menu_item_price, menu_item, menu_section, menu, price_list, tax_rate,
-                             menu_revision, billing_settings, rep_restaurant, rep_table_unit,
+                             menu_revision, billing_settings, rep_restaurant, refund,
                              outbox_event, processed_event CASCADE
                     """.trimIndent(),
                 ).update()

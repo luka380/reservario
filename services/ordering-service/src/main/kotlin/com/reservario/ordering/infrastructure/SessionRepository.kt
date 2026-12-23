@@ -132,38 +132,6 @@ class SessionRepository(
             .optional()
     }
 
-    /** Makes seatings at one restaurant take turns, so that a table is not opened twice at once. */
-    fun lockFloor(restaurantId: UUID) {
-        jdbc
-            .sql("SELECT pg_advisory_xact_lock(hashtextextended(:restaurant, 0))")
-            .param("restaurant", restaurantId.toString())
-            .query { _, _ -> true }
-            .list()
-    }
-
-    /** Which of [unitIds] somebody is already sitting at, by label. */
-    fun takenBy(
-        restaurantId: UUID,
-        unitIds: List<UUID>,
-        exceptSession: UUID? = null,
-    ): List<String> =
-        jdbc
-            .sql(
-                """
-                SELECT DISTINCT u.table_label FROM table_session_unit u
-                JOIN table_session s ON s.id = u.session_id
-                WHERE s.restaurant_id = :restaurant AND s.status = 'OPEN'
-                  AND u.table_unit_id = ANY(CAST(:units AS uuid[]))
-                  AND s.id IS DISTINCT FROM CAST(:except AS uuid)
-                ORDER BY u.table_label
-                """.trimIndent(),
-            ).param("restaurant", restaurantId)
-            .param("units", SqlArrays.uuids(unitIds))
-            .param("except", exceptSession)
-            .query(String::class.java)
-            .list()
-            .filterNotNull()
-
     fun setBillRequested(
         id: UUID,
         at: Instant?,

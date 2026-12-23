@@ -242,7 +242,7 @@ class PosIT {
         val failure =
             assertFailsWith<DomainError.PermissionDenied> { orders.voidLine(server, sessionId, lineId, "Greška") }
 
-        assertTrue(failure.message.contains("order:void"))
+        assertEquals("order:void", failure.metadata["permission"])
     }
 
     @Test
@@ -411,10 +411,10 @@ class PosIT {
         order("Pljeskavica")
         val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
-        bills.issueReceipt(server, bill.id)
+        till.receipts.issue(server, bill.id)
 
-        assertFailsWith<DomainError.PermissionDenied> { bills.receipt(outsider("SERVER"), bill.id) }
-        assertEquals(bill.id, bills.receipt(server, bill.id).billId)
+        assertFailsWith<DomainError.PermissionDenied> { till.receipts.receipt(outsider("SERVER"), bill.id) }
+        assertEquals(bill.id, till.receipts.receipt(server, bill.id).billId)
     }
 
     @Test
@@ -496,7 +496,7 @@ class PosIT {
         order("Pljeskavica")
         val bill = bills.billsFor(server, sessionId).single()
 
-        assertFailsWith<DomainError.Conflict> { bills.issueReceipt(server, bill.id) }
+        assertFailsWith<DomainError.Conflict> { till.receipts.issue(server, bill.id) }
     }
 
     @Test
@@ -505,7 +505,7 @@ class PosIT {
         val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
-        val receipt = bills.issueReceipt(server, bill.id)
+        val receipt = till.receipts.issue(server, bill.id)
 
         assertTrue(receipt.number.endsWith("-000001"), "first receipt of the year: ${receipt.number}")
         val document = json.readTree(receipt.document)
@@ -525,11 +525,11 @@ class PosIT {
         order("Pljeskavica")
         val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
-        val original = bills.issueReceipt(server, bill.id)
+        val original = till.receipts.issue(server, bill.id)
 
         // Prices change, code changes; the receipt the guest was handed does not.
         menu.changePrice("Pljeskavica", "5000.00")
-        val reprint = bills.reprint(manager, bill.id)
+        val reprint = till.receipts.reprint(manager, bill.id)
 
         assertEquals(original.document, reprint.document)
         assertEquals(original.number, reprint.number)
@@ -542,8 +542,8 @@ class PosIT {
         val bill = bills.billsFor(server, sessionId).single()
         bills.takePayment(server, bill.id, "CASH", bill.totals.total, null, null)
 
-        val first = bills.issueReceipt(server, bill.id)
-        val second = bills.issueReceipt(server, bill.id)
+        val first = till.receipts.issue(server, bill.id)
+        val second = till.receipts.issue(server, bill.id)
 
         assertEquals(first.number, second.number)
     }
@@ -576,7 +576,7 @@ class PosIT {
             Thread {
                 try {
                     start.await()
-                    numbers += bills.issueReceipt(server, billId).number
+                    numbers += till.receipts.issue(server, billId).number
                 } catch (e: Throwable) {
                     failures += e
                 } finally {

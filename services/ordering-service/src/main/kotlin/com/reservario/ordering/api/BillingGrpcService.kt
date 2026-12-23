@@ -9,6 +9,9 @@ import com.reservario.contracts.ordering.v1.GetBillsResponse
 import com.reservario.contracts.ordering.v1.GetReceiptRequest
 import com.reservario.contracts.ordering.v1.GetTakingsRequest
 import com.reservario.contracts.ordering.v1.IssueReceiptRequest
+import com.reservario.contracts.ordering.v1.ListReceiptsRequest
+import com.reservario.contracts.ordering.v1.ListReceiptsResponse
+import com.reservario.contracts.ordering.v1.RefundPaymentRequest
 import com.reservario.contracts.ordering.v1.RemoveDiscountRequest
 import com.reservario.contracts.ordering.v1.ReprintReceiptRequest
 import com.reservario.contracts.ordering.v1.SplitBillRequest
@@ -20,6 +23,7 @@ import com.reservario.ordering.api.OrderingProtos.toUuidOrNull
 import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.ItemAssignment
 import com.reservario.ordering.application.OrderAppService
+import com.reservario.ordering.application.ReceiptAppService
 import com.reservario.ordering.application.ReportAppService
 import com.reservario.ordering.domain.Discount
 import com.reservario.ordering.domain.DiscountKind
@@ -36,6 +40,7 @@ import com.reservario.contracts.ordering.v1.Takings as ProtoTakings
 @Component
 class BillingGrpcService(
     private val billing: BillingAppService,
+    private val receipts: ReceiptAppService,
     private val orders: OrderAppService,
     private val reports: ReportAppService,
     private val caller: CallerResolver,
@@ -127,19 +132,38 @@ class BillingGrpcService(
             single(bill)
         }
 
+    override suspend fun refundPayment(request: RefundPaymentRequest): ProtoBill =
+        mapDomainErrors {
+            single(
+                billing.refund(
+                    caller = caller.require(),
+                    paymentId = requireId(request.paymentId.toUuidOrNull()),
+                    asked = if (request.hasAmount()) request.amount.toDecimal() else null,
+                    reason = request.reason,
+                ),
+            )
+        }
+
+    override suspend fun listReceipts(request: ListReceiptsRequest): ListReceiptsResponse =
+        mapDomainErrors {
+            val date = request.date.toLocalDateOrNull() ?: throw DomainError.Invalid("date", "Obavezan")
+            val found = receipts.issuedOn(caller.require(), requireId(request.restaurantId.toUuidOrNull()), date)
+            ListReceiptsResponse.newBuilder().addAllReceipts(found.map(OrderingProtos::receiptSummary)).build()
+        }
+
     override suspend fun issueReceipt(request: IssueReceiptRequest): ProtoReceipt =
         mapDomainErrors {
-            OrderingProtos.receipt(billing.issueReceipt(caller.require(), requireId(request.billId.toUuidOrNull())))
+            OrderingProtos.receipt(receipts.issue(caller.require(), requireId(request.billId.toUuidOrNull())))
         }
 
     override suspend fun getReceipt(request: GetReceiptRequest): ProtoReceipt =
         mapDomainErrors {
-            OrderingProtos.receipt(billing.receipt(caller.require(), requireId(request.billId.toUuidOrNull())))
+            OrderingProtos.receipt(receipts.receipt(caller.require(), requireId(request.billId.toUuidOrNull())))
         }
 
     override suspend fun reprintReceipt(request: ReprintReceiptRequest): ProtoReceipt =
         mapDomainErrors {
-            OrderingProtos.receipt(billing.reprint(caller.require(), requireId(request.billId.toUuidOrNull())))
+            OrderingProtos.receipt(receipts.reprint(caller.require(), requireId(request.billId.toUuidOrNull())))
         }
 
     private fun response(

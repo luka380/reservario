@@ -10,10 +10,13 @@ import "google/protobuf/timestamp.proto";
 import "reservario/common/v1/common.proto";
 
 service OrderService {
-  rpc OpenSession (OpenSessionRequest) returns (TableSession);
+  // Retired: a bill opens when ReservationService seats the party. Not served any more, and
+  // still here because this contract only grows.
+  rpc OpenSession (OpenSessionRequest) returns (TableSession) { option deprecated = true; }
   rpc GetSession (GetSessionRequest) returns (TableSession);
   rpc ListOpenSessions (ListOpenSessionsRequest) returns (ListOpenSessionsResponse);
-  rpc MoveSession (MoveSessionRequest) returns (TableSession);
+  // Retired: a bill follows ReservationService.AssignTables.
+  rpc MoveSession (MoveSessionRequest) returns (TableSession) { option deprecated = true; }
   // The guests have asked to pay, so the floor can show it.
   rpc SetBillRequested (SetBillRequestedRequest) returns (TableSession);
   rpc CloseSession (CloseSessionRequest) returns (TableSession);

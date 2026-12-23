@@ -97,11 +97,13 @@ object Money {
      *
      * Used to apportion a bill-level discount over its lines: each line's share is
      * proportional to what it contributed, and the rounding difference goes to the largest
-     * remainders rather than being dropped.
+     * remainders rather than being dropped. Between equal remainders it goes to whoever comes
+     * first in [turns], lowest number first.
      */
     fun apportion(
         amount: BigDecimal,
         weights: List<BigDecimal>,
+        turns: List<BigDecimal> = weights.map { ZERO },
     ): List<BigDecimal> {
         val total = weights.fold(BigDecimal.ZERO, BigDecimal::add)
         if (total.signum() == 0 || weights.isEmpty()) return weights.map { ZERO }
@@ -110,7 +112,7 @@ object Money {
         val floored = exact.map { it.setScale(SCALE, RoundingMode.DOWN) }
         var remaining = toMinor(amount) - floored.sumOf(::toMinor)
 
-        val order = exact.indices.sortedByDescending { exact[it].subtract(floored[it]) }
+        val order = exact.indices.sortedWith(compareByDescending<Int> { exact[it].subtract(floored[it]) }.thenBy { turns[it] })
         val result = floored.toMutableList()
         var index = 0
         while (remaining > 0 && order.isNotEmpty()) {

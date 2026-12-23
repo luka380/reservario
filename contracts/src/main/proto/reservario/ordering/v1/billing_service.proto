@@ -15,9 +15,13 @@ service BillingService {
   rpc RemoveDiscount (RemoveDiscountRequest) returns (GetBillsResponse);
   rpc ApplyDiscount (ApplyDiscountRequest) returns (Bill);
   rpc TakePayment (TakePaymentRequest) returns (Bill);
+  // Gives some or all of a payment back, for a reason that stays on record.
+  rpc RefundPayment (RefundPaymentRequest) returns (Bill);
   rpc IssueReceipt (IssueReceiptRequest) returns (Receipt);
   rpc GetReceipt (GetReceiptRequest) returns (Receipt);
   rpc ReprintReceipt (ReprintReceiptRequest) returns (Receipt);
+  // What was issued on one day, for finding a receipt again after the guests have left.
+  rpc ListReceipts (ListReceiptsRequest) returns (ListReceiptsResponse);
 
   rpc GetBillingSettings (GetBillingSettingsRequest) returns (BillingSettings);
   rpc UpdateBillingSettings (UpdateBillingSettingsRequest) returns (BillingSettings);
@@ -40,6 +44,7 @@ message Payment {
   reservario.common.v1.Money change_given = 5;
   string reference = 6;
   google.protobuf.Timestamp created_at = 7;
+  reservario.common.v1.Money refunded = 8;
 }
 
 message Bill {
@@ -52,7 +57,7 @@ message Bill {
   reservario.common.v1.Money tax_total = 7;
   reservario.common.v1.Money service_charge = 8;
   reservario.common.v1.Money total = 9;
-  reservario.common.v1.Money paid = 10;
+  reservario.common.v1.Money paid = 10;    // less what was given back
   repeated BillLine lines = 11;
   repeated Payment payments = 12;
   repeated BillDiscount discounts = 13;
@@ -146,6 +151,29 @@ message TakePaymentRequest {
   reservario.common.v1.Money tendered = 4;
   string reference = 5;
 }
+
+message RefundPaymentRequest {
+  reservario.common.v1.Uuid payment_id = 1;
+  reservario.common.v1.Money amount = 2;    // absent gives back all that is left of it
+  string reason = 3;
+}
+
+message ListReceiptsRequest {
+  reservario.common.v1.Uuid restaurant_id = 1;
+  reservario.common.v1.BusinessDate date = 2;
+}
+
+message ReceiptSummary {
+  reservario.common.v1.Uuid bill_id = 1;
+  reservario.common.v1.Uuid session_id = 2;
+  string receipt_number = 3;
+  google.protobuf.Timestamp issued_at = 4;
+  repeated string table_labels = 5;
+  reservario.common.v1.Money total = 6;
+  reservario.common.v1.Money refunded = 7;
+}
+
+message ListReceiptsResponse { repeated ReceiptSummary receipts = 1; }
 
 message Receipt {
   reservario.common.v1.Uuid id = 1;

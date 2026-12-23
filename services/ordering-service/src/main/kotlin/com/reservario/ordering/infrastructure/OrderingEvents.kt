@@ -8,6 +8,7 @@ import com.reservario.contracts.ordering.v1.DiscountApplied
 import com.reservario.contracts.ordering.v1.OrderLineChanged
 import com.reservario.contracts.ordering.v1.OrderLineVoided
 import com.reservario.contracts.ordering.v1.OrderLinesAdded
+import com.reservario.contracts.ordering.v1.PaymentRefunded
 import com.reservario.contracts.ordering.v1.PaymentTaken
 import com.reservario.contracts.ordering.v1.ReceiptIssued
 import com.reservario.contracts.ordering.v1.SessionChanged
@@ -245,6 +246,28 @@ class OrderingEventPublisher(
                 .setBillId(uuid(billId))
                 .setMethod(method)
                 .setAmount(money(amount, session.currency))
+                .build(),
+    )
+
+    fun paymentRefunded(
+        session: Session,
+        billId: UUID,
+        method: String,
+        amount: BigDecimal,
+        reason: String,
+    ) = events.publish(
+        eventType = "payment.refunded",
+        restaurantId = session.restaurantId,
+        streamId = session.id,
+        payload =
+            PaymentRefunded
+                .newBuilder()
+                .setRestaurantId(uuid(session.restaurantId))
+                .setSessionId(uuid(session.id))
+                .setBillId(uuid(billId))
+                .setMethod(method)
+                .setAmount(money(amount, session.currency))
+                .setReason(reason)
                 .build(),
     )
 

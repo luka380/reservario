@@ -55,10 +55,8 @@ class ReportRepository(
                     WHERE restaurant_id = :restaurant AND opened_at >= :start AND opened_at < :end
                     GROUP BY 1
                 ), paid AS (
-                    SELECT (p.created_at AT TIME ZONE :zone)::date AS day, sum(p.amount) AS revenue
-                    FROM payment p JOIN bill b ON b.id = p.bill_id JOIN table_session s ON s.id = b.session_id
-                    WHERE s.restaurant_id = :restaurant AND p.status = 'CAPTURED'
-                      AND p.created_at >= :start AND p.created_at < :end
+                    SELECT (m.at AT TIME ZONE :zone)::date AS day, sum(m.amount) AS revenue
+                    FROM (${moneyMoved()}) m
                     GROUP BY 1
                 )
                 SELECT coalesce(seated.day, paid.day) AS day, coalesce(sessions, 0) AS sessions,
@@ -85,17 +83,28 @@ class ReportRepository(
         jdbc
             .sql(
                 """
-                SELECT p.method, sum(p.amount) AS amount
-                FROM payment p JOIN bill b ON b.id = p.bill_id JOIN table_session s ON s.id = b.session_id
-                WHERE s.restaurant_id = :restaurant AND p.status = 'CAPTURED'
-                  AND p.created_at >= :start AND p.created_at < :end
-                GROUP BY p.method ORDER BY amount DESC
+                SELECT m.method, sum(m.amount) AS amount
+                FROM (${moneyMoved()}) m
+                GROUP BY m.method ORDER BY amount DESC
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
             .param("start", Timestamp.from(period.start))
             .param("end", Timestamp.from(period.end))
             .query { rs, _ -> MethodTakings(rs.getString("method"), rs.getBigDecimal("amount")) }
             .list()
+
+    /** Taken and given back, each on the day it happened, so a day adds up to what is in the drawer. */
+    private fun moneyMoved(): String =
+        """
+        SELECT p.method, p.amount, p.created_at AS at
+        FROM payment p JOIN bill b ON b.id = p.bill_id JOIN table_session s ON s.id = b.session_id
+        WHERE s.restaurant_id = :restaurant AND p.status = 'CAPTURED' AND p.created_at >= :start AND p.created_at < :end
+        UNION ALL
+        SELECT p.method, -r.amount, r.created_at
+        FROM refund r JOIN payment p ON p.id = r.payment_id JOIN bill b ON b.id = p.bill_id
+             JOIN table_session s ON s.id = b.session_id
+        WHERE s.restaurant_id = :restaurant AND r.created_at >= :start AND r.created_at < :end
+        """.trimIndent()
 
     /** What was ordered, at what it was charged before any discount. */
     fun bestSellers(

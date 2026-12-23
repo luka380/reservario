@@ -14,6 +14,7 @@ import com.reservario.ordering.infrastructure.MenuView
 import com.reservario.ordering.infrastructure.ModifierGroupView
 import com.reservario.ordering.infrastructure.PaymentRow
 import com.reservario.ordering.infrastructure.ReceiptRow
+import com.reservario.ordering.infrastructure.ReceiptSummary
 import com.reservario.ordering.infrastructure.Session
 import com.reservario.ordering.infrastructure.TaxRateRow
 import com.reservario.platform.core.error.DomainError
@@ -42,6 +43,7 @@ import com.reservario.contracts.ordering.v1.OrderLineModifier as ProtoModifier
 import com.reservario.contracts.ordering.v1.Payment as ProtoPayment
 import com.reservario.contracts.ordering.v1.PriceList as ProtoPriceList
 import com.reservario.contracts.ordering.v1.Receipt as ProtoReceipt
+import com.reservario.contracts.ordering.v1.ReceiptSummary as ProtoReceiptSummary
 import com.reservario.contracts.ordering.v1.TableSession as ProtoSession
 import com.reservario.contracts.ordering.v1.Takings as ProtoTakings
 import com.reservario.contracts.ordering.v1.TaxRate as ProtoTaxRate
@@ -187,6 +189,18 @@ object OrderingProtos {
             .build()
     }
 
+    fun receiptSummary(row: ReceiptSummary): ProtoReceiptSummary =
+        ProtoReceiptSummary
+            .newBuilder()
+            .setBillId(uuid(row.billId))
+            .setSessionId(uuid(row.sessionId))
+            .setReceiptNumber(row.number)
+            .setIssuedAt(timestamp(row.issuedAt))
+            .addAllTableLabels(row.tables)
+            .setTotal(money(row.total, row.currency))
+            .setRefunded(money(row.refunded, row.currency))
+            .build()
+
     private fun discount(row: Discount): ProtoDiscount =
         ProtoDiscount
             .newBuilder()
@@ -209,6 +223,7 @@ object OrderingProtos {
                 .setAmount(money(row.amount, currency))
                 .setReference(row.reference.orEmpty())
                 .setCreatedAt(timestamp(row.createdAt))
+                .setRefunded(money(row.refunded, currency))
         row.tendered?.let { builder.setTendered(money(it, currency)) }
         row.changeGiven?.let { builder.setChangeGiven(money(it, currency)) }
         return builder.build()

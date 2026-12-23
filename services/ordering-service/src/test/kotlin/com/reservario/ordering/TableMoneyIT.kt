@@ -8,7 +8,6 @@ import com.reservario.ordering.domain.Money
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.ordering.infrastructure.DayTakings
 import com.reservario.ordering.infrastructure.House
-import com.reservario.ordering.infrastructure.SessionTable
 import com.reservario.platform.core.error.DomainError
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
@@ -88,7 +87,35 @@ class TableMoneyIT {
 
         val totals = bills.split(waiter, table, "EVENLY", 7, emptyList()).map { it.totals.total }
 
-        assertTrue(totals.max().subtract(totals.min()) <= BigDecimal("0.02"), "$totals")
+        assertTrue(totals.max().subtract(totals.min()) <= BigDecimal("0.01"), "$totals")
+    }
+
+    /** Three equal shares came to 1,236.40, 1,227.40 and 1,216.20. */
+    @Test
+    fun `shares of a whole dinner differ by a cent at most, whatever is on it`() {
+        till.jdbc.sql("UPDATE menu_item_price SET amount = amount + 0.37").update()
+        listOf("Šopska salata", "Vino 0.75", "Pljeskavica", "Šopska salata", "Pljeskavica").forEach { order(it) }
+        bills.setServiceCharge(manager, till.menu.restaurantId, BigDecimal("7.5"))
+        bills.applyDiscount(
+            manager,
+            table,
+            bill().id,
+            percent(
+                "15",
+                orders
+                    .get(table)
+                    .allLines()
+                    .first()
+                    .id,
+            ),
+        )
+        val owed = bill().totals.total
+
+        (2..12).forEach { ways ->
+            val totals = bills.split(waiter, table, "EVENLY", ways, emptyList()).map { it.totals.total }
+            assertTrue(totals.max().subtract(totals.min()) <= BigDecimal("0.01"), "$ways ways: $totals")
+            assertTrue(totals.reduce(BigDecimal::add).subtract(owed).abs() <= BigDecimal("0.01").multiply(BigDecimal(ways)), "$ways ways")
+        }
     }
 
     @Test
@@ -236,7 +263,7 @@ class TableMoneyIT {
         val bill = bill()
         bills.takePayment(waiter, bill.id, "CARD", bill.totals.total, null, null)
 
-        val numbers = atOnce(8) { bills.issueReceipt(waiter, bill.id).number }.map { it.getOrThrow() }
+        val numbers = atOnce(8) { till.receipts.issue(waiter, bill.id).number }.map { it.getOrThrow() }
 
         assertEquals(1, numbers.toSet().size)
     }
@@ -253,7 +280,7 @@ class TableMoneyIT {
             }
 
         val next = AtomicInteger()
-        val numbers = atOnce(100) { bills.issueReceipt(waiter, paid[next.getAndIncrement()]).number }.map { it.getOrThrow() }
+        val numbers = atOnce(100) { till.receipts.issue(waiter, paid[next.getAndIncrement()]).number }.map { it.getOrThrow() }
 
         assertEquals((1..100).toList(), numbers.map { it.substringAfterLast('-').toInt() }.sorted())
     }
@@ -314,47 +341,6 @@ class TableMoneyIT {
     // ---- tables ------------------------------------------------------------
 
     @Test
-    fun `nobody is seated at a table that is taken`() {
-        val unit = SessionTable(UUID.randomUUID(), "T1")
-        val other = SessionTable(UUID.randomUUID(), "T2")
-        val host = till.token("HOST")
-        val first = orders.seat(host, till.menu.restaurantId, null, listOf(unit), 2)
-
-        val refused = assertFailsWith<DomainError.Conflict> { orders.seat(host, till.menu.restaurantId, null, listOf(unit), 4) }
-        assertTrue(refused.message.contains("T1"))
-
-        val second = orders.seat(host, till.menu.restaurantId, null, listOf(other), 4)
-        assertFailsWith<DomainError.Conflict> { orders.move(waiter, second.id, listOf(unit)) }
-
-        bills.closeSession(waiter, first.id)
-        assertEquals(listOf("T1"), orders.move(waiter, second.id, listOf(unit)).tables.map { it.label })
-    }
-
-    @Test
-    fun `two hosts cannot seat two parties at one table`() {
-        val unit = listOf(SessionTable(UUID.randomUUID(), "T1"))
-
-        val results = atOnce(6) { orders.seat(till.token("HOST"), till.menu.restaurantId, null, unit, 2) }
-
-        assertEquals(1, results.count { it.isSuccess })
-        assertTrue(results.mapNotNull { it.exceptionOrNull() }.all { it is DomainError.Conflict }, "$results")
-    }
-
-    @Test
-    fun `a table has to belong to the restaurant and keeps the name it has there`() {
-        val mine = SessionTable(UUID.randomUUID(), "Bašta 4")
-        val theirs = SessionTable(UUID.randomUUID(), "Tuđi 1")
-        till.houses.saveTable(till.menu.restaurantId, UUID.randomUUID(), listOf(mine))
-        till.houses.saveTable(UUID.randomUUID(), UUID.randomUUID(), listOf(theirs))
-        val host = till.token("HOST")
-
-        assertFailsWith<DomainError.Invalid> { orders.seat(host, till.menu.restaurantId, null, listOf(theirs), 2) }
-        val seated = orders.seat(host, till.menu.restaurantId, null, listOf(mine.copy(label = "izmišljeno")), 2)
-
-        assertEquals("Bašta 4", seated.tables.single().label)
-    }
-
-    @Test
     fun `the floor sees who is waiting to pay`() {
         assertTrue(orders.setBillRequested(waiter, table, true).billRequested)
         assertTrue(
@@ -365,6 +351,63 @@ class TableMoneyIT {
         )
         assertFalse(orders.setBillRequested(waiter, table, false).billRequested)
         assertFailsWith<DomainError.PermissionDenied> { orders.setBillRequested(till.token("HOST"), table, true) }
+    }
+
+    // ---- giving money back -------------------------------------------------
+
+    @Test
+    fun `a payment taken the wrong way is given back and taken again`() {
+        order("Pljeskavica")
+        val wrong = bills.takePayment(waiter, bill().id, "CASH", BigDecimal("600.00"), null, null)
+        assertEquals("SETTLED", wrong.status)
+        val payment = wrong.payments.single().id
+
+        assertFailsWith<DomainError.PermissionDenied> { bills.refund(waiter, payment, null, "Pogrešno") }
+        assertFailsWith<DomainError.Invalid> { bills.refund(manager, payment, null, " ") }
+        assertFailsWith<DomainError.Invalid> { bills.refund(manager, payment, BigDecimal("600.01"), "Pogrešno") }
+        val back = bills.refund(manager, payment, null, "Pogrešan način")
+
+        assertEquals("OPEN", back.status)
+        assertEquals(Money.of("600.00"), back.outstanding())
+        assertFailsWith<DomainError.Conflict> { bills.refund(manager, payment, null, "Još jednom") }
+        assertEquals("SETTLED", bills.takePayment(waiter, back.id, "CARD", BigDecimal("600.00"), null, null).status)
+        assertTrue("payment.refunded" in till.published())
+    }
+
+    @Test
+    fun `money given back after the receipt leaves the receipt alone and the day's takings lower`() {
+        order("Pljeskavica")
+        val paid = bills.takePayment(waiter, bill().id, "CARD", BigDecimal("600.00"), null, null)
+        val receipt = till.receipts.issue(waiter, paid.id)
+        bills.closeSession(waiter, table)
+
+        val after = bills.refund(manager, paid.payments.single().id, BigDecimal("150.00"), "Hladno jelo")
+
+        assertEquals("SETTLED", after.status)
+        assertEquals(Money.ZERO, after.outstanding())
+        assertEquals(receipt.document, till.receipts.receipt(waiter, paid.id).document)
+        val today = LocalDate.now(ZoneId.of("Europe/Belgrade"))
+        val takings = till.reports.takings(manager, till.menu.restaurantId, today, today)
+        assertEquals(Money.of("450.00"), takings.days.single().revenue)
+        val listed = till.receipts.issuedOn(waiter, till.menu.restaurantId, today).single()
+        assertEquals(receipt.number to Money.of("150.00"), listed.number to listed.refunded)
+        assertEquals(listOf("T12"), listed.tables)
+        assertFailsWith<DomainError.PermissionDenied> { till.receipts.issuedOn(till.token("HOST"), till.menu.restaurantId, today) }
+    }
+
+    @Test
+    fun `two managers cannot give the same money back`() {
+        order("Pljeskavica")
+        val payment =
+            bills
+                .takePayment(waiter, bill().id, "CASH", BigDecimal("300.00"), null, null)
+                .payments
+                .single()
+                .id
+
+        val results = atOnce(4) { bills.refund(manager, payment, null, "Greška") }
+
+        assertEquals(1, results.count { it.isSuccess }, "$results")
     }
 
     // ---- the house ---------------------------------------------------------
@@ -394,7 +437,7 @@ class TableMoneyIT {
         val bill = bill()
         bills.takePayment(waiter, bill.id, "CASH", bill.totals.total, BigDecimal("1000.00"), null)
 
-        val document = till.json.readTree(bills.issueReceipt(waiter, bill.id).document)
+        val document = till.json.readTree(till.receipts.issue(waiter, bill.id).document)
 
         assertEquals("Trattoria Trst", document.path("restaurant").path("name").asString())
         assertEquals("EUR", document.path("currency").asString())

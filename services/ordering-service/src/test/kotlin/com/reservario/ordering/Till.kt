@@ -1,8 +1,10 @@
 package com.reservario.ordering
 
+import com.reservario.ordering.application.BillPricing
 import com.reservario.ordering.application.BillingAppService
 import com.reservario.ordering.application.MenuAppService
 import com.reservario.ordering.application.OrderAppService
+import com.reservario.ordering.application.ReceiptAppService
 import com.reservario.ordering.application.ReportAppService
 import com.reservario.ordering.infrastructure.BillingRepository
 import com.reservario.ordering.infrastructure.HouseReplica
@@ -56,8 +58,10 @@ class Till(
     val billing = BillingRepository(jdbc)
     private val events = OrderingEventPublisher(OrderingEvents(OutboxRepository(jdbc), clock))
 
-    val orders = OrderAppService(sessions, billing, prices, houses, permissions, events, transactions, clock)
-    val bills = BillingAppService(billing, sessions, houses, permissions, events, transactions, json, clock)
+    val orders = OrderAppService(sessions, billing, prices, permissions, events, transactions, clock)
+    private val pricing = BillPricing(billing)
+    val bills = BillingAppService(billing, sessions, pricing, permissions, events, transactions, clock)
+    val receipts = ReceiptAppService(billing, sessions, pricing, houses, permissions, events, transactions, json, clock)
     val reports = ReportAppService(ReportRepository(jdbc), houses, permissions)
 
     lateinit var menu: TestMenu

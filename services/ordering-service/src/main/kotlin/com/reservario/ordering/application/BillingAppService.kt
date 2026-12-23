@@ -1,9 +1,5 @@
 package com.reservario.ordering.application
 
-import com.reservario.ordering.domain.BillAllocator
-import com.reservario.ordering.domain.BillCalculator
-import com.reservario.ordering.domain.BillShare
-import com.reservario.ordering.domain.BilledLine
 import com.reservario.ordering.domain.Discount
 import com.reservario.ordering.domain.DiscountKind
 import com.reservario.ordering.domain.LineStatus
@@ -12,19 +8,14 @@ import com.reservario.ordering.domain.OrderLine
 import com.reservario.ordering.domain.requireField
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.ordering.infrastructure.BillingRepository
-import com.reservario.ordering.infrastructure.House
-import com.reservario.ordering.infrastructure.HouseReplica
 import com.reservario.ordering.infrastructure.OrderingEventPublisher
-import com.reservario.ordering.infrastructure.ReceiptRow
 import com.reservario.ordering.infrastructure.Session
 import com.reservario.ordering.infrastructure.SessionRepository
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
-import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -40,15 +31,12 @@ data class ItemAssignment(
 class BillingAppService(
     private val bills: BillingRepository,
     private val sessions: SessionRepository,
-    private val houses: HouseReplica,
+    private val pricing: BillPricing,
     private val permissions: PermissionEvaluator,
     private val events: OrderingEventPublisher,
     private val transactions: TransactionTemplate,
-    private val json: ObjectMapper,
     private val clock: Clock,
 ) {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     /**
      * The bills for a table: creating the default one, and claiming anything not yet on a bill.
      *
@@ -74,7 +62,7 @@ class BillingAppService(
             sessions.lock(sessionId)
             val session = sessions.require(sessionId)
             permissions.require(caller, "order:create", session.restaurantId)
-            if (session.status == "OPEN") broughtUpToDate(session) else priced(session, bills.billsOf(sessionId))
+            if (session.status == "OPEN") broughtUpToDate(session) else pricing.priced(session, bills.billsOf(sessionId))
         }
 
     private fun broughtUpToDate(session: Session): List<BillRow> {
@@ -98,7 +86,7 @@ class BillingAppService(
                 bills.assign(target.id, lineId, already.add(left))
             }
         }
-        return recalculate(session)
+        return pricing.recalculate(session)
     }
 
     private fun openBill(
@@ -149,7 +137,7 @@ class BillingAppService(
             }
             carryOver(session, discounts, caller)
 
-            val result = recalculate(session)
+            val result = pricing.recalculate(session)
             events.billSplit(session, mode, result.size)
             result
         }
@@ -174,7 +162,7 @@ class BillingAppService(
         caller: AccessToken,
     ) {
         if (discounts.isEmpty()) return
-        val divided = recalculate(session)
+        val divided = pricing.recalculate(session)
         discounts.forEach { discount ->
             val values =
                 when (discount.kind) {
@@ -277,7 +265,7 @@ class BillingAppService(
                 authorizedBy = caller.subject,
             )
             events.discount(session, billId, discount, change = "applied")
-            requireNotOverpaid(recalculate(session)).first { it.id == billId }
+            requireNotOverpaid(pricing.recalculate(session)).first { it.id == billId }
         }
 
     /** Taking off more than there is would only look like a mistake somebody made on purpose. */
@@ -312,7 +300,7 @@ class BillingAppService(
 
             bills.revokeDiscount(discountId, caller.subject, Instant.now(clock))
             events.discount(session, holding.first().id, holding.first().discounts.first { it.id == discountId }, change = "removed")
-            recalculate(session)
+            pricing.recalculate(session)
         }
 
     /**
@@ -349,65 +337,41 @@ class BillingAppService(
                 bills.settle(billId, Instant.now(clock))
                 events.billSettled(session, bill)
             }
-            requirePriced(session, billId)
+            pricing.require(session, billId)
         }
 
     /**
-     * Issues the receipt.
+     * Gives money back. All that is left of the payment, unless less is asked for.
      *
-     * The rendered document is stored, not the ingredients for rendering one: a reprint has to
-     * reproduce what the guest was handed, and a price change or a code change later must not
-     * be able to alter it.
+     * Until a receipt is printed this undoes a mistake, so the bill is open again and can be paid
+     * the right way. Afterwards the receipt says what it says: the bill stays settled and the
+     * money given back stands beside it.
      */
-    fun issueReceipt(
+    fun refund(
         caller: AccessToken,
-        billId: UUID,
-    ): ReceiptRow =
+        paymentId: UUID,
+        asked: BigDecimal?,
+        reason: String,
+    ): BillRow =
         transactions.execute {
-            bills.lockBill(billId)
-            val bill = bills.requireBill(billId)
-            val session = sessions.require(bill.sessionId)
-            permissions.require(caller, "receipt:issue", session.restaurantId)
+            val sessionId = bills.sessionOfPayment(paymentId) ?: throw DomainError.NotFound("payment", paymentId.toString())
+            sessions.lock(sessionId)
+            val session = sessions.require(sessionId)
+            permissions.require(caller, "payment:refund", session.restaurantId)
+            requireField(reason.isNotBlank(), "reason", "Povraćaj zahteva razlog")
+            requireField(reason.length <= MAX_REASON, "reason", "Razlog je predugačak")
 
-            bills.findReceipt(billId)?.let { return@execute it }
-            if (bill.status != "SETTLED") throw DomainError.Conflict("Račun još nije plaćen")
+            val bill = bills.billsOf(sessionId).first { row -> row.payments.any { it.id == paymentId } }
+            val payment = bill.payments.first { it.id == paymentId }
+            if (payment.kept().signum() == 0) throw DomainError.Conflict("Ova uplata je već vraćena")
+            val amount = asked ?: payment.kept()
+            requireField(amount.signum() > 0, "amount", "Iznos mora biti veći od nule")
+            requireField(amount <= payment.kept(), "amount", "Može da se vrati najviše ${payment.kept().toPlainString()}")
 
-            val at = Instant.now(clock)
-            val house = houses.house(session.restaurantId)
-            // Numbering starts again each calendar year, in the restaurant's own year.
-            val number = bills.nextReceiptNumber(session.restaurantId, at, house.timezone)
-            val document = renderDocument(house, session, requirePriced(session, billId), number, at)
-            bills.saveReceipt(billId, session.restaurantId, number, document, caller.subject, at)
-            events.receipt(session, bill, number, reprintCount = 0)
-            log.info("receipt {} issued for bill {}", number, billId)
-            storedReceipt(billId)
-        }
-
-    fun receipt(
-        caller: AccessToken,
-        billId: UUID,
-    ): ReceiptRow {
-        val session = sessions.require(bills.requireBill(billId).sessionId)
-        permissions.require(caller, "receipt:issue", session.restaurantId)
-        return storedReceipt(billId)
-    }
-
-    private fun storedReceipt(billId: UUID): ReceiptRow =
-        bills.findReceipt(billId) ?: throw DomainError.NotFound("receipt", billId.toString())
-
-    fun reprint(
-        caller: AccessToken,
-        billId: UUID,
-    ): ReceiptRow =
-        transactions.execute {
-            val bill = bills.requireBill(billId)
-            val session = sessions.require(bill.sessionId)
-            permissions.require(caller, "receipt:reprint", session.restaurantId)
-            val receipt = storedReceipt(billId)
-            bills.countReprint(billId)
-            events.receipt(session, bill, receipt.number, receipt.reprintCount + 1)
-            // The stored document, unchanged. Only the count of reprints moves.
-            receipt.copy(reprintCount = receipt.reprintCount + 1)
+            bills.recordRefund(paymentId, amount, reason.trim(), caller.subject)
+            if (!bill.isOpen && !bill.receiptIssued && session.status == "OPEN") bills.reopen(bill.id)
+            events.paymentRefunded(session, bill.id, payment.method, amount, reason.trim())
+            pricing.require(session, bill.id)
         }
 
     /**
@@ -502,108 +466,10 @@ class BillingAppService(
 
     private fun chargeableLines(session: Session): List<OrderLine> = session.allLines().filter { it.status != LineStatus.VOID }
 
-    /** Works out every open bill again from its lines and its discounts. One that is paid is history. */
-    private fun recalculate(session: Session): List<BillRow> {
-        val rows = bills.billsOf(session.id)
-        val allocated = allocate(session, rows)
-        val serviceCharge = bills.serviceChargePercent(session.restaurantId)
-        val current =
-            rows.map { bill ->
-                if (!bill.isOpen) return@map bill
-                val onWholeBill = bill.discounts.filter { it.orderLineId == null }
-                val totals = BillCalculator.totals(allocated[bill.id].orEmpty(), onWholeBill, serviceCharge)
-                if (totals != bill.totals) bills.saveTotals(bill.id, totals)
-                bill.copy(totals = totals)
-            }
-        return priced(session, current, allocated)
-    }
-
-    private fun allocate(
-        session: Session,
-        rows: List<BillRow>,
-    ): Map<UUID, List<BilledLine>> =
-        BillAllocator.allocate(
-            lines = session.allLines(),
-            shares = rows.flatMap { bill -> bill.lines.map { BillShare(bill.id, it.orderLineId, it.quantityShare) } },
-            discounts = rows.flatMap { it.discounts }.distinctBy { it.id },
-        )
-
-    /** The bills with what each of their lines comes to written beside it. */
-    private fun priced(
-        session: Session,
-        rows: List<BillRow>,
-        allocated: Map<UUID, List<BilledLine>> = allocate(session, rows),
-    ): List<BillRow> =
-        rows.map { bill ->
-            val gross = allocated[bill.id].orEmpty().associate { it.line.id to it.gross }
-            bill.copy(lines = bill.lines.map { it.copy(gross = gross[it.orderLineId] ?: Money.ZERO) })
-        }
-
-    private fun requirePriced(
-        session: Session,
-        billId: UUID,
-    ): BillRow = priced(session, bills.billsOf(session.id)).first { it.id == billId }
-
-    private fun renderDocument(
-        house: House,
-        session: Session,
-        bill: BillRow,
-        number: String,
-        at: Instant,
-    ): String {
-        val linesById = session.allLines().associateBy { it.id }
-        val document =
-            mapOf(
-                "restaurant" to mapOf("name" to house.name, "address" to house.addressLine, "city" to house.city),
-                "receiptNumber" to number,
-                "issuedAt" to at.toString(),
-                "tables" to session.tables.map { it.label },
-                "guestCount" to session.guestCount,
-                "timezone" to house.timezone.id,
-                "currency" to bill.currency,
-                "lines" to
-                    bill.lines.mapNotNull { assignment ->
-                        linesById[assignment.orderLineId]?.let { line ->
-                            mapOf(
-                                "name" to line.itemName,
-                                "quantity" to assignment.quantityShare.stripTrailingZeros().toPlainString(),
-                                "unitPrice" to line.unitWithModifiers().toPlainString(),
-                                "taxPercent" to line.taxPercent.toPlainString(),
-                                "lineTotal" to assignment.gross.toPlainString(),
-                                "modifiers" to line.modifiers.map { it.name },
-                            )
-                        }
-                    },
-                "subtotal" to bill.totals.subtotal.toPlainString(),
-                "discountTotal" to bill.totals.discountTotal.toPlainString(),
-                "taxTotal" to bill.totals.taxTotal.toPlainString(),
-                "serviceCharge" to bill.totals.serviceCharge.toPlainString(),
-                "total" to bill.totals.total.toPlainString(),
-                "payments" to
-                    bill.payments.map {
-                        mapOf(
-                            "method" to it.method,
-                            "amount" to it.amount.toPlainString(),
-                            "tendered" to it.tendered?.toPlainString(),
-                            "change" to it.changeGiven?.toPlainString(),
-                        )
-                    },
-                "discounts" to
-                    bill.discounts.map {
-                        mapOf(
-                            "kind" to it.kind.name,
-                            "value" to it.value.toPlainString(),
-                            "reason" to it.reason,
-                            "item" to it.orderLineId?.let(linesById::get)?.itemName,
-                        )
-                    },
-            )
-        return json.writeValueAsString(document)
-    }
-
     private companion object {
         const val MAX_BILLS = 50
         const val MAX_REFERENCE = 100
+        const val MAX_REASON = 200
         val HIGHEST_SERVICE_CHARGE = BigDecimal("30")
         val METHODS = setOf("CASH", "CARD", "VOUCHER")
     }
