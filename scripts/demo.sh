@@ -61,22 +61,10 @@ case "${1:-}" in
     ;;
 esac
 
-step "Building the images, one at a time"
-# One `build` invocation per service, deliberately.
-#
-# Each image runs a full Gradle build inside the container, and BuildKit will happily run
-# seven of those at once — which exhausts the Docker VM's memory, gets the containers
-# OOM-killed, and on this machine took the daemon down with it. COMPOSE_PARALLEL_LIMIT does
-# not help: it bounds Compose's own operations, not BuildKit's. A loop does.
-#
-# Slower, and it finishes.
-for service in identity-service restaurant-service reservation-service ordering-service \
-               timeline-service notification-service api-gateway; do
-  printf '  %s' "$service"
-  $COMPOSE build "$service" >"/tmp/reservario-build-$service.log" 2>&1 \
-    || { echo; tail -25 "/tmp/reservario-build-$service.log"; fail "$service did not build"; }
-  echo " ✓"
-done
+step "Building the images"
+# All of them come out of one Gradle build inside the container, so this takes a few minutes
+# the first time and seconds after a change.
+$COMPOSE build
 
 step "Starting the stack"
 $COMPOSE --profile services up -d --remove-orphans
@@ -99,9 +87,7 @@ done
 printf '  every service is healthy%*s\n' 40 ''
 
 step "Seeding a restaurant worth demonstrating"
-# Idempotent: run it as often as you like. It creates the room, the schedule, the menu and
-# the staff, books tonight, and then *lives* three lunch tables through to their receipts so
-# the timeline has an evening in it rather than nothing.
+# Idempotent: run it as often as you like. It uses the same API as the web client.
 node deploy/seed/seed.mjs --api "$GATEWAY/api"
 
 step "Installing the web client"
