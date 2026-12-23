@@ -10,6 +10,7 @@ import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.server.ResponseStatusException
 import java.net.URI
 
 /**
@@ -40,6 +41,18 @@ class ProblemDetails {
         problem.detail = failure.message
         failure.metadata.forEach { (key, value) -> problem.setProperty(key, value) }
         return ResponseEntity.status(failure.status).body(problem)
+    }
+
+    /** What Spring itself refuses: an unknown address, a wrong method, a body it cannot read. */
+    @ExceptionHandler(ResponseStatusException::class)
+    fun onRefusedRequest(failure: ResponseStatusException): ResponseEntity<ProblemDetail> {
+        val status = HttpStatus.resolve(failure.statusCode.value())
+        if (status == null || status.is5xxServerError) return onUnexpectedFailure(failure)
+        val problem = ProblemDetail.forStatus(status)
+        problem.type = URI.create("/errors/${status.name.lowercase().replace('_', '-')}")
+        problem.title = status.name
+        problem.detail = "Zahtev nije ispravan"
+        return ResponseEntity.status(status).headers(failure.headers).body(problem)
     }
 
     /**

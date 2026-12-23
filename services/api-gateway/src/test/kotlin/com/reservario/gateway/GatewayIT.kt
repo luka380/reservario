@@ -98,6 +98,27 @@ class GatewayIT {
             .isEqualTo("UNAUTHENTICATED")
     }
 
+    /** The caller's mistake, so not a 500 — and not an error in the log that somebody has to read. */
+    @Test
+    fun `an address or a method that does not exist is a 4xx problem`() {
+        client
+            .get()
+            .uri("/api/nothing-here")
+            .exchange()
+            .expectStatus()
+            .isNotFound
+            .expectBody()
+            .jsonPath("$.title")
+            .isEqualTo("NOT_FOUND")
+
+        client
+            .delete()
+            .uri("/api/auth/login")
+            .exchange()
+            .expectStatus()
+            .isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
+    }
+
     @Test
     fun `refreshing without the cookie is refused`() {
         client
