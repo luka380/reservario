@@ -90,7 +90,7 @@ As the server, open the table.
 - *Pljeskavica* cannot be added before *Pečenje* is chosen. The service checks the same.
 - *Storniraj* is there but switched off, and says who may do it.
 - Divide the bill in three. The parts differ by one para at most and add up to the total,
-  a discount included.
+  the discount and the ten percent for service included. Paying one does not move the others.
 - Take part of it in cash. What is left is shown, change is worked out, and the table cannot be
   closed while anything is owed.
 - **Izdaj račun**, then print it. The number has no gaps, because a single locked row hands them

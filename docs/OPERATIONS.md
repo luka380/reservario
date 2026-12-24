@@ -32,6 +32,21 @@ so a screenshot from a user is enough to find the request.
 
 ---
 
+## A store is away
+
+Only PostgreSQL is needed for a booking or a payment. Nothing waits for the others longer than a
+second or two, and a store that has just failed is left alone for five seconds. All of it recovers
+by itself.
+
+| Away | What happens |
+|---|---|
+| Redis | No rate limits, no holds while a guest types, no cache. A signed-out access token is good until it expires, ten minutes at most. |
+| MongoDB | Availability and menus are worked out from PostgreSQL. |
+| Kafka | Changes wait in the outbox. The floor says *Izmene kasne* instead of *Uživo* and asks every ten seconds. A party that has just sat down has no bill until Kafka is back. |
+| One service | What needs it answers 503 within eight seconds, with a sentence that says to try again. |
+
+---
+
 ## A projection has drifted
 
 Availability is answered from Redis, then MongoDB, then PostgreSQL, and PostgreSQL is always

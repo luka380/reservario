@@ -193,6 +193,7 @@ CREATE TABLE restaurant (
     min_party_size int NOT NULL DEFAULT 1,
     max_party_size int NOT NULL DEFAULT 20,
     owner_user_id uuid NOT NULL,
+    tax_number text,                                     -- printed on receipts
     status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','ACTIVE','SUSPENDED','RETIRED')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -750,6 +751,8 @@ CREATE TABLE bill (
     currency char(3) NOT NULL DEFAULT 'RSD',
     status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','SETTLED','VOID')),
     opened_at timestamptz NOT NULL DEFAULT now(), settled_at timestamptz,
+    service_percent numeric(5,2),
+    priced_from text,                                    -- the figures stay while this does (ADR-0013)
     version int NOT NULL DEFAULT 0,
     UNIQUE (session_id, bill_no)
 );
@@ -757,7 +760,15 @@ CREATE TABLE bill_line (
     bill_id uuid NOT NULL REFERENCES bill(id) ON DELETE CASCADE,
     order_line_id uuid NOT NULL REFERENCES order_line(id),
     quantity_share numeric(9,3) NOT NULL CHECK (quantity_share > 0),
+    gross numeric(12,2), discount numeric(12,2),
     PRIMARY KEY (bill_id, order_line_id)
+);
+
+-- The hours of each day, copied from restaurant-service: they say which evening a payment belongs to (ADR-0012).
+CREATE TABLE rep_business_day (
+    restaurant_id uuid NOT NULL, business_date date NOT NULL,
+    opens_at timestamptz, closes_at timestamptz,         -- neither on a day that is closed
+    PRIMARY KEY (restaurant_id, business_date)
 );
 
 CREATE TABLE payment (

@@ -23,7 +23,8 @@ The interface is in Serbian, because the restaurant it was designed for is, and 
 - **Hosts** see the room and the evening live, take bookings by telephone, seat people with and without one, move them, join and divide tables, and block a table.
 - **Servers and cashiers** take orders by course, with extras and notes, divide a bill evenly or by dish, take cash, card and vouchers, refund, and print receipts.
 - **Managers** draw the floor plan, write the menu and price lists, set opening hours, special days and turn times, plan shifts, add and remove staff, and see takings and the history.
-- **Owners** open a restaurant from the browser and take it from nothing to its first paid booking without help from a developer.
+- **Owners** open a restaurant from the browser and take it from nothing to its first paid booking without help from a developer. They can also close it for good.
+- **Everybody** can change their own name, phone, e-mail and password.
 
 ## Parts worth reading
 
@@ -34,6 +35,8 @@ The interface is in Serbian, because the restaurant it was designed for is, and 
   ```
 - **No event is lost between the database and Kafka.** Each change and its event are written in one transaction, and a separate job publishes the event. [ADR 0008](docs/adr/0008-outbox-and-kafka.md)
 - **One schedule mechanism.** Weekly hours, fixed sittings and New Year's Eve are all rules with a priority. Rebuilding the calendar never overwrites a day a person edited.
+- **What a guest is shown is what they pay,** also when a bill with a discount and a service charge is divided among seven. A test plays random evenings to check it. [ADR 0013](docs/adr/0013-a-bill-is-priced-once.md)
+- **It keeps working without its helpers.** Without Redis, MongoDB or Kafka people still book and pay, within seconds, and the floor says that it is not live. [What happens when](docs/OPERATIONS.md#a-store-is-away)
 - **Tables join and divide.** What gets booked is a part of a table, so a party across two tables and two parties at one table work the same way. [ADR 0007](docs/adr/0007-table-unit-atom.md)
 - **Every service checks the caller itself.** It verifies the token's signature and the permission at that restaurant, and does not trust the gateway to have done so.
 
@@ -172,8 +175,7 @@ set -a; . deploy/.env; set +a
 | `cd web && npm test` | Components, the API client, translations, colour contrast | 151 passed |
 | `cd web && npx playwright test` | Whole journeys in a browser, against the running stack. Before the first run: `npx playwright install chromium`. | 23 passed |
 
-The browser tests settle the demo restaurant's open tables first. They include opening a new restaurant and running it up to its first paid booking, and every page at desktop and phone width.
-
+The browser tests settle the demo restaurant's open tables first. They include opening a new restaurant and running it up to its first paid booking, and every page at desktop and phone width. They pass at any hour. To see one around midnight without waiting for it, set `DEMO_TIMEZONE` to somewhere it is late, for example `Atlantic/South_Georgia`, for both `demo.sh --fresh` and the tests.
 `./gradlew ktlintCheck detekt`, `npm run lint` and `npx buf lint ../contracts` (in `web`) check style. CI runs all of this, and refuses a change to the contracts that would break a client.
 
 ## Known limits

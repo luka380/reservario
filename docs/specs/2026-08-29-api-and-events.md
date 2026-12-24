@@ -93,15 +93,15 @@ message EventEnvelope {
 
 | Topic | Events |
 |---|---|
-| `identity.events.v1` | `user.registered` · `role.assigned/revoked` · `email.verified` · `password.changed` |
+| `identity.events.v1` | `user.registered` · `role.assigned/revoked` · `email.verified/changed` · `profile.changed` · `password.changed` |
 | `restaurant.events.v1` | `restaurant.created/changed` · `area.upserted/retired` · `table.changed/divided/retired` · `combination.defined/retired` · `businessday.materialized/overridden/today.edited` · `staff.deactivated` · `shift.published/cancelled` · `assignment.changed` |
 | `reservation.events.v1` | `reservation.confirmed/modified/cancelled/seated/completed/no_show/reinstated/table_ready` · `reservation.tables.assigned` · `tables.merged` · `table.divided/blocked/unblocked` · `guest.upserted` |
 | `ordering.events.v1` | `session.opened/moved/closed/bill_requested/bill_request_withdrawn` · `order.lines.added` · `order.line.changed/voided` · `order.course.fired` · `discount.applied/removed` · `bill.opened/split/settled` · `payment.taken/refunded` · `receipt.issued/reprinted` |
 
 | Consumer | Subscribes to | Does |
 |---|---|---|
-| reservation-service | restaurant, ordering | maintains the `rep_*` replica; ends a booking when its table has paid |
-| ordering-service | reservation, restaurant | opens, moves and closes sessions; keeps the letterhead of receipts |
+| reservation-service | restaurant, ordering | maintains the `rep_*` replica; ends a booking when its table has paid; cancels what is left when a restaurant closes for good |
+| ordering-service | reservation, restaurant | opens, moves and closes sessions; keeps the letterhead of receipts and the hours of each day |
 | identity-service | restaurant | makes whoever opened a restaurant its owner; takes the roles of staff who have left |
 | timeline-service | all four | appends, deduped on `event_id` |
 | notification-service | all four | e-mails to guests, messages to staff |
@@ -127,7 +127,7 @@ which fails when one is added without a line there, and asks each of them as nob
 
 | Under | What | Who |
 |---|---|---|
-| `/api/auth` | register, sign in, refresh, sign out, forgotten password, confirming an e-mail | anyone, with limits |
+| `/api/auth` | register, sign in, refresh, sign out, forgotten password, confirming an e-mail, one's own details | anyone, with limits; one's own details signed in |
 | `/api/me`, `/api/notifications` | one's own permissions, bookings and messages | signed in |
 | `/api/restaurants`, `/{id}`, `/floor-plan`, `/menu`, `/days`, `/availability`, `/photos` | reading what a guest needs in order to book | anyone |
 | `/api/restaurants/{id}/holds`, `POST …/reservations` | booking | anyone |
