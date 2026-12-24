@@ -19,6 +19,10 @@ updates:
     schedule: { interval: weekly }
     groups:
       minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      # The services are built for Java 21, which is supported for years to come.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker-compose
     directory: /deploy
@@ -28,6 +32,11 @@ updates:
     ignore:
       # 8.0 and later do not start on current Docker Desktop kernels; see docker-compose.yml.
       - dependency-name: mongo
+        update-types: ["version-update:semver-major"]
+      # A new major version cannot read the data of the old one without a migration.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      - dependency-name: redis
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
