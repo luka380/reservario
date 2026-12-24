@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { SLUG, stranger } from './accounts'
-import { API, day, linkFor } from './api'
+import { API, day, linkFor, publishHours } from './api'
 import { expect, signIn, test } from './fixtures'
 
 const sheet = (page: Page) => page.getByRole('dialog').last()
@@ -77,10 +77,9 @@ test('hours: a holiday is previewed, published, and guests are told', async ({ a
   const page = await as('manager')
   // Not on New Year's Eve, which the demo already has a rule for.
   const holiday = day(40).endsWith('12-31') ? day(41) : day(40)
+  // A new day comes into reach every midnight, and would be counted with the one changed here.
+  await publishHours()
   await page.goto(`/uprava/${SLUG}/raspored`)
-  // A new day comes into reach every midnight and waits here to be published.
-  await page.getByRole('button', { name: 'Objavi radno vreme' }).click()
-  await page.getByRole('tab', { name: 'Pravila' }).click()
   await page.getByRole('button', { name: 'Dodaj pravilo' }).first().click()
   await sheet(page).getByLabel('Kada važi').selectOption('Jednog datuma')
   await sheet(page).getByLabel('Datum', { exact: true }).fill(holiday)

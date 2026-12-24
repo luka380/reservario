@@ -45,6 +45,8 @@ export function useAction<Input = void, Output = unknown>(
     mutationFn: run,
     onError: () => refusals.add(takeBack),
     onSuccess: (output, input) => {
+      // Not its own: that would take the answer away as well.
+      refusals.delete(takeBack)
       refusals.forEach((refusal) => refusal.current())
       refusals.clear()
       onDone?.(output, input)

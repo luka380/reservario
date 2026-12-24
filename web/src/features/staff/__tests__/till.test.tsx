@@ -7,6 +7,8 @@ import { ReceiptSchema } from '@/api/gen/reservario/ordering/v1/billing_service_
 import { Bills } from '../Bills'
 import { OrderMenu } from '../OrderMenu'
 import { PrintedReceipt, type ReceiptDocument } from '../ReceiptSheet'
+import { http } from '@/api/client'
+import { useAction } from '@/routes/here'
 import { fakeApi } from '@/test/api'
 import { problem, rsd } from '@/test/data'
 import { renderHere } from '@/test/render'
@@ -99,6 +101,24 @@ describe('taking a payment', () => {
 
     await waitFor(() => expect(screen.queryByText('Samo neki od računa imaju popust.')).toBeNull())
     await waitFor(() => expect(screen.getAllByRole('button', { name: /Podeli račun/ })[0]).toHaveAttribute('title', expect.stringMatching(/već primljena uplata/)))
+  })
+
+  it('keeps its answer when it works at the second attempt', async () => {
+    let attempts = 0
+    fakeApi({ 'POST /ask': () => (++attempts === 1 ? problem(409, 'CONFLICT', 'Još ne') : { answer: 42 }) })
+    function Ask() {
+      const ask = useAction(() => http.post<{ answer: number }>('/ask'), { stale: [] })
+      return (
+        <button type="button" onClick={() => ask.mutate()}>
+          {ask.isError ? 'odbijeno' : (ask.data?.data.answer ?? 'pitaj')}
+        </button>
+      )
+    }
+    renderHere(<Ask />)
+    await userEvent.click(screen.getByRole('button'))
+    await userEvent.click(await screen.findByText('odbijeno'))
+
+    expect(await screen.findByText('42')).toBeInTheDocument()
   })
 
   it('is not offered to somebody who may not', async () => {

@@ -34,3 +34,9 @@ export async function bookByPhone(date: string, name: string, options: { partySi
     true,
   ) as Promise<unknown>
 }
+
+/** Publishes the opening hours as the rules have them now, for as far ahead as they go. */
+export async function publishHours() {
+  const manager = as(ACCOUNTS.manager)
+  await manager.post(`/restaurants/${id(await manager.get(`/restaurants/${SLUG}`))}/schedule/materialize?days=60`)
+}
