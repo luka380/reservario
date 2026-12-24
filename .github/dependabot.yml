@@ -13,6 +13,13 @@ updates:
     schedule: { interval: weekly }
     groups:
       minor-and-patch: { update-types: [minor, patch] }
+      # Each major version of these needs the matching one of the other.
+      i18next: { patterns: [i18next, react-i18next], update-types: [major] }
+      testing: { patterns: [vitest, jsdom, "@testing-library/*"], update-types: [major] }
+    ignore:
+      # Follows the version of Node that runs the build.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: /deploy

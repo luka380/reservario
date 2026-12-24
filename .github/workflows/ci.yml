@@ -135,6 +135,10 @@ jobs:
         with:
           node-version: '24'
 
+      # Ubuntu does not let the browser that draws the diagrams make its sandbox unless it is told to.
+      - name: Let the browser use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # A diagram that no longer renders is one nobody has looked at.
       - name: Render every diagram
         run: ./scripts/render-diagrams.sh --check
