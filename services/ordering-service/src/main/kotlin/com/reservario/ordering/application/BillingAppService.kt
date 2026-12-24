@@ -319,6 +319,7 @@ class BillingAppService(
         amount: BigDecimal,
         tendered: BigDecimal?,
         reference: String?,
+        currency: String? = null,
     ): BillRow =
         transactions.execute {
             val session = sessions.requireOpen(bills.requireBill(billId).sessionId)
@@ -331,6 +332,7 @@ class BillingAppService(
             // Brought up to date first: a round nobody has billed yet is owed too.
             val bill = broughtUpToDate(session).first { it.id == billId }
             if (!bill.isOpen) throw DomainError.Conflict("Račun je već plaćen")
+            requireCurrency(bill, currency)
             requireField(amount <= bill.outstanding(), "amount", "Ostalo je da se plati ${bill.outstanding().toPlainString()}")
 
             val change = tendered?.subtract(amount)?.let(Money::round)
@@ -341,6 +343,12 @@ class BillingAppService(
             }
             pricing.require(session, billId)
         }
+
+    /** Ten euros are not ten dinars. Nothing said means the bill's own. */
+    private fun requireCurrency(
+        bill: BillRow,
+        currency: String?,
+    ) = requireField(currency == null || currency == bill.currency, "currency", "Račun je u valuti ${bill.currency}, a ne $currency")
 
     /**
      * Gives money back. All that is left of the payment, unless less is asked for.
@@ -354,6 +362,7 @@ class BillingAppService(
         paymentId: UUID,
         asked: BigDecimal?,
         reason: String,
+        currency: String? = null,
     ): BillRow =
         transactions.execute {
             val sessionId = bills.sessionOfPayment(paymentId) ?: throw DomainError.NotFound("payment", paymentId.toString())
@@ -365,6 +374,7 @@ class BillingAppService(
 
             val bill = bills.billsOf(sessionId).first { row -> row.payments.any { it.id == paymentId } }
             val payment = bill.payments.first { it.id == paymentId }
+            requireCurrency(bill, currency)
             if (payment.kept().signum() == 0) throw DomainError.Conflict("Ova uplata je već vraćena")
             val amount = asked ?: payment.kept()
             requireField(amount.signum() > 0, "amount", "Iznos mora biti veći od nule")

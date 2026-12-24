@@ -33,6 +33,7 @@ import com.reservario.platform.grpc.mapDomainErrors
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.util.UUID
+import com.reservario.contracts.common.v1.Money as ProtoMoney
 import com.reservario.contracts.ordering.v1.Bill as ProtoBill
 import com.reservario.contracts.ordering.v1.Receipt as ProtoReceipt
 import com.reservario.contracts.ordering.v1.Takings as ProtoTakings
@@ -128,6 +129,7 @@ class BillingGrpcService(
                     amount = request.amount.toDecimal(),
                     tendered = if (request.hasTendered()) request.tendered.toDecimal() else null,
                     reference = request.reference.ifBlank { null },
+                    currency = currencyOf(request.amount, request.tendered),
                 )
             single(bill)
         }
@@ -140,9 +142,17 @@ class BillingGrpcService(
                     paymentId = requireId(request.paymentId.toUuidOrNull()),
                     asked = if (request.hasAmount()) request.amount.toDecimal() else null,
                     reason = request.reason,
+                    currency = currencyOf(request.amount),
                 ),
             )
         }
+
+    /** The one currency these amounts are in, or null when they do not say. */
+    private fun currencyOf(vararg amounts: ProtoMoney): String? {
+        val named = amounts.map { it.currency }.filter { it.isNotBlank() }.distinct()
+        if (named.size > 1) throw DomainError.Invalid("currency", "Svi iznosi moraju biti u istoj valuti")
+        return named.firstOrNull()
+    }
 
     override suspend fun listReceipts(request: ListReceiptsRequest): ListReceiptsResponse =
         mapDomainErrors {

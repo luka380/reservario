@@ -15,6 +15,7 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -77,6 +78,20 @@ class PaidTableIT {
             assertEquals(parts.map { it.totals.total }, taken)
             assertEquals("CLOSED", bills.closeSession(waiter, table).status)
         }
+    }
+
+    @Test
+    fun `ten euros are not ten dinars`() {
+        order("Pljeskavica")
+        val bill = shown().single()
+
+        assertFailsWith<DomainError.Invalid> {
+            bills.takePayment(waiter, bill.id, "CASH", Money.of("10"), null, null, currency = "EUR")
+        }
+        assertEquals(bill.totals.total, shown().single().outstanding())
+
+        val payment = bills.takePayment(waiter, bill.id, "CASH", Money.of("10"), null, null, currency = "RSD").payments.single()
+        assertFailsWith<DomainError.Invalid> { bills.refund(manager, payment.id, null, "Greška", currency = "EUR") }
     }
 
     @Test
