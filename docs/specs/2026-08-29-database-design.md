@@ -458,7 +458,7 @@ CREATE TABLE rep_restaurant (
     id uuid PRIMARY KEY, name text NOT NULL, timezone text NOT NULL,
     currency char(3) NOT NULL, booking_horizon_days int NOT NULL,
     min_party_size int NOT NULL, max_party_size int NOT NULL,
-    status text NOT NULL, updated_at timestamptz NOT NULL
+    status text NOT NULL, phone text, updated_at timestamptz NOT NULL
 );
 CREATE TABLE rep_dining_area  (id uuid PRIMARY KEY, restaurant_id uuid NOT NULL, name text NOT NULL, status text NOT NULL);
 CREATE TABLE rep_dining_table (id uuid PRIMARY KEY, restaurant_id uuid NOT NULL, area_id uuid,
@@ -562,7 +562,7 @@ CREATE INDEX ix_occ_lookup ON table_occupancy USING gist (restaurant_id, period)
 CREATE INDEX ix_occ_res    ON table_occupancy (reservation_id);
 ```
 
-`ex_no_double_booking` is the single most important line in the schema. Two concurrent transactions booking the same unit for overlapping times cannot both commit — the second receives `23P01 exclusion_violation`, which the service maps to a `SLOT_TAKEN` domain error carrying alternative suggestions.
+`ex_no_double_booking` is the single most important line in the schema. Two concurrent transactions booking the same unit for overlapping times cannot both commit — the second is told `SLOT_TAKEN`, with alternative suggestions. How a table is claimed so that two of them never wait for each other is in ADR-0001.
 
 It also makes merge and divide fall out for free:
 
