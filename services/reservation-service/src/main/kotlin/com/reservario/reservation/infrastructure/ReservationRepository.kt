@@ -8,6 +8,7 @@ import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.domain.ReservationTable
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
@@ -293,6 +294,9 @@ class ReservationRepository(
                 .param("until", Timestamp.from(until))
                 .update() > 0
         } catch (_: DataIntegrityViolationException) {
+            false
+        } catch (_: PessimisticLockingFailureException) {
+            // Somebody is taking the table at this very moment. A minute from now it is clear who has it.
             false
         }
 
