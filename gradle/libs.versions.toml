@@ -19,7 +19,7 @@ flyway = "12.11.0"
 testcontainers = "2.0.5"
 # Kafka's compression codecs, raised past advisories its own release still ships with.
 lz4 = "1.11.4"
-snappy = "1.1.10.9"
+snappy = "1.1.10.12"
 # The same, for something the build plugins bring in.
 commonsLang = "3.20.0"
 detekt = "1.23.8"
