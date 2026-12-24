@@ -37,6 +37,7 @@ class HouseConsumer(
                     currency = restaurant.currency.ifBlank { Money.DEFAULT_CURRENCY },
                     addressLine = restaurant.addressLine.ifBlank { null },
                     city = restaurant.city.ifBlank { null },
+                    taxNumber = restaurant.taxNumber.ifBlank { null },
                 ),
             )
         }

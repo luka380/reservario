@@ -54,6 +54,7 @@ message Restaurant {
   string status = 15;
   reservario.common.v1.Uuid owner_user_id = 16;
   int32 version = 17;
+  string tax_number = 18;                // printed on receipts
 }
 
 message GetRestaurantRequest {
@@ -101,8 +102,9 @@ message UpdateRestaurantRequest {
   int32 booking_horizon_days = 8;
   int32 min_party_size = 9;
   int32 max_party_size = 10;
-  string status = 11;
+  string status = 11;                    // RETIRED closes it for good, and cannot be taken back
   int32 expected_version = 12;
+  optional string tax_number = 13;
 }
 
 // ---- floor plan -----------------------------------------------------------

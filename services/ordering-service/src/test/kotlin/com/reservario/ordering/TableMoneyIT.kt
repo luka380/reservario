@@ -446,7 +446,15 @@ class TableMoneyIT {
     @Test
     fun `a receipt says whose it is, in their money and their time`() {
         till.houses.save(
-            House(till.menu.restaurantId, "Trattoria Trst", ZoneId.of("Europe/Rome"), "EUR", "Via Roma 1", "Trst"),
+            House(
+                till.menu.restaurantId,
+                "Trattoria Trst",
+                ZoneId.of("Europe/Rome"),
+                "EUR",
+                "Via Roma 1",
+                "Trst",
+                taxNumber = "IT01234567890",
+            ),
         )
         table = till.open("T1")
         order("Pljeskavica")
@@ -456,6 +464,7 @@ class TableMoneyIT {
         val document = till.json.readTree(till.receipts.issue(waiter, bill.id).document)
 
         assertEquals("Trattoria Trst", document.path("restaurant").path("name").asString())
+        assertEquals("IT01234567890", document.path("restaurant").path("taxNumber").asString())
         assertEquals("EUR", document.path("currency").asString())
         assertEquals("Europe/Rome", document.path("timezone").asString())
         assertEquals(

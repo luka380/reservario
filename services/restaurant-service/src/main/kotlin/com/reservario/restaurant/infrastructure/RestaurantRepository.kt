@@ -149,6 +149,7 @@ class RestaurantRepository(
                     SET name = :name, description = :description, phone = :phone, email = :email,
                         address_line = :addressLine, city = :city, booking_horizon_days = :horizon,
                         min_party_size = :minParty, max_party_size = :maxParty, status = :status,
+                        tax_number = :taxNumber,
                         updated_at = now(), version = version + 1
                     WHERE id = :id AND version = :expectedVersion
                     """.trimIndent(),
@@ -163,6 +164,7 @@ class RestaurantRepository(
                 .param("minParty", restaurant.minPartySize)
                 .param("maxParty", restaurant.maxPartySize)
                 .param("status", restaurant.status)
+                .param("taxNumber", restaurant.taxNumber)
                 .param("expectedVersion", expectedVersion)
                 .update()
         if (updated == 0) {
@@ -194,6 +196,7 @@ class RestaurantRepository(
         ownerUserId = rs.getObject("owner_user_id", UUID::class.java),
         status = rs.getString("status"),
         version = rs.getInt("version"),
+        taxNumber = rs.getString("tax_number"),
     )
 
     private fun folded(expression: String) = "translate(lower($expression), 'čćšžđ', 'ccszd')"

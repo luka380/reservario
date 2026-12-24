@@ -74,6 +74,7 @@ object ProtoMappers {
             .setStatus(restaurant.status)
             .setOwnerUserId(uuid(restaurant.ownerUserId))
             .setVersion(restaurant.version)
+            .setTaxNumber(restaurant.taxNumber.orEmpty())
             .build()
 
     fun photo(photo: Photo): ProtoPhoto =

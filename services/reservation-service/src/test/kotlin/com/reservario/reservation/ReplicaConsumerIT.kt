@@ -38,7 +38,12 @@ class ReplicaConsumerIT {
     private val world = ReservationWorld("replica_consumer_it")
     private val jdbc = world.jdbc
     private val consumer =
-        RestaurantEventConsumer(ReplicaWriter(jdbc), EventReader(IdempotentConsumer(jdbc), world.transactions), world.availability)
+        RestaurantEventConsumer(
+            ReplicaWriter(jdbc),
+            EventReader(IdempotentConsumer(jdbc), world.transactions),
+            world.availability,
+            world.lifecycle,
+        )
 
     private val restaurantId = UUID.randomUUID()
 
@@ -63,6 +68,51 @@ class ReplicaConsumerIT {
             .setStreamId(protoUuid(restaurantId))
             .setPayload(ProtoAny.pack(payload))
             .build()
+
+    private fun closedForGood(id: UUID) =
+        envelope(
+            "restaurant.changed",
+            RestaurantChanged
+                .newBuilder()
+                .setRestaurant(
+                    Restaurant
+                        .newBuilder()
+                        .setId(protoUuid(id))
+                        .setName("Kafana")
+                        .setStatus("RETIRED"),
+                ).build(),
+        )
+
+    @Test
+    fun `everybody still expected at a restaurant that closes for good is told not to come`() {
+        val (closing, other) = List(2) { TestRestaurant(jdbc).apply { seed() } }
+        closing.addTable("X1", seats = 4)
+        val ours = listOf("T1", "X1").map { world.book(closing, units = listOf(closing.unit(it))) }
+        jdbc.sql("UPDATE reservation SET language = 'en' WHERE id = :id").param("id", ours.last().id).update()
+        val theirs = world.book(other)
+        val event = closedForGood(closing.id)
+
+        consumer.handle(event)
+        consumer.handle(event)
+
+        val after = ours.map { world.lifecycle.get(it.id) }
+        assertEquals(listOf("CANCELLED", "CANCELLED"), after.map { it.status.name })
+        assertEquals(listOf("Restoran je zauvek zatvoren.", "The restaurant has closed for good."), after.map { it.cancelReason })
+        assertEquals(
+            "CONFIRMED",
+            world.lifecycle
+                .get(theirs.id)
+                .status.name,
+        )
+        assertEquals(2, countEvents("reservation.cancelled"), "once each")
+    }
+
+    private fun countEvents(type: String): Int =
+        jdbc
+            .sql("SELECT count(*) FROM outbox_event WHERE event_type = :type")
+            .param("type", type)
+            .query(Int::class.java)
+            .single()
 
     private fun restaurantEvent() =
         envelope(

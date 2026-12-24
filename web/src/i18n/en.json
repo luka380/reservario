@@ -248,7 +248,14 @@
     "passwordChanged": "Your password has been changed. Other devices have been signed out.",
     "sessions": "Signed-in devices",
     "sessionsHint": "If you left yourself signed in on somebody else's device, sign out everywhere at once.",
-    "signOutEverywhere": "Sign out everywhere"
+    "signOutEverywhere": "Sign out everywhere",
+    "details": "Your details",
+    "phoneHint": "Filled in for you when you book a table.",
+    "newEmail": "New email address",
+    "newEmailHint": "We will send a link to the new address. Until you open it, the account stays on the old one.",
+    "passwordToConfirm": "Your password",
+    "changeEmail": "Change email address",
+    "emailSent": "A link has been sent to {{email}}. Open it to confirm the change."
   },
   "work": {
     "addRestaurant": "Add a restaurant",
@@ -306,7 +313,14 @@
     "addPhoto": "Add a photo",
     "photoHint": "JPEG, PNG or WebP. We shrink large photos for you.",
     "servicePercent": "Service charge (%)",
-    "serviceHint": "Added to every new bill. 0 means none."
+    "serviceHint": "Added to every new bill. 0 means none.",
+    "taxNumber": "Tax number",
+    "taxNumberHint": "Printed on receipts.",
+    "closeForGood": "Close the restaurant for good",
+    "closeForGoodHint": "For when the restaurant stops working. If you are only closing for a while, hide it from guests instead.",
+    "closeForGoodTitle": "Close {{name}} for good?",
+    "closeForGoodBody": "This cannot be undone. Guests will no longer see the restaurant, and all future bookings will be cancelled and the guests told. History and issued receipts are kept.",
+    "typeName": "Type the name of the restaurant to confirm: {{name}}"
   },
   "staff": {
     "role": {
@@ -592,7 +606,8 @@
     "print": "Print",
     "copy": "Print a copy",
     "thanks": "Thank you for coming!",
-    "notFiscal": "This is not a fiscal receipt."
+    "notFiscal": "This is not a fiscal receipt.",
+    "taxNumber": "Tax no. {{number}}"
   },
   "today": {
     "hours": "Opening hours today",

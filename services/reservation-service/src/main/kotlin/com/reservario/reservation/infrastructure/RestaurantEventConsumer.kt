@@ -11,6 +11,7 @@ import com.reservario.contracts.restaurant.v1.TableRetired
 import com.reservario.contracts.restaurant.v1.TurnTimesChanged
 import com.reservario.platform.events.EventReader
 import com.reservario.reservation.application.AvailabilityService
+import com.reservario.reservation.application.ReservationLifecycleService
 import org.slf4j.LoggerFactory
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
@@ -28,6 +29,7 @@ class RestaurantEventConsumer(
     internal val writer: ReplicaWriter,
     private val events: EventReader,
     private val availability: AvailabilityService,
+    internal val lifecycle: ReservationLifecycleService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -88,7 +90,9 @@ class RestaurantEventConsumer(
         private val HANDLERS: Map<String, RestaurantEventConsumer.(EventEnvelope) -> Unit> =
             mapOf(
                 "restaurant.changed" to {
-                    writer.upsertRestaurant(it.payload.unpack(RestaurantChanged::class.java).restaurant)
+                    val restaurant = it.payload.unpack(RestaurantChanged::class.java).restaurant
+                    writer.upsertRestaurant(restaurant)
+                    if (restaurant.status == "RETIRED") lifecycle.cancelEverybodyExpectedAt(UUID.fromString(restaurant.id.value))
                 },
                 "area.upserted" to applyArea,
                 "area.retired" to applyArea,

@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pos } from '@/api/pos'
 import { restaurants } from '@/api/restaurants'
 import { Photo } from '@/components/Photo'
-import { Badge, Button, ErrorNotice, Field, Loaded, NumberInput, Page, Panel } from '@/components/ui'
+import { Badge, Button, Confirm, ErrorNotice, Field, Loaded, NumberInput, Page, Panel } from '@/components/ui'
 import { formatQuantity, parseDecimal } from '@/lib/format'
 import { useDraft } from '@/lib/useDraft'
 import { useAction, useHere } from '@/routes/here'
@@ -31,6 +31,7 @@ export default function Settings() {
       <Details />
       <Photos />
       {can('price:manage') && <ServiceCharge />}
+      {can('restaurant:write') && restaurant.status !== 'RETIRED' && <CloseForGood />}
     </Page>
   )
 }
@@ -46,11 +47,12 @@ function Details() {
     email: restaurant.email,
     addressLine: restaurant.addressLine,
     city: restaurant.city,
+    taxNumber: restaurant.taxNumber,
     bookingHorizonDays: restaurant.bookingHorizonDays,
     minPartySize: restaurant.minPartySize,
     maxPartySize: restaurant.maxPartySize,
   })
-  const text = (name: 'name' | 'description' | 'phone' | 'email' | 'addressLine' | 'city') => ({
+  const text = (name: 'name' | 'description' | 'phone' | 'email' | 'addressLine' | 'city' | 'taxNumber') => ({
     className: 'input',
     value: form[name],
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [name]: event.target.value }),
@@ -97,6 +99,9 @@ function Details() {
             <input {...text('email')} type="email" maxLength={254} />
           </Field>
         </div>
+        <Field label={t('settings.taxNumber')} hint={t('settings.taxNumberHint')}>
+          <input {...text('taxNumber')} maxLength={20} />
+        </Field>
         <div className="pair">
           <Field label={t('settings.minParty')}>
             <NumberInput {...number('minPartySize')} min={1} max={form.maxPartySize || undefined} />
@@ -118,6 +123,49 @@ function Details() {
           {t('app.save')}
         </Button>
       </form>
+    </Panel>
+  )
+}
+
+/** Cannot be taken back, so it takes typing the name. */
+function CloseForGood() {
+  const { t } = useTranslation()
+  const { restaurant, id } = useHere()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const [typed, setTyped] = useState('')
+  const close = useAction(
+    () => restaurants.update(id, { name: restaurant.name, status: 'RETIRED', expectedVersion: restaurant.version }),
+    {
+      stale: [],
+      onDone: () => {
+        void navigate('/moji-restorani')
+        void queryClient.invalidateQueries({ queryKey: ['my-restaurants'] })
+      },
+    },
+  )
+  return (
+    <Panel title={t('settings.closeForGood')}>
+      <p>{t('settings.closeForGoodHint')}</p>
+      <Button variant="danger" onClick={() => setAsking(true)}>
+        {t('settings.closeForGood')}
+      </Button>
+      {asking && (
+        <Confirm
+          title={t('settings.closeForGoodTitle', { name: restaurant.name })}
+          confirm={t('settings.closeForGood')}
+          busy={close.isPending || typed.trim() !== restaurant.name}
+          error={close.error}
+          onConfirm={() => close.mutate()}
+          onClose={() => setAsking(false)}
+        >
+          <p className="flush">{t('settings.closeForGoodBody')}</p>
+          <Field label={t('settings.typeName', { name: restaurant.name })}>
+            <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </Field>
+        </Confirm>
+      )}
     </Panel>
   )
 }

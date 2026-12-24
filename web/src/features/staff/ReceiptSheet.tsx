@@ -8,7 +8,8 @@ import type { Receipt } from '@/api/gen/reservario/ordering/v1/billing_service_p
 
 /** The receipt's document as ordering-service wrote it when the number was given out. */
 export interface ReceiptDocument {
-  restaurant: { name: string; address: string | null; city: string | null }
+  /** Receipts from before there was a tax number do not say what it is. */
+  restaurant: { name: string; address: string | null; city: string | null; taxNumber?: string | null }
   receiptNumber: string
   issuedAt: string
   timezone: string
@@ -76,6 +77,7 @@ export function PrintedReceipt({ receipt }: { receipt: Receipt }) {
         <p className="strong">{doc.restaurant.name}</p>
         {doc.restaurant.address && <p>{doc.restaurant.address}</p>}
         {doc.restaurant.city && <p>{doc.restaurant.city}</p>}
+        {doc.restaurant.taxNumber && <p>{t('receipt.taxNumber', { number: doc.restaurant.taxNumber })}</p>}
         {receipt.reprintCount > 0 && <p className="strong">{t('receipt.isCopy', { number: receipt.reprintCount })}</p>}
       </header>
       <hr />

@@ -78,6 +78,7 @@ class RestaurantAppService(
     ): Restaurant {
         permissions.require(caller, "restaurant:write", id)
         val existing = restaurants.require(id)
+        if (existing.status == Restaurant.RETIRED) throw DomainError.Conflict("Restoran je zauvek zatvoren i više se ne može menjati")
         val wanted = change(existing)
         wanted.validate()
         if (wanted.status != existing.status) requireAllowed(existing, wanted.status)
@@ -91,7 +92,7 @@ class RestaurantAppService(
         restaurant: Restaurant,
         next: String,
     ) {
-        if (restaurant.status == Restaurant.RETIRED || next !in OWNER_STATUSES) {
+        if (next !in OWNER_STATUSES) {
             throw DomainError.Invalid("status", "Status se ne može promeniti u $next")
         }
         if (next != Restaurant.ACTIVE) return
@@ -151,6 +152,6 @@ class RestaurantAppService(
         const val ADMIN_ROLE = "ADMIN"
         const val MAX_PER_OWNER = 5
         const val MAX_PAGE = 100
-        val OWNER_STATUSES = setOf(Restaurant.DRAFT, Restaurant.ACTIVE, Restaurant.SUSPENDED)
+        val OWNER_STATUSES = setOf(Restaurant.DRAFT, Restaurant.ACTIVE, Restaurant.SUSPENDED, Restaurant.RETIRED)
     }
 }

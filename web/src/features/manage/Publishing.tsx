@@ -28,6 +28,7 @@ export function Publishing({ ready = true }: { ready?: boolean }) {
       },
     },
   )
+  if (restaurant.status === 'RETIRED') return null
   return (
     <div className="stack">
       <ErrorNotice error={change.error} />

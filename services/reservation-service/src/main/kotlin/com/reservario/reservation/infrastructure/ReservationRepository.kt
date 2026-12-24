@@ -380,6 +380,13 @@ class ReservationRepository(
         return found.map { it.copy(tables = tables[it.id].orEmpty()) }
     }
 
+    fun confirmedAt(restaurantId: UUID): List<Reservation> =
+        jdbc
+            .sql("$SELECT WHERE r.restaurant_id = :restaurant AND r.status = 'CONFIRMED' ORDER BY lower(r.period)")
+            .param("restaurant", restaurantId)
+            .query(::map)
+            .list()
+
     fun listForGuestUser(
         userId: UUID,
         limit: Int,

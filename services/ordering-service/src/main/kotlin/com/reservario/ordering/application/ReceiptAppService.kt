@@ -125,7 +125,8 @@ class ReceiptAppService(
         val linesById = session.allLines().associateBy { it.id }
         val document =
             mapOf(
-                "restaurant" to mapOf("name" to house.name, "address" to house.addressLine, "city" to house.city),
+                "restaurant" to
+                    mapOf("name" to house.name, "address" to house.addressLine, "city" to house.city, "taxNumber" to house.taxNumber),
                 "receiptNumber" to number,
                 "issuedAt" to at.toString(),
                 "tables" to session.tables.map { it.label },

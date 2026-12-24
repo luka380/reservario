@@ -135,6 +135,7 @@ Popust je veći od iznosa na koji se odnosi	The discount is larger than what it 
 Popust mora biti veći od nule	The discount must be more than zero
 Popust ne može biti veći od 100%	A discount cannot be more than 100%
 Popust zahteva razlog	A discount needs a reason
+Poreski broj: 4 do 20 cifara, slova, tačaka i crtica	Tax number: 4 to 20 digits, letters, dots and hyphens
 Porudžbina za taj sto nije pronađena	The order for that table was not found
 Poslednji prijem mora biti pre zatvaranja	The last seating must be before closing
 Potrebna je prijava	Sign in first
@@ -161,6 +162,7 @@ Račun može da se podeli na najviše {} delova	A bill can be split {} ways at m
 Račun nije pronađen	The bill was not found
 Referenca je predugačka	The reference is too long
 Reon '{}' već postoji	There is already a section '{}'
+Restoran je zauvek zatvoren i više se ne može menjati	The restaurant has closed for good and can no longer be changed
 Restoran mora imati bar jednog vlasnika. Prvo dodajte drugog.	A restaurant needs at least one owner. Add another one first.
 Restoran tada ne prima goste	The restaurant is not serving then
 Restoran trenutno ne prima rezervacije	The restaurant is not taking bookings at the moment
@@ -217,6 +219,7 @@ Termin je već počeo. Pozovite restoran.	The booking has already started. Call 
 Termin je već prošao	That time has already passed
 Termin još nije počeo	The booking has not started yet
 Termini u istom pravilu moraju imati različita imena	Services in one rule need different names
+To je već adresa ovog naloga	That is already the address of this account
 To što dodeljujete ne postoji u ovom restoranu	What you are assigning does not exist at this restaurant
 Trajanje mora biti od {} do {} minuta	The length must be from {} to {} minutes
 Traži se više izbora nego što ih ima	More choices are asked for than there are

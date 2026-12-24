@@ -146,6 +146,14 @@ class ReservationLifecycleService(
             cancelled
         }
 
+    /** The restaurant has closed for good, so nobody may be left coming to a door that will not open. */
+    fun cancelEverybodyExpectedAt(restaurantId: UUID) {
+        reservations.confirmedAt(restaurantId).forEach {
+            val reason = if (it.language == "en") "The restaurant has closed for good." else "Restoran je zauvek zatvoren."
+            cancel(it.id, reason, cancelledBy = null)
+        }
+    }
+
     fun markNoShow(id: UUID): Reservation =
         transactions.execute {
             val reservation = reservations.require(id)

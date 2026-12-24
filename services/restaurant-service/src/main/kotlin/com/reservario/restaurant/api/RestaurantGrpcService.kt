@@ -118,6 +118,7 @@ class RestaurantGrpcService(
                         minPartySize = request.minPartySize.orDefault(existing.minPartySize),
                         maxPartySize = request.maxPartySize.orDefault(existing.maxPartySize),
                         status = request.status.ifBlank { existing.status },
+                        taxNumber = if (request.hasTaxNumber()) request.taxNumber.trim().ifBlank { null } else existing.taxNumber,
                     )
                 }
             ProtoMappers.restaurant(updated)

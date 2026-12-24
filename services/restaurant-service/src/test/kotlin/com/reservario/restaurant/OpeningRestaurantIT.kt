@@ -139,8 +139,39 @@ class OpeningRestaurantIT : RestaurantServiceIT() {
         runBlocking<Unit> {
             val house = world.open()
 
-            assertEquals(Status.Code.INVALID_ARGUMENT, refusal { update(house) { status = "RETIRED" } })
             assertEquals(Status.Code.INVALID_ARGUMENT, refusal { update(house) { status = "NONSENSE" } })
+            assertEquals(
+                Status.Code.PERMISSION_DENIED,
+                refusal { update(house.copy(token = house.tokenFor("MANAGER"))) { status = "RETIRED" } },
+            )
+        }
+
+    @Test
+    fun `an owner can close for good, and then nothing about it changes any more`() =
+        runBlocking<Unit> {
+            val me = UUID.randomUUID()
+            val house = world.open(me, TestIdentity.token(me))
+
+            val closed = update(house) { status = "RETIRED" }
+
+            assertEquals("RETIRED", closed.status)
+            assertEquals("restaurant.changed", eventsOf(house).last())
+            val mine = ListRestaurantsRequest.newBuilder().setMine(true).build()
+            assertEquals(0, world.restaurants.listRestaurants(mine, auth(house.token)).restaurantsCount)
+            assertEquals(Status.Code.ALREADY_EXISTS, refusal { update(house, closed.version) { status = "ACTIVE" } })
+            assertEquals(Status.Code.ALREADY_EXISTS, refusal { update(house, closed.version) { name = "Opet mi" } })
+        }
+
+    @Test
+    fun `a tax number is kept as it is written, and has to look like one`() =
+        runBlocking<Unit> {
+            val house = world.open()
+
+            val saved = update(house) { taxNumber = " 100-234.567 " }
+
+            assertEquals("100-234.567", saved.taxNumber)
+            assertEquals(Status.Code.INVALID_ARGUMENT, refusal { update(house, saved.version) { taxNumber = "PIB: ?" } })
+            assertEquals("", update(house, saved.version) { taxNumber = "" }.taxNumber)
         }
 
     @Test

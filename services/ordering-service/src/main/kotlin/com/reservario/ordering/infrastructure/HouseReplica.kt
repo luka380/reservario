@@ -19,6 +19,7 @@ data class House(
     val currency: String,
     val addressLine: String?,
     val city: String?,
+    val taxNumber: String? = null,
 )
 
 /**
@@ -43,6 +44,7 @@ class HouseReplica(
                     currency = rs.getString("currency"),
                     addressLine = rs.getString("address_line"),
                     city = rs.getString("city"),
+                    taxNumber = rs.getString("tax_number"),
                 )
             }.optional()
             .orElseGet { House(id, name = "", timezone = DEFAULT_ZONE, currency = Money.DEFAULT_CURRENCY, addressLine = null, city = null) }
@@ -51,11 +53,11 @@ class HouseReplica(
         jdbc
             .sql(
                 """
-                INSERT INTO rep_restaurant (id, name, timezone, currency, address_line, city)
-                VALUES (:id, :name, :timezone, :currency, :address, :city)
+                INSERT INTO rep_restaurant (id, name, timezone, currency, address_line, city, tax_number)
+                VALUES (:id, :name, :timezone, :currency, :address, :city, :taxNumber)
                 ON CONFLICT (id) DO UPDATE
                 SET name = excluded.name, timezone = excluded.timezone, currency = excluded.currency,
-                    address_line = excluded.address_line, city = excluded.city
+                    address_line = excluded.address_line, city = excluded.city, tax_number = excluded.tax_number
                 """.trimIndent(),
             ).param("id", house.id)
             .param("name", house.name)
@@ -63,6 +65,7 @@ class HouseReplica(
             .param("currency", house.currency)
             .param("address", house.addressLine)
             .param("city", house.city)
+            .param("taxNumber", house.taxNumber)
             .update()
     }
 

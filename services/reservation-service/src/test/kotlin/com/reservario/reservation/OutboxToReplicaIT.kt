@@ -62,7 +62,12 @@ class OutboxToReplicaIT {
 
     private val publisher = OutboxPublisher(transactions, outbox, KafkaEventPublisher(kafkaTemplate))
     private val consumer =
-        RestaurantEventConsumer(ReplicaWriter(jdbc), EventReader(IdempotentConsumer(jdbc), transactions), world.availability)
+        RestaurantEventConsumer(
+            ReplicaWriter(jdbc),
+            EventReader(IdempotentConsumer(jdbc), transactions),
+            world.availability,
+            world.lifecycle,
+        )
 
     private val restaurantId = UUID.randomUUID()
 

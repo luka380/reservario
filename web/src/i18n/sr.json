@@ -248,7 +248,14 @@
     "passwordChanged": "Lozinka je promenjena. Ostali uređaji su odjavljeni.",
     "sessions": "Prijavljeni uređaji",
     "sessionsHint": "Ako ste ostali prijavljeni na tuđem uređaju, odjavite se svuda odjednom.",
-    "signOutEverywhere": "Odjavi se svuda"
+    "signOutEverywhere": "Odjavi se svuda",
+    "details": "Vaši podaci",
+    "phoneHint": "Upisuje se unapred kada rezervišete sto.",
+    "newEmail": "Nova e-adresa",
+    "newEmailHint": "Poslaćemo link na novu adresu. Dok ga ne otvorite, nalog ostaje na staroj.",
+    "passwordToConfirm": "Vaša lozinka",
+    "changeEmail": "Promeni e-adresu",
+    "emailSent": "Link je poslat na {{email}}. Otvorite ga da biste potvrdili promenu."
   },
   "work": {
     "addRestaurant": "Dodaj restoran",
@@ -306,7 +313,14 @@
     "addPhoto": "Dodaj sliku",
     "photoHint": "JPEG, PNG ili WebP. Velike slike smanjujemo sami.",
     "servicePercent": "Dodatak za uslugu (%)",
-    "serviceHint": "Dodaje se na svaki novi račun. 0 znači da ga nema."
+    "serviceHint": "Dodaje se na svaki novi račun. 0 znači da ga nema.",
+    "taxNumber": "Poreski broj (PIB)",
+    "taxNumberHint": "Štampa se na računima.",
+    "closeForGood": "Zatvori restoran zauvek",
+    "closeForGoodHint": "Kada restoran prestaje sa radom. Ako ga samo privremeno zatvarate, sakrijte ga od gostiju.",
+    "closeForGoodTitle": "Zatvoriti restoran {{name}} zauvek?",
+    "closeForGoodBody": "Ovo ne može da se poništi. Gosti više neće videti restoran, a sve buduće rezervacije biće otkazane i gosti obavešteni. Istorija i izdati računi ostaju sačuvani.",
+    "typeName": "Upišite ime restorana za potvrdu: {{name}}"
   },
   "staff": {
     "role": {
@@ -592,7 +606,8 @@
     "print": "Štampaj",
     "copy": "Štampaj kopiju",
     "thanks": "Hvala na poseti!",
-    "notFiscal": "Ovo nije fiskalni račun."
+    "notFiscal": "Ovo nije fiskalni račun.",
+    "taxNumber": "PIB: {{number}}"
   },
   "today": {
     "hours": "Radno vreme danas",
