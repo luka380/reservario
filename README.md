@@ -172,7 +172,7 @@ set -a; . deploy/.env; set +a
 |---|---|---|
 | `./gradlew test` | Domain rules | 247 passed |
 | `./gradlew integrationTest` | Services against real Postgres, Mongo, Redis and Kafka in containers | 501 passed |
-| `cd web && npm test` | Components, the API client, translations, colour contrast | 189 passed |
+| `cd web && npm test` | Components, the API client, translations, colour contrast | 190 passed |
 | `cd web && npx playwright test` | Whole journeys in a browser, against the running stack. Before the first run: `npx playwright install chromium`. | 25 passed |
 
 The browser tests settle the demo restaurant's open tables first. They include opening a new restaurant and running it up to its first paid booking, and every page at desktop and phone width. They pass at any hour. To see one around midnight without waiting for it, set `DEMO_TIMEZONE` to somewhere it is late, for example `Atlantic/South_Georgia`, for both `demo.sh --fresh` and the tests.
