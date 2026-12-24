@@ -12,6 +12,7 @@ import { useNow } from '@/lib/useNow'
 import { useAction, useHere } from '@/routes/here'
 import type { Reservation } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 import { BIGGEST_PARTY, isFree } from './floorModel'
+import { NoBill } from './NoBill'
 import { TablePicker } from './TablePicker'
 import { useDayGrid, useFloorPlan, useOpenSessions } from './useFloor'
 import { FLOOR } from './stale'
@@ -61,6 +62,14 @@ export function ReservationSheet({ reservation, onClose }: { reservation: Reserv
           <dt>{t('booking.step.time')}</dt>
           <dd>
             {formatDateTime(instantOf(reservation.seatingAt), timezone)} – {formatTime(instantOf(reservation.endsAt), timezone)}
+            {reservation.seatedAt && reservation.heldUntil && (
+              <div className="small dim">
+                {t('reservation.sinceUntil', {
+                  since: formatTime(instantOf(reservation.seatedAt), timezone),
+                  until: formatTime(instantOf(reservation.heldUntil), timezone),
+                })}
+              </div>
+            )}
           </dd>
           <dt>{t('booking.partySize')}</dt>
           <dd>{people(reservation.partySize)}</dd>
@@ -94,6 +103,12 @@ export function ReservationSheet({ reservation, onClose }: { reservation: Reserv
               <dd>{reservation.guestNote}</dd>
             </>
           )}
+          {reservation.cancelReason && (
+            <>
+              <dt>{t('reservation.reason')}</dt>
+              <dd>{reservation.cancelReason}</dd>
+            </>
+          )}
           {reservation.staffNote && (
             <>
               <dt>{t('reservation.staffNote')}</dt>
@@ -107,6 +122,7 @@ export function ReservationSheet({ reservation, onClose }: { reservation: Reserv
             </>
           )}
         </dl>
+        <NoBill party={reservation} />
         <ErrorNotice error={error} />
 
         <div className="row">

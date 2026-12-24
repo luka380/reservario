@@ -95,6 +95,13 @@ data class Reservation(
     val language: String = "sr",
     /** When the guest was told that their table is ready. */
     val tableReadyAt: Instant? = null,
+    val cancelReason: String? = null,
+    val seatedAt: Instant? = null,
+    /**
+     * Until when nobody else can have their tables. Not [endsAt] once they have sat down: a party
+     * comes early, stays on, or is moved to a table the next one needs.
+     */
+    val heldUntil: Instant? = null,
 ) {
     /**
      * Whether [contact] is this booking's email, or enough of its phone number.

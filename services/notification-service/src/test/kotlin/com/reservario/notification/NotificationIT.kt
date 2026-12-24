@@ -100,6 +100,7 @@ class NotificationIT {
         seatingAt: Instant = Instant.now().plus(Duration.ofDays(1)),
         reservationId: UUID = UUID.randomUUID(),
         language: String = "sr",
+        reason: String = "",
     ): EventEnvelope {
         val reservation =
             Reservation
@@ -114,6 +115,7 @@ class NotificationIT {
                         else -> "CONFIRMED"
                     },
                 ).setLanguage(language)
+                .setCancelReason(reason)
                 .setSeatingAt(Timestamp.newBuilder().setSeconds(seatingAt.epochSecond).build())
                 .addTableLabels("T12")
                 .apply {
@@ -274,6 +276,20 @@ class NotificationIT {
                 .title
                 .startsWith("Rezervacija otkazana"),
         )
+    }
+
+    @Test
+    fun `a guest whose booking was cancelled reads why`() {
+        val userId = UUID.randomUUID()
+
+        consumer.handle(event("cancelled", userId = userId, reason = "Pukla je cev"))
+        consumer.handle(event("cancelled", userId = userId, language = "en", reason = "A burst pipe"))
+        consumer.handle(event("cancelled", userId = userId))
+
+        val bodies = notifications.list(userId, false, 10).map { it.body }
+        assertEquals(1, bodies.count { "Razlog: Pukla je cev" in it })
+        assertEquals(1, bodies.count { "Reason: A burst pipe" in it })
+        assertEquals(1, bodies.count { "Razlog" !in it && "Reason" !in it })
     }
 
     // ---- sending -----------------------------------------------------------

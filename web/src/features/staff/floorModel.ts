@@ -78,7 +78,7 @@ function stateOf(
   now: number,
 ): { state: UnitState; until?: number } {
   if (open.some((session) => session.billRequested)) return { state: 'NEEDS_BILL' }
-  if (seated) return { state: 'SEATED', until: msOf(seated.endsAt) }
+  if (seated) return { state: 'SEATED', until: msOf(seated.heldUntil ?? seated.endsAt) }
   // The party has gone, but what they owe is still on the table.
   if (open.length > 0) return { state: 'NEEDS_BILL' }
 

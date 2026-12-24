@@ -117,6 +117,12 @@ function Status({ found, contact }: { found: Reservation; contact: string }) {
           <dd>{found.tableLabels.join(' + ')}</dd>
           <dt>{t('booking.name')}</dt>
           <dd>{found.contactName}</dd>
+          {found.status === 'CANCELLED' && found.cancelReason && (
+            <>
+              <dt>{t('reservation.reason')}</dt>
+              <dd>{found.cancelReason}</dd>
+            </>
+          )}
           {found.guestNote && (
             <>
               <dt>{t('booking.yourNote')}</dt>

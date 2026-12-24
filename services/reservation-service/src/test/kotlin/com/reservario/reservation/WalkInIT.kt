@@ -172,6 +172,10 @@ class WalkInIT {
         assertFalse("T1" in offered(later(0)))
         assertFailsWith<DomainError.SlotTaken> { seat("T1") }
         assertEquals(booking.seatingAt, world.lifecycle.get(booking.id).seatingAt, "what they booked is still what they booked")
+        // And everybody is told the same: the table is on sale again once such a visit is over.
+        val seated = world.lifecycle.get(booking.id)
+        assertEquals(clock.now, seated.seatedAt)
+        assertEquals(clock.now.plus(Duration.ofMinutes(booking.turnMinutes.toLong())), seated.heldUntil)
     }
 
     @Test

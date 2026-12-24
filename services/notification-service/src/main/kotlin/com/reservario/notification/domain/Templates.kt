@@ -44,6 +44,8 @@ sealed interface Notice {
 data class BookingNotice(
     override val kind: NotificationKind,
     val reservation: ReservationSummary,
+    /** Why it was cancelled, in the words of whoever did it. */
+    val reason: String? = null,
 ) : Notice {
     override val restaurantName: String get() = reservation.restaurantName
 }

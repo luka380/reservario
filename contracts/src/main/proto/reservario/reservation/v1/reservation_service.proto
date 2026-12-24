@@ -160,6 +160,9 @@ message Reservation {
   int32 version = 20;
   string language = 21;                  // what the guest reads: sr | en
   google.protobuf.Timestamp table_ready_at = 22;   // when they were told their table is ready
+  string cancel_reason = 23;             // as given by whoever cancelled it, for the guest to read
+  google.protobuf.Timestamp seated_at = 24;
+  google.protobuf.Timestamp held_until = 25;   // until when the tables are theirs, once they are seated
 }
 
 message CreateReservationRequest {

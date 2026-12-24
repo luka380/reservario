@@ -6,7 +6,7 @@ import java.time.ZoneId
 internal object EnglishTexts {
     fun write(notice: Notice): Text =
         when (notice) {
-            is BookingNotice -> booking(notice.kind, notice.reservation)
+            is BookingNotice -> booking(notice.kind, notice.reservation, notice.reason)
             is ReceiptNotice ->
                 "Receipt — ${notice.restaurantName}" to
                     listOf(
@@ -22,6 +22,7 @@ internal object EnglishTexts {
     private fun booking(
         kind: NotificationKind,
         reservation: ReservationSummary,
+        reason: String?,
     ): Text {
         val at = moment(reservation.seatingAt, reservation.timezone)
         val greeting = "Dear ${reservation.guestName},"
@@ -54,9 +55,10 @@ internal object EnglishTexts {
                     )
             NotificationKind.RESERVATION_CANCELLED ->
                 "Booking cancelled — ${reservation.restaurantName}" to
-                    listOf(
+                    listOfNotNull(
                         greeting,
                         "Your booking ${reservation.code} for ${at.date} at ${at.time} has been cancelled.",
+                        reason?.let { "Reason: $it" },
                         "We hope to see you another time.",
                     )
             NotificationKind.RESERVATION_MODIFIED ->

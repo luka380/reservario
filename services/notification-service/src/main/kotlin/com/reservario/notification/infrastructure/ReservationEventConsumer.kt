@@ -66,7 +66,7 @@ class ReservationEventConsumer(
 
         GUEST_FACING[envelope.eventType]?.let { kind ->
             notifications.deliver(
-                notice = BookingNotice(kind, booking.summary(restaurant.timezone)),
+                notice = BookingNotice(kind, booking.summary(restaurant.timezone), reservation.cancelReason.ifBlank { null }),
                 restaurantId = restaurantId,
                 to = Recipient(booking.guestUserId, booking.contactEmail, booking.language),
                 path = booking.path,

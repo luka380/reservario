@@ -5,6 +5,7 @@ import com.reservario.platform.grpc.WireValues
 import com.reservario.reservation.domain.Guest
 import com.reservario.reservation.domain.Offer
 import com.reservario.reservation.domain.Reservation
+import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.infrastructure.ReservationProtos.toLocalDateOrNull
 import com.reservario.reservation.infrastructure.ReservationProtos.toUuidOrNull
 import java.time.Instant
@@ -94,6 +95,10 @@ object ReservationProtos {
             .addAllTableLabels(reservation.tables.map { it.label() })
             .setVersion(reservation.version)
             .setLanguage(reservation.language)
-            .apply { reservation.tableReadyAt?.let { setTableReadyAt(timestamp(it)) } }
-            .build()
+            .setCancelReason(reservation.cancelReason.orEmpty())
+            .apply {
+                reservation.tableReadyAt?.let { setTableReadyAt(timestamp(it)) }
+                reservation.seatedAt?.let { setSeatedAt(timestamp(it)) }
+                if (reservation.status == ReservationStatus.SEATED) reservation.heldUntil?.let { setHeldUntil(timestamp(it)) }
+            }.build()
 }

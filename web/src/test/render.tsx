@@ -9,6 +9,7 @@ import { RestaurantSchema } from '@/api/gen/reservario/restaurant/v1/restaurant_
 import { decode } from '@/api/decode'
 import { allows } from '@/auth/permissions'
 import { useSession } from '@/auth/session'
+import type { StreamState } from '@/lib/useEventStream'
 import { HereContext } from '@/routes/here'
 import { RESTAURANT } from './data'
 
@@ -46,7 +47,10 @@ export function signInAs(...scopes: Parameters<typeof profileOf>) {
 }
 
 /** Puts a piece of a staff or management page at a restaurant, for somebody with these permissions. */
-export function renderHere(ui: ReactNode, ...permissions: string[]) {
+export const renderHere = (ui: ReactNode, ...permissions: string[]) => renderWhile('live', ui, ...permissions)
+
+/** The same, with the live feed in the state given. */
+export function renderWhile(live: StreamState, ui: ReactNode, ...permissions: string[]) {
   const restaurant = decode(RestaurantSchema, RESTAURANT)
   return renderAt(
     '/',
@@ -58,7 +62,7 @@ export function renderHere(ui: ReactNode, ...permissions: string[]) {
         timezone: restaurant.timezone,
         currency: restaurant.currency,
         can: (permission) => allows({ roles: [], permissions }, permission),
-        live: 'live',
+        live,
       }}
     >
       {ui}

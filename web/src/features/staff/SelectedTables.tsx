@@ -7,6 +7,7 @@ import { instantOf, msOf } from '@/lib/dates'
 import { formatMoney, formatTime, people } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { FloorUnit } from './floorModel'
+import { NoBill } from './NoBill'
 import { BlockSheet, SplitSheet, WalkInSheet } from './TableSheets'
 import { FLOOR } from './stale'
 
@@ -73,9 +74,10 @@ export function SelectedTables({
             {unit.block?.reason && <p className="dim flush">{unit.block.reason}</p>}
             {unit.seated && (
               <Button onClick={() => onOpen(unit.seated!.id!.value)}>
-                {unit.seated.contactName || t('reservation.walkIn')} · {people(unit.seated.partySize)} · {t('floor.until', { time: formatTime(instantOf(unit.seated.endsAt), timezone) })}
+                {unit.seated.contactName || t('reservation.walkIn')} · {people(unit.seated.partySize)} · {t('floor.until', { time: formatTime(instantOf(unit.seated.heldUntil ?? unit.seated.endsAt), timezone) })}
               </Button>
             )}
+            {unit.seated && <NoBill party={unit.seated} />}
             {unit.sessions.map((session) => (
               <Button key={session.id!.value} variant="primary" onClick={() => onSession(session.id!.value)}>
                 {t(session.reservationId?.value === unit.seated?.id?.value ? 'floor.openBill' : 'floor.leftBill')} · {formatMoney(session.runningTotal)}
@@ -130,8 +132,10 @@ export function SelectedTables({
           units={units}
           onClose={() => setAsking(null)}
           onSeated={(sessionId) => {
+            // Without a bill to go to, the tables stay picked and say why.
+            if (!sessionId) return
             onClear()
-            if (sessionId) onSession(sessionId)
+            onSession(sessionId)
           }}
         />
       )}

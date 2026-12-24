@@ -339,7 +339,7 @@ class ReservationRepository(
 
     fun find(id: UUID): Reservation? =
         jdbc
-            .sql("SELECT *, lower(period) AS period_start, upper(period) AS period_end FROM reservation WHERE id = :id")
+            .sql("$SELECT WHERE r.id = :id")
             .param("id", id)
             .query(::map)
             .optional()
@@ -348,7 +348,7 @@ class ReservationRepository(
 
     fun findByCode(code: String): Reservation? =
         jdbc
-            .sql("SELECT *, lower(period) AS period_start, upper(period) AS period_end FROM reservation WHERE code = :code")
+            .sql("$SELECT WHERE r.code = :code")
             .param("code", code)
             .query(::map)
             .optional()
@@ -366,11 +366,10 @@ class ReservationRepository(
             jdbc
                 .sql(
                     """
-                    SELECT *, lower(period) AS period_start, upper(period) AS period_end
-                    FROM reservation
-                    WHERE restaurant_id = :restaurant AND business_date = :date
-                      AND (CAST(:status AS text) IS NULL OR status = CAST(:status AS text))
-                    ORDER BY lower(period), code
+                    $SELECT
+                    WHERE r.restaurant_id = :restaurant AND r.business_date = :date
+                      AND (CAST(:status AS text) IS NULL OR r.status = CAST(:status AS text))
+                    ORDER BY lower(r.period), r.code
                     """.trimIndent(),
                 ).param("restaurant", restaurantId)
                 .param("date", java.sql.Date.valueOf(date))
@@ -389,8 +388,7 @@ class ReservationRepository(
             jdbc
                 .sql(
                     """
-                    SELECT r.*, lower(r.period) AS period_start, upper(r.period) AS period_end
-                    FROM reservation r
+                    $SELECT
                     JOIN guest g ON g.id = r.guest_id
                     WHERE g.user_id = :user
                     ORDER BY lower(r.period) DESC
@@ -524,9 +522,18 @@ class ReservationRepository(
         version = rs.getInt("version"),
         language = rs.getString("language"),
         tableReadyAt = rs.getTimestamp("table_ready_at")?.toInstant(),
+        cancelReason = rs.getString("cancel_reason"),
+        seatedAt = rs.getTimestamp("seated_at")?.toInstant(),
+        heldUntil = rs.getTimestamp("held_until")?.toInstant(),
     )
 
     private companion object {
         const val EXCLUSION_VIOLATION = "23P01"
+
+        const val SELECT = """
+            SELECT r.*, lower(r.period) AS period_start, upper(r.period) AS period_end,
+                   (SELECT max(upper(o.period)) FROM table_occupancy o
+                    WHERE o.reservation_id = r.id AND o.state = 'ACTIVE') AS held_until
+            FROM reservation r"""
     }
 }
