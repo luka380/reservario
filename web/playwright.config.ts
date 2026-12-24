@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { TIMEZONE } from '../deploy/seed/lib.mjs'
 
 const PORT = process.env['WEB_PORT'] ?? '5173'
 
@@ -28,7 +29,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     locale: 'sr-Latn-RS',
-    timezoneId: 'Europe/Belgrade',
+    timezoneId: TIMEZONE,
   },
   webServer: {
     command: 'npm run dev',

@@ -19,6 +19,7 @@ export interface Session {
 
 export const API: string
 export const MAIL: string
+export const TIMEZONE: string
 export const PEOPLE: Record<'owner' | 'manager' | 'host' | 'server' | 'server2' | 'bartender' | 'guest', Person>
 export function as(person: Pick<Person, 'email' | 'password'>): Session
 export function id(thing: any): string

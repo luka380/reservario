@@ -1,5 +1,7 @@
 /** The two restaurants of the demo, as data. */
 
+import { TIMEZONE } from './lib.mjs'
+
 const table = (label, seats, x, y, shape = 'SQUARE') => {
   const [min, max] = seats
   const width = shape === 'RECTANGLE' ? 150 : shape === 'BAR' ? 60 : 90
@@ -7,11 +9,13 @@ const table = (label, seats, x, y, shape = 'SQUARE') => {
 }
 
 export const KAFANA = {
+  taxNumber: '100000001',
+  serviceChargePercent: '10',
   details: {
     slug: 'tri-sesira',
     name: 'Tri šešira',
     description: 'Kafana na Skadarliji: roštilj, domaće vino i muzika uveče.',
-    timezone: 'Europe/Belgrade',
+    timezone: TIMEZONE,
     currency: 'RSD',
     phone: '+381 11 000 0001',
     email: 'rezervacije@trisesira.example',
@@ -138,11 +142,12 @@ export const KAFANA = {
 }
 
 export const BISTRO = {
+  taxNumber: '100000002',
   details: {
     slug: 'bistro-lipa',
     name: 'Bistro Lipa',
     description: 'Mali bistro sa kratkim jelovnikom koji prati sezonu.',
-    timezone: 'Europe/Belgrade',
+    timezone: TIMEZONE,
     currency: 'RSD',
     phone: '+381 21 000 0002',
     email: 'zdravo@bistrolipa.example',
@@ -174,7 +179,7 @@ export const BISTRO = {
     { minParty: 5, maxParty: 6, minutes: 120 },
   ],
   rules: [
-    { recurrence: 'WEEKLY', weekdayMask: 0b1111110, windows: [{ name: 'Ceo dan', opensAt: '09:00', closesAt: '22:00', slotMode: 'FLEXIBLE', slotIntervalMinutes: 30, lastSeatingMinutesBeforeClose: 60, displayOrder: 1 }] },
+    { recurrence: 'WEEKLY', weekdayMask: 0b1111111, windows: [{ name: 'Ceo dan', opensAt: '09:00', closesAt: '22:00', slotMode: 'FLEXIBLE', slotIntervalMinutes: 30, lastSeatingMinutesBeforeClose: 60, displayOrder: 1 }] },
   ],
   menu: {
     name: 'Jelovnik',

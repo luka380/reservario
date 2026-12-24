@@ -69,9 +69,9 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     await dialog(manager).getByLabel('Vrednost').fill('10')
     await dialog(manager).getByLabel('Razlog popusta').fill('Stalni gosti')
     await dialog(manager).getByRole('button', { name: 'Odobri popust' }).click()
-    // 2 × 980 + 1.120 = 3.080, less a tenth.
-    await expect(bills(manager).getByText('2.772,00 RSD').first()).toBeVisible()
-    await expect(bills(waiter).getByText('2.772,00 RSD').first()).toBeVisible()
+    // 2 × 980 + 1.120 = 3.080, less a tenth is 2.772, and a tenth of that for the service.
+    await expect(bills(manager).getByText('3.049,20 RSD').first()).toBeVisible()
+    await expect(bills(waiter).getByText('3.049,20 RSD').first()).toBeVisible()
   })
 
   await test.step('three equal parts add up to the same bill, and are put together again', async () => {
@@ -81,7 +81,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     const parts = bills(waiter).getByRole('article')
     await expect(parts).toHaveCount(3)
     const amounts = await parts.getByText('Ukupno', { exact: true }).evaluateAll((labels) => labels.map((label) => label.parentElement!.textContent))
-    expect(amounts.map((text) => minor(text)).reduce((sum, part) => sum + part, 0)).toBe(277_200)
+    expect(amounts.map((text) => minor(text)).reduce((sum, part) => sum + part, 0)).toBe(304_920)
     await bills(waiter).getByRole('button', { name: 'Jedan račun' }).click()
     await expect(parts).toHaveCount(1)
   })
@@ -92,19 +92,21 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     await dialog(waiter).getByRole('group', { name: 'Pljeskavica' }).getByRole('button', { name: 'Račun 2' }).click()
     await dialog(waiter).getByRole('button', { name: 'Podeli račun' }).click()
     const second = bills(waiter).getByRole('article', { name: 'Račun 2' })
-    await expect(second.getByText('1.008,00 RSD').first()).toBeVisible()
+    await expect(second.getByText('1.108,80 RSD').first()).toBeVisible()
 
     await second.getByRole('button', { name: 'Naplati' }).click()
     await dialog(waiter).getByRole('button', { name: 'Kartica' }).click()
     await dialog(waiter).getByLabel('Naplaćuje se (RSD)').fill('500')
     await dialog(waiter).getByRole('button', { name: 'Naplati 500,00 RSD' }).click()
-    await expect(second.getByText('508,00 RSD').first()).toBeVisible()
+    await expect(second.getByText('608,80 RSD').first()).toBeVisible()
     await second.getByRole('button', { name: 'Naplati' }).click()
     await dialog(waiter).getByRole('button', { name: 'Gotovina' }).click()
     await dialog(waiter).getByLabel('Gost je dao (RSD)').fill('1000')
-    await expect(dialog(waiter).getByText('492,00 RSD')).toBeVisible()
-    await dialog(waiter).getByRole('button', { name: 'Naplati 508,00 RSD' }).click()
+    await expect(dialog(waiter).getByText('391,20 RSD')).toBeVisible()
+    await dialog(waiter).getByRole('button', { name: 'Naplati 608,80 RSD' }).click()
     await expect(second.getByText('Plaćen')).toBeVisible()
+    // What the other one owes is what it owed before.
+    await expect(bills(waiter).getByRole('article', { name: 'Račun 1' }).getByText('1.940,40 RSD').first()).toBeVisible()
   })
 
   await test.step('nobody can close a table that still owes', async () => {
@@ -116,12 +118,13 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
   await test.step('a receipt with the name of the house, and money given back afterwards', async () => {
     const first = bills(waiter).getByRole('article', { name: 'Račun 1' })
     await first.getByRole('button', { name: 'Naplati' }).click()
-    await dialog(waiter).getByRole('button', { name: /^Naplati 1\.764/ }).click()
+    await dialog(waiter).getByRole('button', { name: /^Naplati 1\.940,40/ }).click()
     await first.getByRole('button', { name: 'Izdaj račun' }).click()
     const receipt = dialog(waiter).getByRole('article')
     await expect(receipt).toContainText('Tri šešira')
     await expect(receipt).toContainText('Skadarska 100')
-    await expect(receipt).toContainText('1.764,00 RSD')
+    await expect(receipt).toContainText('PIB: 100000001')
+    await expect(receipt).toContainText('1.940,40 RSD')
     receiptNumber = /\d{4}-\d{6}/.exec((await receipt.textContent()) ?? '')![0]
     await dialog(waiter).getByRole('button', { name: 'Zatvori' }).click()
 
@@ -138,7 +141,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     await expect(waiter.getByRole('heading', { name: 'Sala', level: 1 })).toBeVisible()
     await expect(host.getByRole('button', { name: new RegExp(`^${table}, (Slobodan|Uskoro)`) })).toBeVisible()
     await manager.goto(`/sala/${SLUG}/racuni`)
-    await expect(manager.getByRole('listitem').filter({ hasText: receiptNumber })).toContainText('1.764,00 RSD')
+    await expect(manager.getByRole('listitem').filter({ hasText: receiptNumber })).toContainText('1.940,40 RSD')
   })
   for (const page of [host, waiter, manager]) await page.close()
 })
@@ -164,5 +167,6 @@ test('a booking taken by telephone is on the list at once, and is changed, moved
   await dialog(host).last().getByLabel('Razlog').fill('Gost je pozvao')
   await dialog(host).last().getByRole('button', { name: 'Otkaži rezervaciju' }).click()
   await expect(dialog(host).getByText('Otkazana')).toBeVisible()
+  await expect(dialog(host).getByText('Gost je pozvao')).toBeVisible()
   await host.close()
 })

@@ -2,8 +2,7 @@ import { expect } from '@playwright/test'
 import { as, clock, dateParts, id, MAIL } from '../../deploy/seed/lib.mjs'
 import { ACCOUNTS, SLUG } from './accounts'
 
-export { day } from '../../deploy/seed/lib.mjs'
-export { API } from '../../deploy/seed/lib.mjs'
+export { API, clock, day } from '../../deploy/seed/lib.mjs'
 
 /** The path of the link in the newest message to [address] that has one like [path]. */
 export async function linkFor(address: string, path: string): Promise<string> {

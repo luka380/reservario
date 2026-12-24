@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 import { stranger } from './accounts'
-import { linkFor } from './api'
+import { clock, linkFor } from './api'
 
 /**
  * From nothing to the first paid booking, by one person, with nothing but the screens: an
@@ -57,9 +57,11 @@ test('somebody new opens a restaurant and is paid by the first guest who booked'
     await save()
     await page.getByRole('button', { name: 'Dodaj pravilo' }).click()
     await sheet.getByLabel('Naziv (npr. ručak)').fill('Večera')
-    // Nearly round the clock, so that there is a table to be had now, whenever this runs.
-    await sheet.getByLabel('Otvaranje').fill('05:00')
-    await sheet.getByLabel('Zatvaranje').fill('04:59')
+    // Round the clock from this hour on, so that a table is to be had now, whenever this runs.
+    const hour = clock(new Date().toISOString()).slice(0, 2)
+    const lastHour = String((Number(hour) + 23) % 24).padStart(2, '0')
+    await sheet.getByLabel('Otvaranje').fill(`${hour}:00`)
+    await sheet.getByLabel('Zatvaranje').fill(`${lastHour}:59`)
     await expect(sheet.getByText(/Menja se \d+ dan/)).toBeVisible()
     await save()
     await page.getByRole('button', { name: 'Objavi radno vreme' }).click()
@@ -119,6 +121,15 @@ test('somebody new opens a restaurant and is paid by the first guest who booked'
     await page.getByRole('button', { name: 'Izdaj račun' }).click()
     await expect(page.getByText('Obilićev venac 5')).toBeVisible()
     await expect(page.getByText('850,00 RSD').first()).toBeVisible()
+  })
+
+  await test.step('the owner changes their mind and closes for good', async () => {
+    await page.goto(`/uprava/${address}/podesavanja`)
+    await page.getByRole('button', { name: 'Zatvori restoran zauvek' }).click()
+    await sheet.getByLabel(/^Upišite ime restorana/).fill(name)
+    await sheet.getByRole('button', { name: 'Zatvori restoran zauvek' }).click()
+    await expect(page).toHaveURL(/\/moji-restorani$/)
+    await expect(page.getByText(name)).toHaveCount(0)
   })
   await context.close()
 })

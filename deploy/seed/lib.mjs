@@ -10,7 +10,11 @@ const argument = (name, otherwise) => {
 export const API = argument('--api', process.env.API_URL ?? 'http://localhost:8080/api')
 /** Mailpit, which catches the demo's mail. The seed opens the links in it, as anybody would. */
 export const MAIL = argument('--mail', process.env.MAILPIT_URL ?? 'http://localhost:8025')
-export const TIMEZONE = 'Europe/Belgrade'
+/**
+ * Where the demo's restaurants are. Somewhere else on the globe it is another time of day, which
+ * is how the browser tests are run around midnight without waiting for it.
+ */
+export const TIMEZONE = process.env.DEMO_TIMEZONE ?? 'Europe/Belgrade'
 
 const person = (key, email, password, displayName, phone) => ({ key, email, password, displayName, phone })
 

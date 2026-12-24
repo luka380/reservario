@@ -57,7 +57,8 @@ async function open(owner, plan) {
   await furnish(owner, base, plan)
   await schedule(owner, base, plan)
   await writeMenu(owner, base, plan.menu)
-  const opened = await publish(owner, base)
+  if (plan.serviceChargePercent) await owner.put(`${base}/billing-settings`, { serviceChargePercent: plan.serviceChargePercent })
+  const opened = await publish(owner, base, plan)
   console.log(`${restaurant.name} is open`)
   return opened
 }
@@ -154,9 +155,9 @@ async function writeMenu(owner, base, menu) {
   }
 }
 
-async function publish(owner, base) {
+async function publish(owner, base, { taxNumber }) {
   const { version } = await owner.get(base)
-  return owner.put(base, { status: 'ACTIVE', expectedVersion: version })
+  return owner.put(base, { status: 'ACTIVE', taxNumber, expectedVersion: version })
 }
 
 /** Found by their address, given a role, and put on the staff list, as the staff screen does it. */
@@ -251,10 +252,17 @@ const ORDERS = [
   [['Pršuta', 1], ['Kajmak', 1], ['Točeno pivo', 2]],
 ]
 
+/** Which of [ORDERS] get a tenth off: one that has paid, and one that is still at the table. */
+const REGULARS = [1, 4]
+
 /** Walk-ins who ate and paid, and two parties still at their tables. */
-async function serve(host, server, base) {
-  const { receipts = [] } = await server.get(`${base}/receipts?date=${day()}`)
-  if (receipts.length > 0) return
+async function serve(host, server, manager, base) {
+  // Until five in the morning it is still last night to the restaurant.
+  const today = clock(new Date()) < '05:00' ? [day(-1), day()] : [day()]
+  for (const date of today) {
+    const { receipts = [] } = await server.get(`${base}/receipts?date=${date}`)
+    if (receipts.length > 0) return
+  }
   const dishes = ((await server.get(`${base}/menu`)).sections ?? []).flatMap((section) => section.items ?? [])
   const { tables } = await host.get(`${base}/floor-plan`)
   const free = ['S9', 'S10', 'B8', 'K1', 'K2']
@@ -276,6 +284,7 @@ async function serve(host, server, base) {
         true,
       )
       await server.post(`${session}/courses/1/fire`)
+      if (REGULARS.includes(index)) await discount(manager, session, '10', 'Stalni gosti')
       if (index < 3) {
         await settle(server, base, session, index % 2 ? 'CASH' : 'CARD')
         served++
@@ -296,6 +305,11 @@ async function sessionOf(server, base, reservationId) {
     await sleep(500)
   }
   throw new Error('the till never opened the table')
+}
+
+async function discount(manager, session, percent, reason) {
+  const { bills } = await manager.get(`${session}/bills`)
+  await manager.post(`${session}/bills/${id(bills[0])}/discount`, { kind: 'PERCENT', value: percent, reason }, true)
 }
 
 async function settle(server, base, session, method) {
@@ -327,7 +341,7 @@ async function main() {
   const host = as(PEOPLE.host)
   await fill(host, kafana, 14, (ahead) => (ahead === 0 ? 7 : ahead < 7 ? 5 : 2))
   await bookFor(guest, kafana)
-  await serve(host, as(PEOPLE.server), kafana)
+  await serve(host, as(PEOPLE.server), as(PEOPLE.manager), kafana)
 
   await open(owner, BISTRO)
 
