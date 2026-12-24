@@ -21,6 +21,10 @@ export async function linkFor(address: string, path: string): Promise<string> {
 
 const host = as(ACCOUNTS.host)
 
+interface Booking {
+  id: { value: string }
+}
+
 /** A booking made on the telephone by the host, somewhere else in the building. */
 export async function bookByPhone(date: string, name: string, options: { partySize?: number; at?: string } = {}) {
   const base = `/restaurants/${id(await host.get(`/restaurants/${SLUG}`))}`
@@ -32,7 +36,12 @@ export async function bookByPhone(date: string, name: string, options: { partySi
     `${base}/reservations`,
     { date: dateParts(date), seatingAt: offer.seatingAt, partySize, contactName: name, contactPhone: '+381641110099', source: 'PHONE' },
     true,
-  ) as Promise<unknown>
+  ) as Promise<Booking>
+}
+
+/** Gives the tables back, so that there is as much free for the next run. */
+export async function cancelBookings(bookings: Booking[]) {
+  for (const booking of bookings) await host.post(`/reservations/${booking.id.value}/cancel`, { reason: 'Kraj probe' })
 }
 
 /** Publishes the opening hours as the rules have them now, for as far ahead as they go. */

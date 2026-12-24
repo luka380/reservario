@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { ACCOUNTS, SLUG, stranger } from './accounts'
-import { bookByPhone, day, linkFor } from './api'
+import { bookByPhone, cancelBookings, day, linkFor } from './api'
 import { expect, signIn, test } from './fixtures'
 
 const TIME = /^\d\d:\d\d$/
@@ -80,11 +80,15 @@ test('signing in half way keeps the table, and the booking is on the account', a
 
 test('whoever is slower is told so, and offered another time', async ({ page }) => {
   const date = day(11)
-  await bookByPhone(day(12), 'Da se domaćin prijavi')
+  const booked = [await bookByPhone(day(12), 'Da se domaćin prijavi')]
   await page.goto(`/r/${SLUG}/rezervacija?datum=${date}&gostiju=11`)
   const time = (await page.getByRole('button', { name: TIME }).first().innerText()).trim()
-  // There are two places for eleven people, and both go while this guest is still thinking.
-  for (let place = 0; place < 2; place++) await bookByPhone(date, 'Brži Gost', { partySize: 11, at: time }).catch(() => undefined)
+  // There are two places for eleven people at most, and all go while this guest is still thinking.
+  for (let place = 0; place < 2; place++) {
+    const taken = await bookByPhone(date, 'Brži Gost', { partySize: 11, at: time }).catch(() => null)
+    if (taken) booked.push(taken)
+  }
   await page.getByRole('button', { name: time }).click()
   await expect(page.getByText('Neko je upravo uzeo taj termin.')).toBeVisible()
+  await cancelBookings(booked)
 })
