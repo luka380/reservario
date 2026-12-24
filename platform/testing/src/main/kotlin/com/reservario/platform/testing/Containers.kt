@@ -22,15 +22,38 @@ object Containers {
     }
 
     val mongo: MongoDBContainer by lazy {
-        MongoDBContainer(DockerImageName.parse("mongo:7.0.50")).also { it.start() }
+        ownMongo()
     }
 
     val redis: GenericContainer<*> by lazy {
-        GenericContainer(DockerImageName.parse("redis:7.4.12-alpine")).withExposedPorts(REDIS_PORT).also { it.start() }
+        ownRedis()
     }
 
     val kafka: KafkaContainer by lazy {
         KafkaContainer(DockerImageName.parse("apache/kafka:4.4.0")).also { it.start() }
+    }
+
+    /** One of its own, for a test that takes it away. */
+    fun ownRedis(): GenericContainer<*> =
+        GenericContainer(DockerImageName.parse("redis:7.4.12-alpine")).withExposedPorts(REDIS_PORT).also { it.start() }
+
+    fun ownMongo(): MongoDBContainer = MongoDBContainer(DockerImageName.parse("mongo:7.0.50")).also { it.start() }
+
+    /**
+     * Runs [block] while [container] takes connections and never answers, which is worse than being
+     * gone: a refused connection at least fails at once.
+     */
+    fun <T> whileHung(
+        container: GenericContainer<*>,
+        block: () -> T,
+    ): T {
+        val docker = container.dockerClient
+        docker.pauseContainerCmd(container.containerId).exec()
+        try {
+            return block()
+        } finally {
+            docker.unpauseContainerCmd(container.containerId).exec()
+        }
     }
 
     fun redisHost(): String = redis.host

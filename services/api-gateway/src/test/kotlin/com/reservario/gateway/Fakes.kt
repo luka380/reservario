@@ -25,7 +25,9 @@ import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.GrpcErrorMapping
 import com.reservario.platform.testing.Containers
 import io.grpc.ServerBuilder
+import kotlinx.coroutines.awaitCancellation
 import org.springframework.test.context.DynamicPropertyRegistry
+import org.testcontainers.containers.GenericContainer
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -53,7 +55,10 @@ object Fakes {
     }
 
     /** Points a gateway under test at these, at a Redis and at no Kafka. */
-    fun serve(registry: DynamicPropertyRegistry) {
+    fun serve(
+        registry: DynamicPropertyRegistry,
+        redis: GenericContainer<*> = Containers.redis,
+    ) {
         val server =
             ServerBuilder
                 .forPort(0)
@@ -62,10 +67,10 @@ object Fakes {
                 .addService(Reservations())
                 .build()
                 .start()
-        Containers.redis.start()
-        registry.add("spring.data.redis.host") { Containers.redisHost() }
-        registry.add("spring.data.redis.port") { Containers.redisPort() }
+        registry.add("spring.data.redis.host") { redis.host }
+        registry.add("spring.data.redis.port") { redis.firstMappedPort }
         registry.add("spring.kafka.listener.auto-startup") { "false" }
+        registry.add("reservario.feed.check-ms") { "3600000" }
         // The test client itself, so that a test can say where a request comes from.
         registry.add("reservario.trusted-proxies") { "127.0.0.0/8,::1" }
         listOf("identity", "restaurant", "reservation", "ordering", "timeline", "notification").forEach { service ->
@@ -150,6 +155,7 @@ object Fakes {
             if (request.partySize > 8) {
                 throw GrpcErrorMapping.asStatusException(DomainError.PartyTooLarge(8))
             }
+            if (request.contactName == "nikad") awaitCancellation()
             if (request.contactName == "zauzeto") {
                 throw GrpcErrorMapping.asStatusException(DomainError.SlotTaken(listOf("19:30", "20:00")))
             }

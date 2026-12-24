@@ -27,21 +27,19 @@ import java.util.UUID
 @Component
 class EndedSessions(
     private val redis: ReactiveStringRedisTemplate,
+    private val guard: RedisGuard,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val ended: Sinks.Many<UUID> = Sinks.many().multicast().directBestEffort()
 
     fun isOver(token: AccessToken): Mono<Boolean> =
-        Mono
-            .zip(
+        guard.ask(otherwise = false) {
+            Mono.zip(
                 redis.hasKey(sessionKey(token.sessionId)),
                 redis.opsForValue().get(personKey(token.subject)).defaultIfEmpty(NEVER),
             ) { signedOut, changedAt -> signedOut || token.issuedAt.epochSecond < changedAt.toLong() }
-            .onErrorResume { failure ->
-                log.warn("cannot tell whether the session has ended, believing the token", failure)
-                Mono.just(false)
-            }
+        }
 
     /** Fires when everything [userId] had open ends, for whatever is still being sent to them. */
     fun of(userId: UUID): Flux<UUID> = ended.asFlux().filter { it == userId }
@@ -49,17 +47,15 @@ class EndedSessions(
     fun endSession(token: AccessToken): Mono<Boolean> {
         val left = Duration.between(Instant.now(clock), token.expiresAt).plus(JwtVerifier.LEEWAY)
         if (left.isNegative) return Mono.just(true)
-        return redis.opsForValue().set(sessionKey(token.sessionId), "", left).onErrorResume(::unavailable)
+        return guard.ask(otherwise = false) { redis.opsForValue().set(sessionKey(token.sessionId), "", left) }
     }
 
     fun endAllOf(
         userId: UUID,
         at: Instant = Instant.now(clock),
     ): Mono<Boolean> =
-        redis
-            .opsForValue()
-            .set(personKey(userId), at.epochSecond.toString(), LONGEST_TOKEN)
-            .onErrorResume(::unavailable)
+        guard
+            .ask(otherwise = false) { redis.opsForValue().set(personKey(userId), at.epochSecond.toString(), LONGEST_TOKEN) }
             .doOnSuccess { ended.tryEmitNext(userId) }
 
     @KafkaListener(topics = [TOPIC])
@@ -76,11 +72,6 @@ class EndedSessions(
         if (envelope.eventType in CHANGES) {
             endAllOf(UUID.fromString(envelope.streamId.value), Instant.ofEpochSecond(envelope.occurredAt.seconds)).block()
         }
-    }
-
-    private fun unavailable(failure: Throwable): Mono<Boolean> {
-        log.warn("cannot record that a session has ended", failure)
-        return Mono.just(false)
     }
 
     private fun sessionKey(sessionId: UUID) = "ended:session:$sessionId"

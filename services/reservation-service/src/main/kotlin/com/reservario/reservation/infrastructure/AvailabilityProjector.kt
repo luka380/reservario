@@ -1,5 +1,6 @@
 package com.reservario.reservation.infrastructure
 
+import com.reservario.platform.core.outage.Breaker
 import org.slf4j.LoggerFactory
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.query.Criteria
@@ -13,6 +14,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Builds the day document from PostgreSQL and keeps the caches honest.
@@ -31,6 +33,14 @@ class AvailabilityProjector(
     private val reservations: ReservationRepository,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val mongoBreaker = Breaker()
+    private val redisBreaker = Breaker()
+
+    /**
+     * When a stored day last could not be dropped or replaced. Any made before that may be missing
+     * what was booked meanwhile, and is not believed once the store is back.
+     */
+    private val lastMissed = AtomicReference(Instant.EPOCH)
 
     fun rebuild(
         restaurantId: UUID,
@@ -77,7 +87,7 @@ class AvailabilityProjector(
                 arrivals = reservations.arrivals(restaurantId, dayStart, dayEnd).map { ArrivalView(it.at, it.covers) },
             )
 
-        mongo.save(document)
+        changeMongo { mongo.save(document) }
         cache(document)
         log.debug("rebuilt availability for {} on {}: {} units", restaurantId, date, document.units.size)
         return document
@@ -93,11 +103,13 @@ class AvailabilityProjector(
         restaurantId: UUID,
         date: LocalDate,
     ): AvailabilityDay? =
-        mongo
-            .findOne(
-                Query(Criteria.where("_id").`is`(AvailabilityDay.idFor(restaurantId, date))),
-                AvailabilityDay::class.java,
-            )?.takeIf { it.generatedAt.isAfter(Instant.now().minus(DOCUMENT_MAX_AGE)) }
+        mongoBreaker
+            .ask(null, { log.warn("stored availability could not be read; working it out", it) }) {
+                mongo.findOne(
+                    Query(Criteria.where("_id").`is`(AvailabilityDay.idFor(restaurantId, date))),
+                    AvailabilityDay::class.java,
+                )
+            }?.takeIf { it.generatedAt.isAfter(Instant.now().minus(DOCUMENT_MAX_AGE)) && isBelievable(it) }
 
     /** Drops stored days, for the next search to rebuild. Cheap enough to do for a whole season. */
     fun forget(
@@ -106,28 +118,46 @@ class AvailabilityProjector(
     ) {
         if (dates.isEmpty()) return
         val ids = dates.map { AvailabilityDay.idFor(restaurantId, it) }
-        mongo.remove(Query(Criteria.where("_id").`in`(ids)), AvailabilityDay::class.java)
-        runCatching { redis.delete(dates.map { cacheKey(restaurantId, it) }) }
-            .onFailure { log.warn("availability cache invalidation failed for {}", restaurantId, it) }
+        changeMongo { mongo.remove(Query(Criteria.where("_id").`in`(ids)), AvailabilityDay::class.java) }
+        changeRedis { redis.delete(dates.map { cacheKey(restaurantId, it) }) }
     }
 
     fun cached(
         restaurantId: UUID,
         date: LocalDate,
     ): AvailabilityDay? =
-        runCatching {
-            redis.opsForValue().get(cacheKey(restaurantId, date))?.let { json.readValue(it, AvailabilityDay::class.java) }
-        }.onFailure { log.warn("availability cache read failed, falling through", it) }
-            .getOrNull()
+        redisBreaker
+            .ask(null, { log.warn("availability cache read failed, falling through", it) }) {
+                redis.opsForValue().get(cacheKey(restaurantId, date))?.let { json.readValue(it, AvailabilityDay::class.java) }
+            }?.takeIf(::isBelievable)
 
     fun cache(document: AvailabilityDay) {
-        runCatching {
+        changeRedis {
             redis.opsForValue().set(
                 cacheKey(document.restaurantId, document.date),
                 json.writeValueAsString(document),
                 CACHE_TTL,
             )
-        }.onFailure { log.warn("availability cache write failed; reads will fall through to Mongo", it) }
+        }
+    }
+
+    private fun isBelievable(document: AvailabilityDay): Boolean = document.generatedAt.isAfter(lastMissed.get())
+
+    private fun changeMongo(change: () -> Unit) = change(mongoBreaker, "MongoDB", change)
+
+    private fun changeRedis(change: () -> Unit) = change(redisBreaker, "Redis", change)
+
+    private fun change(
+        breaker: Breaker,
+        store: String,
+        change: () -> Unit,
+    ) {
+        val done =
+            breaker.ask(false, { log.warn("{} is away; availability is worked out from the database", store, it) }) {
+                change()
+                true
+            }
+        if (!done) lastMissed.set(Instant.now())
     }
 
     /**
@@ -141,8 +171,7 @@ class AvailabilityProjector(
         restaurantId: UUID,
         date: LocalDate,
     ) {
-        runCatching { redis.delete(cacheKey(restaurantId, date)) }
-            .onFailure { log.warn("availability cache invalidation failed for {} {}", restaurantId, date, it) }
+        changeRedis { redis.delete(cacheKey(restaurantId, date)) }
     }
 
     private fun unitsWithBusyRanges(

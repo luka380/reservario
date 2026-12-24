@@ -9,6 +9,7 @@ dependencies {
     api(libs.grpc.kotlin.stub)
     api(libs.grpc.services)
     api("org.springframework:spring-context")
+    implementation("org.springframework:spring-tx")
     implementation("org.springframework.boot:spring-boot-autoconfigure")
     implementation(libs.slf4j.api)
     implementation(libs.coroutines.core)

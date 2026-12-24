@@ -21,8 +21,10 @@ import org.springframework.data.mongodb.core.convert.DefaultDbRefResolver
 import org.springframework.data.mongodb.core.convert.MappingMongoConverter
 import org.springframework.data.mongodb.core.mapping.MongoMappingContext
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.testcontainers.mongodb.MongoDBContainer
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -264,8 +266,13 @@ class MenuAppIT {
         assertEquals(before, counting.countStatements { counted.view(restaurant, header, clock.now) })
     }
 
-    private fun mongoTemplate(database: String): MongoTemplate {
-        val factory = SimpleMongoClientDatabaseFactory("${Containers.mongo.getReplicaSetUrl(database)}?uuidRepresentation=standard")
+    private fun mongoTemplate(
+        database: String,
+        container: MongoDBContainer = Containers.mongo,
+    ): MongoTemplate {
+        val address = container.getReplicaSetUrl(database)
+        val patience = "serverSelectionTimeoutMS=1000&connectTimeoutMS=1000&socketTimeoutMS=1500&retryReads=false&retryWrites=false"
+        val factory = SimpleMongoClientDatabaseFactory("$address?uuidRepresentation=standard&$patience")
         val conversions = OrderingConfiguration().mongoConversions()
         val context = MongoMappingContext().apply { setSimpleTypeHolder(conversions.simpleTypeHolder) }
         val converter =
@@ -276,13 +283,19 @@ class MenuAppIT {
         return MongoTemplate(factory, converter)
     }
 
-    private class MovableClock(
-        var now: Instant,
-    ) : Clock() {
-        override fun instant(): Instant = now
+    @Test
+    fun `the menu is still there while MongoDB does not answer`() {
+        val container = Containers.ownMongo()
+        val menus = till.menus(mongoTemplate("menu_outage_it", container))
+        val before = menus.view(null, restaurant, null, null, everything = false)
 
-        override fun getZone(): ZoneId = ZoneOffset.UTC
+        Containers.whileHung(container) {
+            val start = Instant.now()
 
-        override fun withZone(zone: ZoneId): Clock = this
+            assertEquals(before, menus.view(null, restaurant, null, null, everything = false))
+            val took = Duration.between(start, Instant.now())
+            assertTrue(took < Duration.ofSeconds(5), "took $took")
+        }
+        container.stop()
     }
 }

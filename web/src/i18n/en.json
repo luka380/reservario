@@ -76,6 +76,7 @@
     "empty": "No notifications."
   },
   "errors": {
+    "UNAVAILABLE": "The service is not answering right now. Try again in a moment.",
     "UNREACHABLE": "The server cannot be reached. Check your connection and try again.",
     "INTERNAL": "Something went wrong on our side. Try again in a moment.",
     "UNAUTHENTICATED": "Sign in to continue.",
@@ -83,7 +84,8 @@
     "NOT_FOUND": "This does not exist, or has been removed.",
     "RATE_LIMITED": "Too many attempts. Wait a little.",
     "askManager": "Ask the manager or the owner of the restaurant.",
-    "correlation": "Error code: {{id}}"
+    "correlation": "Error code: {{id}}",
+    "NOT_A_PHOTO": "This file cannot be opened as a photo. Choose a JPEG, PNG or WebP."
   },
   "notFound": {
     "title": "There is no such page",
@@ -208,7 +210,8 @@
     "noShow": "No-show",
     "noShowTitle": "Did the guests not come?",
     "noShowBody": "The table becomes free and the no-show is noted in the guest book. If they do come, you can bring the booking back.",
-    "reinstate": "Bring the booking back"
+    "reinstate": "Bring the booking back",
+    "sinceUntil": "At the table since {{since}}, and it is theirs until {{until}}"
   },
   "auth": {
     "signIn": "Sign in",
@@ -395,6 +398,8 @@
     "live": "Live",
     "reconnecting": "Reconnecting…",
     "arrivals": "Arrivals",
+    "delayed": "Updates are delayed",
+    "laterArrivals": "Nobody in the next three hours. The next arrival is at {{time}}.",
     "noArrivals": "Nobody else is expected today.",
     "late": "Late",
     "told": "Told",
@@ -413,6 +418,8 @@
     "chosenSeats": "Seats chosen: {{count}}",
     "moreThanSeats": "More guests than seats ({{count}}).",
     "until": "until {{time}}",
+    "noBill": "This party has no open bill. If they have only just sat down, it opens in a moment.",
+    "noBillDelayed": "Parts of the system cannot reach each other, so this party has no bill yet. It opens by itself once they can; until then, write the order down.",
     "openBill": "Order and bill",
     "leftBill": "Unpaid bill",
     "next": "Next at {{time}}",
@@ -565,7 +572,8 @@
     "refundAfterReceipt": "The receipt has been issued and stays as it is. The refund is recorded with it.",
     "giveBack": "Refund",
     "issueReceipt": "Issue the receipt",
-    "showReceipt": "Show the receipt"
+    "showReceipt": "Show the receipt",
+    "paidAlready": "A payment has been taken here, so the bill can no longer be divided differently."
   },
   "receipts": {
     "none": "No receipts for this day.",

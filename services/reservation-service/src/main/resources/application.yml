@@ -7,7 +7,9 @@ spring:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/reservario_reservation
   mongodb:
     # The driver refuses to guess how to encode a UUID, and every id in the read model is one.
-    uri: ${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard
+    # Everything here can be worked out without it, so it is not waited for either.
+    uri: "${MONGO_URI:mongodb://localhost:27017/reservario_read}?uuidRepresentation=standard\
+      &serverSelectionTimeoutMS=1000&connectTimeoutMS=1000&socketTimeoutMS=1500&waitQueueTimeoutMS=1000&retryReads=false&retryWrites=false"
   data:
     redis:
       host: ${REDIS_HOST:localhost}

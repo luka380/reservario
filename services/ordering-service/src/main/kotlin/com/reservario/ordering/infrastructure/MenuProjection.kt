@@ -1,5 +1,6 @@
 package com.reservario.ordering.infrastructure
 
+import com.reservario.platform.core.outage.Breaker
 import org.slf4j.LoggerFactory
 import org.springframework.data.annotation.Id
 import org.springframework.data.mongodb.core.MongoTemplate
@@ -35,6 +36,7 @@ class MenuProjection(
     private val mongo: MongoTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val breaker = Breaker()
 
     fun current(
         restaurantId: UUID,
@@ -65,12 +67,13 @@ class MenuProjection(
     }
 
     private fun stored(id: String): MenuDocument? =
-        runCatching { mongo.findById(id, MenuDocument::class.java) }
-            .onFailure { log.warn("menu view could not be read; working it out instead", it) }
-            .getOrNull()
+        breaker.ask(null, { log.warn("menu view could not be read; working it out instead", it) }) {
+            mongo.findById(id, MenuDocument::class.java)
+        }
 
     private fun store(document: MenuDocument) {
-        runCatching { mongo.save(document) }
-            .onFailure { log.warn("menu view could not be stored; the next read will work it out again", it) }
+        breaker.ask(Unit, { log.warn("menu view could not be stored; the next read will work it out again", it) }) {
+            mongo.save(document)
+        }
     }
 }

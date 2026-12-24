@@ -87,13 +87,18 @@ class ProblemDetails(
         failure: StatusRuntimeException,
         request: ServerHttpRequest,
     ): ResponseEntity<ProblemDetail> {
-        val code = GrpcErrorMapping.codeOf(failure) ?: "INTERNAL"
-        val status = httpStatusFor(failure.status.code, code)
+        val status = httpStatusFor(failure.status.code, GrpcErrorMapping.codeOf(failure))
+        val code = GrpcErrorMapping.codeOf(failure) ?: if (status == HttpStatus.SERVICE_UNAVAILABLE) "UNAVAILABLE" else "INTERNAL"
         val problem = ProblemDetail.forStatus(status)
         problem.type = URI.create("/errors/${code.lowercase().replace('_', '-')}")
         problem.title = code
         // What went wrong inside is for the log, not for whoever is asking.
-        val said = failure.status.description.takeUnless { status.is5xxServerError } ?: UNEXPECTED
+        val said =
+            when {
+                status == HttpStatus.SERVICE_UNAVAILABLE -> UNAVAILABLE
+                status.is5xxServerError -> UNEXPECTED
+                else -> failure.status.description ?: UNEXPECTED
+            }
         problem.detail = translations.forReader(said, request)
 
         // Whatever the service attached — the alternatives for a taken table, the largest
@@ -115,11 +120,12 @@ class ProblemDetails(
      */
     private fun httpStatusFor(
         grpcCode: Status.Code,
-        domainCode: String,
+        domainCode: String?,
     ): HttpStatus = BY_DOMAIN_CODE[domainCode] ?: BY_GRPC_CODE[grpcCode] ?: HttpStatus.INTERNAL_SERVER_ERROR
 
     private companion object {
         const val UNEXPECTED = "Došlo je do greške. Pokušajte ponovo."
+        const val UNAVAILABLE = "Usluga trenutno ne odgovara. Pokušajte ponovo za koji trenutak."
         val DETAIL_KEYS = listOf("alternatives", "max", "horizonDays", "permission", "retryAfter", "field", "date")
 
         /** Where the domain's meaning outranks the transport's. */
@@ -147,6 +153,7 @@ class ProblemDetails(
                 Status.Code.ABORTED to HttpStatus.CONFLICT,
                 Status.Code.RESOURCE_EXHAUSTED to HttpStatus.TOO_MANY_REQUESTS,
                 Status.Code.UNAVAILABLE to HttpStatus.SERVICE_UNAVAILABLE,
+                Status.Code.DEADLINE_EXCEEDED to HttpStatus.SERVICE_UNAVAILABLE,
             )
     }
 }

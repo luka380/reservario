@@ -76,6 +76,7 @@
     "empty": "Nema obaveštenja."
   },
   "errors": {
+    "UNAVAILABLE": "Usluga trenutno ne odgovara. Pokušajte ponovo za koji trenutak.",
     "UNREACHABLE": "Server nije dostupan. Proverite vezu pa pokušajte ponovo.",
     "INTERNAL": "Nešto nije u redu kod nas. Pokušajte ponovo za koji trenutak.",
     "UNAUTHENTICATED": "Prijavite se da biste nastavili.",
@@ -83,7 +84,8 @@
     "NOT_FOUND": "Ovo ne postoji ili je uklonjeno.",
     "RATE_LIMITED": "Previše pokušaja. Sačekajte malo.",
     "askManager": "Obratite se menadžeru ili vlasniku restorana.",
-    "correlation": "Šifra greške: {{id}}"
+    "correlation": "Šifra greške: {{id}}",
+    "NOT_A_PHOTO": "Ova datoteka ne može da se otvori kao slika. Izaberite JPEG, PNG ili WebP."
   },
   "notFound": {
     "title": "Ove strane nema",
@@ -208,7 +210,8 @@
     "noShow": "Nisu došli",
     "noShowTitle": "Gosti nisu došli?",
     "noShowBody": "Sto postaje slobodan, a nedolazak se beleži u knjizi gostiju. Ako ipak dođu, možete vratiti rezervaciju.",
-    "reinstate": "Vrati rezervaciju"
+    "reinstate": "Vrati rezervaciju",
+    "sinceUntil": "Za stolom su od {{since}}, a sto je njihov do {{until}}"
   },
   "auth": {
     "signIn": "Prijavi se",
@@ -395,6 +398,8 @@
     "live": "Uživo",
     "reconnecting": "Ponovno povezivanje…",
     "arrivals": "Dolasci",
+    "delayed": "Izmene kasne",
+    "laterArrivals": "Naredna tri sata niko. Sledeći dolazak: {{time}}.",
     "noArrivals": "Danas se više niko ne očekuje.",
     "late": "Kasne",
     "told": "Javljeno",
@@ -413,6 +418,8 @@
     "chosenSeats": "Izabrano mesta: {{count}}",
     "moreThanSeats": "Više gostiju nego mesta ({{count}}).",
     "until": "do {{time}}",
+    "noBill": "Za ovu družinu nema otvorenog računa. Ako je tek sela, otvoriće se za koji trenutak.",
+    "noBillDelayed": "Veza između delova sistema je u prekidu, pa se račun za ovu družinu još nije otvorio. Otvoriće se sam čim se veza vrati; do tada zapišite porudžbinu.",
     "openBill": "Porudžbina i račun",
     "leftBill": "Nenaplaćen račun",
     "next": "Sledeći u {{time}}",
@@ -565,7 +572,8 @@
     "refundAfterReceipt": "Račun je već izdat i ostaje kakav jeste. Povraćaj se beleži uz njega.",
     "giveBack": "Vrati",
     "issueReceipt": "Izdaj račun",
-    "showReceipt": "Prikaži račun"
+    "showReceipt": "Prikaži račun",
+    "paidAlready": "Ovde je već primljena uplata, pa račun više ne može drugačije da se podeli."
   },
   "receipts": {
     "none": "Za ovaj dan nema računa.",

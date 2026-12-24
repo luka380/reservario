@@ -1,5 +1,6 @@
 package com.reservario.reservation.infrastructure
 
+import com.reservario.platform.core.outage.Breaker
 import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Component
@@ -24,6 +25,7 @@ class HoldStore(
     private val redis: StringRedisTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val breaker = Breaker()
 
     /** Returns a token when every unit was free to hold, or null when one was already held. */
     fun hold(
@@ -33,7 +35,7 @@ class HoldStore(
     ): String? {
         val token = UUID.randomUUID().toString()
         val taken = mutableListOf<String>()
-        return try {
+        return breaker.ask<String?>(token, { log.warn("hold store unavailable; continuing without holds", it) }) {
             unitIds.forEach { unitId ->
                 val key = key(restaurantId, unitId, seatingAt)
                 val acquired = redis.opsForValue().setIfAbsent(key, token, TTL) == true
@@ -45,9 +47,6 @@ class HoldStore(
                 taken += key
             }
             index(restaurantId, unitIds, seatingAt, token)
-            token
-        } catch (e: Exception) {
-            log.warn("hold store unavailable; continuing without holds", e)
             token
         }
     }
@@ -65,11 +64,8 @@ class HoldStore(
         token: String,
     ): Boolean {
         if (token.isBlank() || unitIds.isEmpty()) return false
-        return try {
+        return breaker.ask(true, { log.warn("hold store unavailable; accepting the offer unverified", it) }) {
             unitIds.all { redis.opsForValue().get(key(restaurantId, it, seatingAt)) == token }
-        } catch (e: Exception) {
-            log.warn("hold store unavailable; accepting the offer unverified", e)
-            true
         }
     }
 
@@ -81,16 +77,13 @@ class HoldStore(
      * scanning the whole of Redis on every search.
      */
     fun active(restaurantId: UUID): List<Hold> =
-        try {
+        breaker.ask(emptyList(), { log.warn("hold store unavailable; showing availability without holds", it) }) {
             redis
                 .opsForZSet()
                 .rangeByScore(indexKey(restaurantId), now().toDouble(), Double.MAX_VALUE)
                 .orEmpty()
                 .filterNotNull()
                 .mapNotNull(::holdFrom)
-        } catch (e: Exception) {
-            log.warn("hold store unavailable; showing availability without holds", e)
-            emptyList()
         }
 
     private fun index(
@@ -112,14 +105,14 @@ class HoldStore(
         seatingAt: Instant,
         token: String,
     ) {
-        runCatching {
+        breaker.ask(Unit, { log.warn("hold release failed", it) }) {
             unitIds
                 .filter { redis.opsForValue().get(key(restaurantId, it, seatingAt)) == token }
                 .forEach {
                     redis.delete(key(restaurantId, it, seatingAt))
                     redis.opsForZSet().remove(indexKey(restaurantId), member(it, seatingAt, token))
                 }
-        }.onFailure { log.warn("hold release failed", it) }
+        }
     }
 
     private fun key(

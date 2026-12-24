@@ -1,6 +1,5 @@
 package com.reservario.gateway.security
 
-import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.http.HttpMethod
@@ -25,12 +24,11 @@ import java.time.Duration
 @Component
 class RateLimitFilter(
     private val redis: ReactiveStringRedisTemplate,
+    private val guard: RedisGuard,
     private val addresses: ClientAddress,
     private val clock: Clock,
 ) : WebFilter,
     Ordered {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     override fun getOrder(): Int = FILTER_ORDER
 
     override fun filter(
@@ -45,24 +43,17 @@ class RateLimitFilter(
 
         val window = clock.instant().epochSecond / WINDOW.seconds
         val key = "rl:${limit.first}:${identityOf(exchange, limit.first)}:$window"
-        return redis
-            .opsForValue()
-            .increment(key)
-            .flatMap { count ->
-                // Two windows of grace so a clock skew between instances cannot drop a
-                // counter that is still being written to.
-                if (count == 1L) redis.expire(key, WINDOW.multipliedBy(2)).thenReturn(count) else Mono.just(count)
-            }.flatMap { count ->
-                if (count > limit.second) {
-                    tooMany(exchange)
-                } else {
-                    chain.filter(exchange)
-                }
-            }.onErrorResume { failure ->
-                log.warn("rate limiter unavailable, allowing the request through", failure)
-                chain.filter(exchange)
-            }
+        return guard
+            .ask(otherwise = 0L) { count(key) }
+            .flatMap { count -> if (count > limit.second) tooMany(exchange) else chain.filter(exchange) }
     }
+
+    private fun count(key: String): Mono<Long> =
+        redis.opsForValue().increment(key).flatMap { count ->
+            // Two windows of grace so a clock skew between instances cannot drop a
+            // counter that is still being written to.
+            if (count == 1L) redis.expire(key, WINDOW.multipliedBy(2)).thenReturn(count) else Mono.just(count)
+        }
 
     private fun tooMany(exchange: ServerWebExchange): Mono<Void> {
         val response = exchange.response

@@ -31,13 +31,17 @@ import kotlinx.coroutines.runBlocking
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import org.testcontainers.containers.GenericContainer
+import org.testcontainers.mongodb.MongoDBContainer
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -49,17 +53,19 @@ import java.util.UUID
 class ReservationWorld(
     database: String,
     val clock: Clock = Clock.systemUTC(),
+    mongoContainer: MongoDBContainer = Containers.mongo,
+    redisContainer: GenericContainer<*> = Containers.redis,
 ) {
     private val dataSource = Containers.migrated(database, "classpath:db/shared", "classpath:db/migration")
     val jdbc: JdbcClient = JdbcClient.create(dataSource)
     val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
     val mongo =
         MongoTemplate(
-            SimpleMongoClientDatabaseFactory("${Containers.mongo.replicaSetUrl}?retryWrites=false&uuidRepresentation=standard"),
+            SimpleMongoClientDatabaseFactory("${mongoContainer.replicaSetUrl}?uuidRepresentation=standard$PATIENCE"),
         )
     val redis =
         StringRedisTemplate(
-            LettuceConnectionFactory(RedisStandaloneConfiguration(Containers.redisHost(), Containers.redisPort()))
+            LettuceConnectionFactory(RedisStandaloneConfiguration(redisContainer.host, redisContainer.firstMappedPort), QUICK)
                 .also { it.afterPropertiesSet() },
         ).also { it.afterPropertiesSet() }
 
@@ -158,4 +164,13 @@ class ReservationWorld(
             .query(String::class.java)
             .list()
             .filterNotNull()
+
+    private companion object {
+        /** As in application.yml. */
+        const val PATIENCE =
+            "&serverSelectionTimeoutMS=1000&connectTimeoutMS=1000&socketTimeoutMS=1500&waitQueueTimeoutMS=1000" +
+                "&retryReads=false&retryWrites=false"
+        val QUICK: LettuceClientConfiguration =
+            LettuceClientConfiguration.builder().commandTimeout(Duration.ofSeconds(1)).build()
+    }
 }

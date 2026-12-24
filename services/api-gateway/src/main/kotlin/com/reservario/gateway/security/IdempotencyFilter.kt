@@ -1,7 +1,6 @@
 package com.reservario.gateway.security
 
 import org.reactivestreams.Publisher
-import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
 import org.springframework.core.io.buffer.DataBuffer
 import org.springframework.core.io.buffer.DataBufferUtils
@@ -24,7 +23,6 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Duration
-import java.util.Optional
 
 /**
  * Makes a repeated request harmless: the first answer is kept under the caller's key and given
@@ -37,11 +35,10 @@ import java.util.Optional
 @Component
 class IdempotencyFilter(
     private val redis: ReactiveStringRedisTemplate,
+    private val guard: RedisGuard,
     private val addresses: ClientAddress,
 ) : WebFilter,
     Ordered {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     override fun getOrder(): Int = FILTER_ORDER
 
     override fun filter(
@@ -84,23 +81,32 @@ class IdempotencyFilter(
         // Deliberately not `switchIfEmpty`: every branch below returns Mono<Void>, which is
         // empty by definition, so an empty-means-absent test would fire the fallback *after*
         // a successful replay — writing the cached response and then running the request
-        // again. The lookup is wrapped in an Optional so "no stored value" is a value.
-        return redis
-            .opsForValue()
-            .get(redisKey)
-            .map { Optional.of(it) }
-            .defaultIfEmpty(Optional.empty())
-            .flatMap { stored ->
-                if (stored.isPresent) {
-                    replayOrReject(exchange, stored.get(), fingerprint)
-                } else {
-                    reserve(replayed, chain, redisKey, fingerprint)
+        // again. "No stored value" is a value of its own instead, and so is "nobody can say":
+        // losing idempotency is bad, and losing the ability to book is worse.
+        return guard
+            .ask<Stored>(Stored.Unknown) {
+                redis
+                    .opsForValue()
+                    .get(redisKey)
+                    .map<Stored> { Stored.Answer(it) }
+                    .defaultIfEmpty(Stored.Nothing)
+            }.flatMap { stored ->
+                when (stored) {
+                    is Stored.Answer -> replayOrReject(exchange, stored.record, fingerprint)
+                    Stored.Nothing -> reserve(replayed, chain, redisKey, fingerprint)
+                    Stored.Unknown -> chain.filter(replayed)
                 }
-            }.onErrorResume { failure ->
-                // Losing idempotency is bad; losing the ability to book is worse.
-                log.warn("idempotency store unavailable, processing without replay protection", failure)
-                chain.filter(replayed)
             }
+    }
+
+    private sealed interface Stored {
+        data class Answer(
+            val record: String,
+        ) : Stored
+
+        data object Nothing : Stored
+
+        data object Unknown : Stored
     }
 
     /**
@@ -116,9 +122,8 @@ class IdempotencyFilter(
         redisKey: String,
         fingerprint: String,
     ): Mono<Void> =
-        redis
-            .opsForValue()
-            .setIfAbsent(redisKey, fingerprint + SEPARATOR, LONGEST_REQUEST)
+        guard
+            .ask(otherwise = true) { redis.opsForValue().setIfAbsent(redisKey, fingerprint + SEPARATOR, LONGEST_REQUEST) }
             .flatMap { claimed ->
                 if (claimed) {
                     proceed(exchange, chain, redisKey, fingerprint)
@@ -172,19 +177,23 @@ class IdempotencyFilter(
                     }
             }
 
-        return chain.filter(capturing).then(
-            Mono.defer {
-                val status = exchange.response.statusCode
-                if (status != null && status.is2xxSuccessful) {
-                    val record = fingerprint + SEPARATOR + status.value() + SEPARATOR + captured.toString(StandardCharsets.UTF_8)
-                    redis.opsForValue().set(redisKey, record, TTL).then()
-                } else {
-                    // A failed attempt should not be replayed; release the key so the caller
-                    // can fix the problem and try again with the same one.
-                    redis.delete(redisKey).then()
-                }
-            },
-        )
+        // A failed attempt should not be replayed; the key is released so the caller can fix
+        // the problem and try again with the same one.
+        val release = guard.ask(otherwise = 0L) { redis.delete(redisKey) }.then()
+        return chain
+            .filter(capturing)
+            .onErrorResume { failure -> release.then(Mono.error(failure)) }
+            .then(
+                Mono.defer {
+                    val status = exchange.response.statusCode
+                    if (status != null && status.is2xxSuccessful) {
+                        val record = fingerprint + SEPARATOR + status.value() + SEPARATOR + captured.toString(StandardCharsets.UTF_8)
+                        guard.ask(otherwise = false) { redis.opsForValue().set(redisKey, record, TTL) }.then()
+                    } else {
+                        release
+                    }
+                },
+            )
     }
 
     private fun write(

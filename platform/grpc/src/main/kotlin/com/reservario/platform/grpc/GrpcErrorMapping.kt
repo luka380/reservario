@@ -5,6 +5,8 @@ import com.reservario.platform.grpc.mapDomainErrors
 import io.grpc.Metadata
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import org.springframework.dao.DataAccessResourceFailureException
+import org.springframework.transaction.CannotCreateTransactionException
 
 /**
  * The one place a [DomainError] becomes a gRPC status.
@@ -68,11 +70,18 @@ suspend fun <T> mapDomainErrors(block: suspend () -> T): T =
         throw e
     } catch (e: Exception) {
         handlerLog.error("unhandled failure in a gRPC handler", e)
-        throw StatusRuntimeException(
-            Status.INTERNAL.withDescription(e::class.simpleName ?: "internal error"),
-            GrpcErrorMapping.trailersOf(DomainError.Conflict("internal")).also {
-                it.removeAll(GrpcErrorMapping.CODE_KEY)
-                it.put(GrpcErrorMapping.CODE_KEY, "INTERNAL")
-            },
-        )
+        throw if (isOutage(e)) coded(Status.UNAVAILABLE, "UNAVAILABLE", e) else coded(Status.INTERNAL, "INTERNAL", e)
     }
+
+private fun coded(
+    status: Status,
+    code: String,
+    failure: Exception,
+) = StatusRuntimeException(
+    status.withDescription(failure::class.simpleName ?: "internal error"),
+    Metadata().apply { put(GrpcErrorMapping.CODE_KEY, code) },
+)
+
+/** The database cannot be reached: nothing is wrong with the request, and it is worth sending again. */
+private fun isOutage(failure: Exception): Boolean =
+    failure is DataAccessResourceFailureException || failure is CannotCreateTransactionException

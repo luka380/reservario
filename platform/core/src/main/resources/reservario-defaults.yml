@@ -23,6 +23,17 @@ spring:
   datasource:
     username: ${POSTGRES_APP_USER:reservario_app}
     password: ${POSTGRES_APP_PASSWORD}
+    hikari:
+      # Whoever is waiting for a page has gone long before the default half a minute.
+      connection-timeout: 5000
+      data-source-properties:
+        connectTimeout: 5
+        socketTimeout: 30
+  data:
+    redis:
+      # Redis is there to be quick, and everything can do without it. The defaults are a minute.
+      connect-timeout: 1s
+      timeout: 1s
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     # Events are protobuf, compiled from the same contracts at both ends, so no schema

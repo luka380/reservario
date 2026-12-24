@@ -11,6 +11,7 @@ import com.reservario.contracts.restaurant.v1.RestaurantServiceGrpcKt
 import com.reservario.contracts.restaurant.v1.ScheduleServiceGrpcKt
 import com.reservario.contracts.restaurant.v1.StaffServiceGrpcKt
 import com.reservario.contracts.timeline.v1.TimelineServiceGrpcKt
+import com.reservario.platform.grpc.Deadline
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import org.springframework.beans.factory.DisposableBean
@@ -76,8 +77,14 @@ class ServiceClients(
                 .usePlaintext()
                 // Notices a service that went away before a request has to find out.
                 .keepAliveWithoutCalls(true)
+                .intercept(Deadline(LONGEST_CALL))
                 .build()
         }
 
     override fun destroy() = channels.values.forEach { it.shutdownNow() }
+
+    private companion object {
+        /** Longer than any call takes, and as long as anybody waits for a page before giving up on it. */
+        const val LONGEST_CALL = 8L
+    }
 }
