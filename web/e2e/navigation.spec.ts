@@ -23,6 +23,9 @@ async function settled(page: Page, path: string) {
   await expect(page.getByText('Učitavanje…')).toHaveCount(0)
 }
 
+/** A person may ask 300 times a minute, counted by the clock, and one tour takes two thirds of that. */
+const nextMinute = (page: Page) => page.waitForTimeout(60_000 - (Date.now() % 60_000) + 1000)
+
 for (const [width, height] of [
   [1280, 800],
   [390, 844],
@@ -35,6 +38,7 @@ for (const [width, height] of [
       [await as('owner'), [...MINE, ...FLOOR, ...OFFICE]],
     ]
     for (const [page, paths] of visits) {
+      if (paths !== OUTSIDE) await nextMinute(page)
       await page.setViewportSize({ width, height })
       const heard = complaints(page)
       for (const path of paths) {
