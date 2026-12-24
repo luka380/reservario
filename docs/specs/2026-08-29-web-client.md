@@ -115,6 +115,6 @@ UI strings in Serbian (Latin script) under `src/i18n/sr.json`, with `en.json` as
 
 Keyboard reachable throughout, visible focus, labelled controls, live regions for toasts and floor updates, contrast checked against WCAG AA. Guest flow is mobile-first; staff screens are tablet-first (1024×768 landscape as the reference); manager screens assume a desktop.
 
-## 8. Deferred to Phase 9
+## 8. How it looks
 
-Colour palette, typography, spacing scale, iconography, illustration, motion, empty states, the landing page's visual identity, and the printable receipt layout. Until then the app uses neutral placeholder tokens defined in one file, so the design pass changes tokens and a handful of components rather than every screen.
+Colours, type, spacing and shadows are defined in `styles/tokens.css` and nowhere else, so a change of look is a change of that file. Guests get warm paper; the staff side is dark by default, because a bright tablet in a dim dining room shines at the guests. Both have a light and a dark theme, and a test checks the contrast of every pair of colours that meet on screen. The receipt has its own two colours and prints black on white.
