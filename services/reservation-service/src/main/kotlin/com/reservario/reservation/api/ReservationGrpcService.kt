@@ -18,8 +18,11 @@ import com.reservario.contracts.reservation.v1.NotifyTableReadyRequest
 import com.reservario.contracts.reservation.v1.ReinstateReservationRequest
 import com.reservario.contracts.reservation.v1.ReleaseBlockRequest
 import com.reservario.contracts.reservation.v1.ReservationServiceGrpcKt
+import com.reservario.contracts.reservation.v1.ResumeSeatingRequest
 import com.reservario.contracts.reservation.v1.SeatReservationRequest
 import com.reservario.contracts.reservation.v1.SeatWalkInRequest
+import com.reservario.contracts.reservation.v1.StopSeatingRequest
+import com.reservario.contracts.reservation.v1.StopSeatingResponse
 import com.reservario.contracts.reservation.v1.UpsertGuestRequest
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.mapDomainErrors
@@ -29,6 +32,7 @@ import com.reservario.reservation.application.AvailabilityService
 import com.reservario.reservation.application.BookingLookup
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.Doors
 import com.reservario.reservation.application.GuestBook
 import com.reservario.reservation.application.GuestDetails
 import com.reservario.reservation.application.ReservationChange
@@ -64,6 +68,7 @@ class ReservationGrpcService(
     private val guestBook: GuestBook,
     private val lookup: BookingLookup,
     private val replica: ReplicaRepository,
+    private val doors: Doors,
     private val permissions: PermissionEvaluator,
     private val caller: CallerResolver,
     private val holds: HoldStore,
@@ -305,6 +310,21 @@ class ReservationGrpcService(
             permissions.require(caller.require(), "table:manage", restaurantId)
             val released = lifecycle.releaseBlock(restaurantId, requireId(request.occupancyId.toUuidOrNull()))
             availability.forgetPeriod(restaurantId, released.from, released.to)
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun stopSeating(request: StopSeatingRequest): StopSeatingResponse =
+        mapDomainErrors {
+            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            permissions.require(caller.require(), "restaurant:write", restaurantId)
+            StopSeatingResponse.newBuilder().addAllOccupiedTables(doors.close(restaurantId)).build()
+        }
+
+    override suspend fun resumeSeating(request: ResumeSeatingRequest): Empty =
+        mapDomainErrors {
+            val restaurantId = requireId(request.restaurantId.toUuidOrNull())
+            permissions.require(caller.require(), "restaurant:write", restaurantId)
+            doors.reopen(restaurantId)
             Empty.getDefaultInstance()
         }
 

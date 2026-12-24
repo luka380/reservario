@@ -39,6 +39,7 @@ class WalkIns(
     private val replica: ReplicaRepository,
     private val reservations: ReservationRepository,
     private val events: ReservationEventPublisher,
+    private val doors: Doors,
     transactions: TransactionTemplate,
     private val clock: Clock,
 ) {
@@ -52,6 +53,7 @@ class WalkIns(
                 throw DomainError.Invalid("partySize", "Broj gostiju mora biti od 1 do $MAX_GUESTS")
             }
             BookingText.name(party.name)
+            doors.requireOpen(party.restaurantId)
             val restaurant = planner.openRestaurant(party.restaurantId)
             val now = Instant.now(clock)
             val date = planner.serviceDate(party.restaurantId, now, ZoneId.of(restaurant.timezone))

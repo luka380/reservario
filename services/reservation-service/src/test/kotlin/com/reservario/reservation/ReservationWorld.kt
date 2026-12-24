@@ -1,6 +1,12 @@
 package com.reservario.reservation
 
+import com.reservario.contracts.common.v1.EventEnvelope
+import com.reservario.contracts.restaurant.v1.Restaurant
+import com.reservario.contracts.restaurant.v1.RestaurantChanged
+import com.reservario.platform.core.id.Uuid7
+import com.reservario.platform.events.EventReader
 import com.reservario.platform.grpc.CallContext
+import com.reservario.platform.messaging.IdempotentConsumer
 import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.security.JwtVerifier
 import com.reservario.platform.security.PermissionCatalog
@@ -13,6 +19,7 @@ import com.reservario.reservation.application.AvailabilityService
 import com.reservario.reservation.application.BookingLookup
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.Doors
 import com.reservario.reservation.application.GuestBook
 import com.reservario.reservation.application.Overstays
 import com.reservario.reservation.application.ReservationLifecycleService
@@ -23,9 +30,13 @@ import com.reservario.reservation.infrastructure.GuestRepository
 import com.reservario.reservation.infrastructure.HoldStore
 import com.reservario.reservation.infrastructure.LookupAttemptRepository
 import com.reservario.reservation.infrastructure.ReplicaRepository
+import com.reservario.reservation.infrastructure.ReplicaWriter
 import com.reservario.reservation.infrastructure.ReservationEventPublisher
 import com.reservario.reservation.infrastructure.ReservationEvents
+import com.reservario.reservation.infrastructure.ReservationProtos
 import com.reservario.reservation.infrastructure.ReservationRepository
+import com.reservario.reservation.infrastructure.RestaurantEventConsumer
+import com.reservario.reservation.infrastructure.SeatingStopRepository
 import com.zaxxer.hikari.HikariDataSource
 import io.grpc.Context
 import kotlinx.coroutines.runBlocking
@@ -46,6 +57,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
+import com.google.protobuf.Any as ProtoAny
 
 /**
  * reservation-service wired by hand against real stores, without Spring.
@@ -82,8 +94,9 @@ class ReservationWorld(
     val projector = AvailabilityProjector(jdbc, replica, mongo, redis, jacksonObjectMapper(), reservations)
     val availability = AvailabilityService(projector, holds, replica, clock)
     val booking = BookingService(replica, reservations, guests, events, transactions, clock)
-    val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, transactions, clock)
-    val walkIns = WalkIns(replica, reservations, events, transactions, clock)
+    val doors = Doors(replica, reservations, SeatingStopRepository(jdbc), transactions, clock)
+    val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, doors, transactions, clock)
+    val walkIns = WalkIns(replica, reservations, events, doors, transactions, clock)
     val overstays = Overstays(reservations, clock)
 
     /** Over the wire, with real tokens. The roles are identity-service's. */
@@ -108,6 +121,7 @@ class ReservationWorld(
             GuestBook(guests, events, transactions),
             BookingLookup(reservations, LookupAttemptRepository(jdbc), clock),
             replica,
+            doors,
             PermissionEvaluator(catalog),
             CallerResolver(JwtVerifier(TestTokens.jwkSource)),
             holds,
@@ -121,9 +135,37 @@ class ReservationWorld(
 
     fun restaurant(): TestRestaurant = TestRestaurant(jdbc).also { it.seed() }
 
+    private val news by lazy {
+        RestaurantEventConsumer(ReplicaWriter(jdbc), EventReader(IdempotentConsumer(jdbc), transactions), availability, lifecycle)
+    }
+
+    /** Hears from restaurant-service that [restaurant] now has this [status]. */
+    fun restaurantBecomes(
+        restaurant: TestRestaurant,
+        status: String,
+    ) {
+        val changed =
+            Restaurant
+                .newBuilder()
+                .setId(ReservationProtos.uuid(restaurant.id))
+                .setName("Kafana Tri Šešira")
+                .setTimezone(restaurant.timezone)
+                .setPhone("+381 11 324 7501")
+                .setStatus(status)
+        news.handle(
+            EventEnvelope
+                .newBuilder()
+                .setEventId(ReservationProtos.uuid(Uuid7.generate()))
+                .setEventType("restaurant.changed")
+                .setRestaurantId(changed.id)
+                .setPayload(ProtoAny.pack(RestaurantChanged.newBuilder().setRestaurant(changed).build()))
+                .build(),
+        )
+    }
+
     fun clean() {
         TestRestaurant.truncate(jdbc)
-        jdbc.sql("TRUNCATE processed_event, booking_lookup_attempt").update()
+        jdbc.sql("TRUNCATE processed_event, booking_lookup_attempt, seating_stop").update()
     }
 
     fun book(

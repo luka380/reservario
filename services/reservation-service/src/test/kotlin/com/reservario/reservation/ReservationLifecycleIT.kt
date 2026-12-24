@@ -7,6 +7,7 @@ import com.reservario.platform.messaging.OutboxRepository
 import com.reservario.platform.testing.Containers
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.Doors
 import com.reservario.reservation.application.ReservationChange
 import com.reservario.reservation.application.ReservationLifecycleService
 import com.reservario.reservation.domain.ReservationStatus
@@ -15,6 +16,7 @@ import com.reservario.reservation.infrastructure.ReplicaRepository
 import com.reservario.reservation.infrastructure.ReservationEventPublisher
 import com.reservario.reservation.infrastructure.ReservationEvents
 import com.reservario.reservation.infrastructure.ReservationRepository
+import com.reservario.reservation.infrastructure.SeatingStopRepository
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -40,7 +42,8 @@ class ReservationLifecycleIT {
     private val guests = GuestRepository(jdbc)
     private val events = ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), GuestRepository(jdbc))
     private val booking = BookingService(replica, reservations, guests, events, transactions, clock)
-    private val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, transactions, clock)
+    private val doors = Doors(replica, reservations, SeatingStopRepository(jdbc), transactions, clock)
+    private val lifecycle = ReservationLifecycleService(reservations, replica, guests, events, doors, transactions, clock)
 
     private lateinit var restaurant: TestRestaurant
 

@@ -7,6 +7,7 @@ import com.reservario.reservation.application.AvailabilityService
 import com.reservario.reservation.application.AvailabilitySource
 import com.reservario.reservation.application.BookingRequest
 import com.reservario.reservation.application.BookingService
+import com.reservario.reservation.application.Doors
 import com.reservario.reservation.application.ReservationLifecycleService
 import com.reservario.reservation.infrastructure.AvailabilityProjector
 import com.reservario.reservation.infrastructure.GuestRepository
@@ -15,6 +16,7 @@ import com.reservario.reservation.infrastructure.ReplicaRepository
 import com.reservario.reservation.infrastructure.ReservationEventPublisher
 import com.reservario.reservation.infrastructure.ReservationEvents
 import com.reservario.reservation.infrastructure.ReservationRepository
+import com.reservario.reservation.infrastructure.SeatingStopRepository
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -345,6 +347,7 @@ class AvailabilityIT {
                 replica,
                 GuestRepository(jdbc),
                 ReservationEventPublisher(ReservationEvents(OutboxRepository(jdbc), clock), GuestRepository(jdbc)),
+                Doors(replica, ReservationRepository(jdbc), SeatingStopRepository(jdbc), transactions, clock),
                 transactions,
                 clock,
             )

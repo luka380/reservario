@@ -40,6 +40,12 @@ service ReservationService {
   rpc BlockTable (BlockTableRequest) returns (google.protobuf.Empty);
   rpc ReleaseBlock (ReleaseBlockRequest) returns (google.protobuf.Empty);
 
+  // For closing a restaurant for good. Nobody can be seated there for a minute, unless somebody
+  // is still sitting: then the answer says where, and nothing is stopped.
+  rpc StopSeating (StopSeatingRequest) returns (StopSeatingResponse);
+  // Takes StopSeating back, when the restaurant stays open after all.
+  rpc ResumeSeating (ResumeSeatingRequest) returns (google.protobuf.Empty);
+
   rpc UpsertGuest (UpsertGuestRequest) returns (Guest);
   rpc ListGuests (ListGuestsRequest) returns (ListGuestsResponse);
 }
@@ -239,6 +245,10 @@ message SeatWalkInRequest {
   int32 party_size = 3;
   string name = 4;                             // optional
 }
+message StopSeatingRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+message StopSeatingResponse { repeated string occupied_tables = 1; }
+message ResumeSeatingRequest { reservario.common.v1.Uuid restaurant_id = 1; }
+
 message ReinstateReservationRequest { reservario.common.v1.Uuid id = 1; }
 message NotifyTableReadyRequest { reservario.common.v1.Uuid id = 1; }
 

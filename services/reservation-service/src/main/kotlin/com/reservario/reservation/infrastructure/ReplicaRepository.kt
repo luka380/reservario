@@ -62,9 +62,25 @@ data class ReplicaDay(
 class ReplicaRepository(
     private val jdbc: JdbcClient,
 ) {
-    fun restaurant(id: UUID): ReplicaRestaurant? =
+    fun restaurant(id: UUID): ReplicaRestaurant? = find("SELECT * FROM rep_restaurant WHERE id = :id", id)
+
+    /**
+     * For a transaction that is about to add something here. News that the restaurant has closed
+     * waits for it, and then finds what was added. Nobody else waits.
+     */
+    fun restaurantForChange(id: UUID): ReplicaRestaurant? = find("SELECT * FROM rep_restaurant WHERE id = :id FOR SHARE", id)
+
+    /** Waits for everybody who is adding something at this restaurant, and keeps others from it. */
+    fun lockRestaurant(id: UUID) {
+        find("SELECT * FROM rep_restaurant WHERE id = :id FOR UPDATE", id)
+    }
+
+    private fun find(
+        query: String,
+        id: UUID,
+    ): ReplicaRestaurant? =
         jdbc
-            .sql("SELECT * FROM rep_restaurant WHERE id = :id")
+            .sql(query)
             .param("id", id)
             .query { rs, _ ->
                 ReplicaRestaurant(

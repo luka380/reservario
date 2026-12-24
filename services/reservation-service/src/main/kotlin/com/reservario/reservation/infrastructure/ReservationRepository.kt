@@ -393,6 +393,20 @@ class ReservationRepository(
             .query(::map)
             .list()
 
+    /** What the tables are called where a party is sitting. */
+    fun tablesSeatedAt(restaurantId: UUID): List<String> =
+        jdbc
+            .sql(
+                """
+                SELECT DISTINCT t.table_label FROM reservation r
+                JOIN reservation_table_unit t ON t.reservation_id = r.id
+                WHERE r.restaurant_id = :restaurant AND r.status = 'SEATED'
+                ORDER BY t.table_label
+                """.trimIndent(),
+            ).param("restaurant", restaurantId)
+            .query { rs, _ -> rs.getString("table_label") }
+            .list()
+
     fun listForGuestUser(
         userId: UUID,
         limit: Int,

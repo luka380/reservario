@@ -40,6 +40,7 @@ class ReservationLifecycleService(
     private val replica: ReplicaRepository,
     private val guests: GuestRepository,
     private val events: ReservationEventPublisher,
+    private val doors: Doors,
     transactions: TransactionTemplate,
     private val clock: Clock,
 ) {
@@ -60,6 +61,7 @@ class ReservationLifecycleService(
      */
     fun seat(id: UUID): Reservation =
         transactions.execute {
+            doors.requireOpen(reservations.require(id).restaurantId)
             val reservation = reservations.require(id)
             reservation.status.require(ReservationStatus.SEATED)
             val now = Instant.now(clock)
@@ -173,6 +175,9 @@ class ReservationLifecycleService(
     fun reinstate(id: UUID): Reservation =
         transactions.execute {
             val reservation = reservations.require(id)
+            if (replica.restaurantForChange(reservation.restaurantId)?.status == "RETIRED") {
+                throw DomainError.Conflict("Restoran je zauvek zatvoren")
+            }
             if (reservation.status != ReservationStatus.NO_SHOW) throw DomainError.Conflict("Rezervacija je ${reservation.status.label}")
             val now = Instant.now(clock)
             if (!reservation.endsAt.isAfter(now)) throw DomainError.Conflict("Termin je već prošao")

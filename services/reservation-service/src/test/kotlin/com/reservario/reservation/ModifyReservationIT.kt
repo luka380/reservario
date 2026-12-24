@@ -134,7 +134,15 @@ class ModifyReservationIT {
         val reservation = world.book(restaurant)
         val late = Clock.fixed(restaurant.seatingAt.plusSeconds(60), ZoneOffset.UTC)
         val lifecycle =
-            ReservationLifecycleService(world.reservations, world.replica, world.guests, world.events, world.transactions, late)
+            ReservationLifecycleService(
+                world.reservations,
+                world.replica,
+                world.guests,
+                world.events,
+                world.doors,
+                world.transactions,
+                late,
+            )
 
         assertFailsWith<DomainError.Conflict> {
             lifecycle.modify(reservation.id, ReservationChange(partySize = 3), byStaff = false, reservation.version)
