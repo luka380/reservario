@@ -1,5 +1,6 @@
 package com.reservario.gateway.web
 
+import com.reservario.platform.core.error.DomainError
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import java.io.File
 import kotlin.test.Test
@@ -32,6 +33,13 @@ class TranslationsTest {
         assertEquals("Obavezan", asked(null))
         assertEquals("Obavezan", asked("sr-Latn-RS,en;q=0.5"))
         assertEquals("Required", asked("en-GB,sr;q=0.8"))
+    }
+
+    @Test
+    fun `whatever is missing is named in English too`() {
+        val missing = DomainError.NotFound.MISSING.values + DomainError.NotFound("anything else", "1").message
+
+        assertEquals(emptyList(), missing.filter { translations.english(it) == null })
     }
 
     /** Read from the sources, so that a new message without English fails here and not in front of a guest. */

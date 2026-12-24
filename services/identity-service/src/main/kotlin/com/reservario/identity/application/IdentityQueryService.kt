@@ -59,7 +59,7 @@ class IdentityQueryService(
         users
             .findByEmail(email.trim().lowercase())
             ?.takeIf { it.emailVerified && it.status != UserStatus.DISABLED }
-            ?: throw DomainError.NotFound("user", "")
+            ?: throw DomainError.NotFound("account", "")
 
     /**
      * A caller that is already current gets `unchanged` and no payload, so services can poll

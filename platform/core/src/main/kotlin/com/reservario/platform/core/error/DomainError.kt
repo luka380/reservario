@@ -42,7 +42,30 @@ sealed class DomainError(
     class NotFound(
         entity: String,
         id: String,
-    ) : DomainError("NOT_FOUND", "Nije pronađeno", mapOf("entity" to entity, "id" to id))
+    ) : DomainError("NOT_FOUND", MISSING[entity] ?: "Nije pronađeno", mapOf("entity" to entity, "id" to id)) {
+        companion object {
+            /** What to say is missing. Anything a person would not know by name is just not found. */
+            val MISSING =
+                mapOf(
+                    "restaurant" to "Taj restoran ne postoji ili više nije dostupan",
+                    "reservation" to "Rezervacija nije pronađena",
+                    "account" to "Nema potvrđenog naloga sa tom adresom. Osoba prvo treba da se registruje i potvrdi email.",
+                    "user" to "Ta osoba nema nalog ili ga više nema",
+                    "staff member" to "Ta osoba nije među zaposlenima",
+                    "table" to "Sto nije pronađen",
+                    "area" to "Prostor nije pronađen",
+                    "menu item" to "Jelo nije pronađeno",
+                    "order line" to "Stavka nije pronađena",
+                    "bill" to "Račun nije pronađen",
+                    "receipt" to "Za ovaj račun nije izdat račun za gosta",
+                    "payment" to "Uplata nije pronađena",
+                    "session" to "Porudžbina za taj sto nije pronađena",
+                    "guest" to "Gost nije pronađen",
+                    "shift" to "Smena nije pronađena",
+                    "photo" to "Slika nije pronađena",
+                )
+        }
+    }
 
     /**
      * The caller is signed in but lacks the permission.
