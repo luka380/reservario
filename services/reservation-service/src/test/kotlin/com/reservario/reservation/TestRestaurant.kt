@@ -23,7 +23,7 @@ class TestRestaurant(
     val areaId: UUID = UUID.randomUUID()
     val seatingAt: Instant = date.atTime(19, 0).atZone(ZoneId.of(timezone)).toInstant()
 
-    private val units = mutableMapOf<String, UUID>()
+    val units = mutableMapOf<String, UUID>()
 
     fun unit(label: String): UUID = units.getValue(label)
 

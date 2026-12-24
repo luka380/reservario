@@ -13,23 +13,22 @@ import com.reservario.reservation.infrastructure.ReservationProtos
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Metadata
 import io.grpc.StatusException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import kotlin.system.measureTimeMillis
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -107,6 +106,7 @@ class BurstOfBookingsIT {
         assertEquals(0, doubleBookings())
     }
 
+    /** Somebody else has every table and does not finish, so a booking that is trying has to wait. */
     @Test
     fun `whoever only looks does not wait for those who book`() {
         val room = roomOf(10)
@@ -118,23 +118,41 @@ class BurstOfBookingsIT {
                 .setDate(ReservationProtos.date(room.date))
                 .build()
 
-        val slowest =
-            runBlocking {
-                val looking =
-                    async(Dispatchers.IO) {
-                        val times = mutableListOf<Long>()
-                        while (isActive && times.size < 40) {
-                            times += measureTimeMillis { client.listReservations(day, token) }
-                            delay(20)
-                        }
-                        times.max()
-                    }
-                repeat(4) { burst(room, 30) }
-                looking.await()
+        val booking = CoroutineScope(Dispatchers.IO)
+        val booked =
+            world.transactions.execute { held ->
+                takeEveryTable(room)
+                val all = booking.async { burst(room, 30) }
+                while (waitingForATable() < 4) Thread.sleep(20)
+
+                runBlocking { repeat(40) { client.listReservations(day, token) } }
+
+                assertTrue(all.isActive, "the bookings were still waiting while we looked")
+                held.setRollbackOnly()
+                all
             }
 
-        assertTrue(slowest < 1_000, "one look took $slowest ms")
+        assertTrue(runBlocking { booked.await() } > 0)
     }
+
+    private fun takeEveryTable(room: TestRestaurant) =
+        world.jdbc
+            .sql(
+                """
+                INSERT INTO table_occupancy (id, restaurant_id, table_unit_id, period, kind)
+                SELECT gen_random_uuid(), :restaurant, unit, tstzrange(:from, :to, '[)'), 'BLOCK' FROM unnest(:units) unit
+                """.trimIndent(),
+            ).param("restaurant", room.id)
+            .param("from", java.sql.Timestamp.from(room.seatingAt.minus(Duration.ofDays(1))))
+            .param("to", java.sql.Timestamp.from(room.seatingAt.plus(Duration.ofDays(1))))
+            .param("units", room.units.values.toTypedArray())
+            .update()
+
+    private fun waitingForATable(): Int =
+        world.jdbc
+            .sql("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            .query(Int::class.java)
+            .single()
 
     /** One wants the tables in this order and the other in that, so each would wait for the other. */
     @Test
