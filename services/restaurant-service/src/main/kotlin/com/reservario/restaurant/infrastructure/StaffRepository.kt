@@ -58,6 +58,18 @@ class StaffRepository(
             .param("position", staff.position)
             .update() > 0
 
+    /** Wherever this person works. */
+    fun rename(
+        userId: UUID,
+        displayName: String,
+    ) {
+        jdbc
+            .sql("UPDATE staff_member SET display_name = :name WHERE user_id = :user")
+            .param("name", displayName)
+            .param("user", userId)
+            .update()
+    }
+
     fun deactivate(
         restaurantId: UUID,
         staffId: UUID,
