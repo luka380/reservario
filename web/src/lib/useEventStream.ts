@@ -4,11 +4,14 @@ import { http, renewToken } from '@/api/client'
 import { sessionSnapshot } from '@/auth/session'
 import { language } from '@/i18n'
 
-export type StreamState = 'connecting' | 'live' | 'reconnecting'
+/** `delayed`: the page is connected, but nothing reaches the server to be passed on. */
+export type StreamState = 'connecting' | 'live' | 'delayed' | 'reconnecting'
 
 const LONGEST_WAIT = 30_000
 /** A connection that ends sooner than this counts as one that failed. */
 const BRIEF = 10_000
+/** How often to look for changes while nobody is telling us about them. */
+const LOOK_AGAIN = 10_000
 
 /**
  * Keeps a restaurant's screens up to date with what others do.
@@ -28,6 +31,7 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
     if (!restaurantId) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
+    let looking: ReturnType<typeof setInterval> | undefined
     let failures = 0
     let missed = false
 
@@ -37,20 +41,31 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
       if (keys.includes('restaurant')) void queryClient.invalidateQueries({ queryKey: ['restaurant'] })
     }
 
+    const heard = (state: 'live' | 'delayed') => {
+      clearInterval(looking)
+      if (state === 'delayed') looking = setInterval(() => forget([...SEATING, ...TILL]), LOOK_AGAIN)
+      setState(state)
+    }
+
     const connect = async () => {
       try {
         const body = await open(restaurantId, controller.signal)
         if (missed) forget(ALL_KEYS)
         missed = true
         const since = Date.now()
-        setState('live')
-        await readFrames(body, (event) => {
-          if (event) forget(staleAfter(event))
+        heard('live')
+        await readFrames(body, (event, data) => {
+          if (event === 'feed') {
+            const { live } = JSON.parse(data) as { live: boolean }
+            heard(live ? 'live' : 'delayed')
+            forget(ALL_KEYS)
+          } else if (event) forget(staleAfter(event))
         })
         failures = Date.now() - since < BRIEF ? failures + 1 : 0
       } catch {
         failures += 1
       }
+      clearInterval(looking)
       if (controller.signal.aborted) return
       setState('reconnecting')
       timer = setTimeout(() => void connect(), Math.min(1000 * 2 ** failures, LONGEST_WAIT))
@@ -60,6 +75,7 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
     return () => {
       controller.abort()
       clearTimeout(timer)
+      clearInterval(looking)
     }
   }, [restaurantId, queryClient])
 
@@ -79,8 +95,8 @@ async function open(restaurantId: string, signal: AbortSignal): Promise<Readable
   return response.body
 }
 
-/** Splits server-sent events out of the bytes, passing on each one's name. */
-export async function readFrames(body: ReadableStream<Uint8Array>, onEvent: (event: string | null) => void): Promise<void> {
+/** Splits server-sent events out of the bytes, passing on each one's name and what came with it. */
+export async function readFrames(body: ReadableStream<Uint8Array>, onEvent: (event: string | null, data: string) => void): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -91,8 +107,8 @@ export async function readFrames(body: ReadableStream<Uint8Array>, onEvent: (eve
     const blocks = buffer.split('\n\n')
     buffer = blocks.pop() ?? ''
     for (const block of blocks) {
-      const name = block.split('\n').find((line) => line.startsWith('event:'))
-      onEvent(name ? name.slice('event:'.length).trim() : null)
+      const field = (name: string) => block.split('\n').find((line) => line.startsWith(`${name}:`))?.slice(name.length + 1).trim()
+      onEvent(field('event') ?? null, field('data') ?? '')
     }
   }
 }

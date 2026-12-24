@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge, Button, ButtonLink, Empty, ErrorNotice, Page, Spinner } from '@/components/ui'
 import { instantOf, msOf } from '@/lib/dates'
 import { formatDay, formatTime, people, zoneDiffers } from '@/lib/format'
+import type { StreamState } from '@/lib/useEventStream'
 import { useHere } from '@/routes/here'
 import type { Reservation } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 import { FloorList, FloorPlanView, Legend } from './FloorPlanView'
@@ -37,6 +38,8 @@ export default function Floor() {
   const arrivals = reservations
     .filter((reservation) => reservation.status === 'CONFIRMED' && msOf(reservation.seatingAt) < now + AHEAD)
     .sort((a, b) => msOf(a.seatingAt) - msOf(b.seatingAt))
+  const later = reservations.filter((reservation) => reservation.status === 'CONFIRMED' && !arrivals.includes(reservation))
+  const nextAt = Math.min(...later.map((reservation) => msOf(reservation.seatingAt)))
   const open = reservations.find((reservation) => reservation.id?.value === openId)
   const toggle = (unitId: string) =>
     setSelected((before) => (before.includes(unitId) ? before.filter((other) => other !== unitId) : [...before, unitId]))
@@ -58,7 +61,7 @@ export default function Floor() {
       <section aria-label={t('floor.arrivals')} className="stack stack--tight">
         <h2 className="flush small dim">{t('floor.arrivals')}</h2>
         {arrivals.length === 0 ? (
-          <p className="dim flush">{t('floor.noArrivals')}</p>
+          <p className="dim flush">{later.length > 0 ? t('floor.laterArrivals', { time: formatTime(nextAt, timezone) }) : t('floor.noArrivals')}</p>
         ) : (
           <div className="rail">
             {arrivals.map((reservation) => (
@@ -133,11 +136,13 @@ function Arrival({ reservation, late, onOpen }: { reservation: Reservation; late
   )
 }
 
-function Live({ state }: { state: 'connecting' | 'live' | 'reconnecting' }) {
+const LIVE = { live: 'floor.live', delayed: 'floor.delayed', connecting: 'floor.reconnecting', reconnecting: 'floor.reconnecting' }
+
+function Live({ state }: { state: StreamState }) {
   const { t } = useTranslation()
   return (
     <span role="status" className={`small ${state === 'live' ? 'ok' : 'warn'}`}>
-      ● {t(state === 'live' ? 'floor.live' : 'floor.reconnecting')}
+      ● {t(LIVE[state])}
     </span>
   )
 }

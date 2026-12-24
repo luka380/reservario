@@ -22,6 +22,13 @@ describe('reading the live stream', () => {
     expect(frames).toEqual(['reservation.seated'])
   })
 
+  it('reads what came with an event', async () => {
+    const frames: unknown[] = []
+    await readFrames(streamOf('event:feed\ndata:{"live":false}\n\n'), (event, data) => frames.push([event, data]))
+
+    expect(frames).toEqual([['feed', '{"live":false}']])
+  })
+
   it('survives a frame arriving in pieces', async () => {
     // A network split mid-frame is ordinary; a parser that assumes whole frames per chunk
     // drops the event and the floor silently stops updating.

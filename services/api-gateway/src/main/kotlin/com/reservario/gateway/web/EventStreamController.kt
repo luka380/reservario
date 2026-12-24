@@ -1,5 +1,6 @@
 package com.reservario.gateway.web
 
+import com.reservario.gateway.events.FeedHealth
 import com.reservario.gateway.events.LiveEvents
 import com.reservario.gateway.security.EndedSessions
 import com.reservario.gateway.security.Permissions
@@ -25,6 +26,7 @@ import java.time.Instant
 @RequestMapping("/api/restaurants/{restaurantId}/events")
 class EventStreamController(
     private val events: LiveEvents,
+    private val feed: FeedHealth,
     private val permissions: Permissions,
     private val endedSessions: EndedSessions,
     private val clock: Clock,
@@ -48,6 +50,16 @@ class EventStreamController(
                     .build()
             }
 
+        // The connection to the page can be perfect while nothing arrives here to be sent on it.
+        val health =
+            feed.changes().map<ServerSentEvent<Any>> { live ->
+                ServerSentEvent
+                    .builder<Any>()
+                    .event(FEED)
+                    .data(mapOf("live" to live))
+                    .build()
+            }
+
         // A proxy that sees nothing for a minute will close the connection, and the browser
         // will not notice until it tries to use it. A comment every twenty seconds keeps the
         // pipe visibly alive without pretending anything happened.
@@ -61,15 +73,16 @@ class EventStreamController(
         // and a client cannot tell an open stream from one that never connected.
         val open = Flux.just(ServerSentEvent.builder<Any>().comment("connected").build())
 
-        // merge, not concat: all three are subscribed at once, so an event that lands while
+        // merge, not concat: all of them are subscribed at once, so an event that lands while
         // the greeting is being written is still delivered.
         //
         // It ends when the token does, so that somebody who has lost their role does not go on
         // watching. The page comes back with a new token.
-        return Flux.merge(open, live, heartbeat).takeUntilOther(over)
+        return Flux.merge(open, live, health, heartbeat).takeUntilOther(over)
     }
 
     private companion object {
         val HEARTBEAT: Duration = Duration.ofSeconds(20)
+        const val FEED = "feed"
     }
 }
