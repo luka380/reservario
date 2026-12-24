@@ -14,7 +14,10 @@ import com.reservario.restaurant.RestaurantWorld.Companion.refusal
 import com.reservario.restaurant.RestaurantWorld.House
 import io.grpc.Status
 import kotlinx.coroutines.runBlocking
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.util.UUID
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
@@ -203,7 +206,7 @@ class OpeningRestaurantIT : RestaurantServiceIT() {
                     .build()
 
             assertEquals("image/png", world.restaurants.getPhoto(request).contentType)
-            assertEquals(Status.Code.INVALID_ARGUMENT, refusal { addPhoto(house, "<script>".toByteArray()) })
+            assertEquals(Status.Code.INVALID_ARGUMENT, refusal { addPhoto(house, PNG.copyOf(8) + "<script>".toByteArray()) })
             assertEquals(Status.Code.PERMISSION_DENIED, refusal { addPhoto(house, PNG, house.tokenFor("SERVER")) })
 
             world.restaurants.retirePhoto(
@@ -234,6 +237,9 @@ class OpeningRestaurantIT : RestaurantServiceIT() {
     }
 
     private companion object {
-        val PNG = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0)
+        val PNG: ByteArray =
+            ByteArrayOutputStream()
+                .also { ImageIO.write(BufferedImage(8, 6, BufferedImage.TYPE_INT_RGB), "png", it) }
+                .toByteArray()
     }
 }
