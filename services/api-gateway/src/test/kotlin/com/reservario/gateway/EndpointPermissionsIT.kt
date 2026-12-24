@@ -138,7 +138,7 @@ class EndpointPermissionsIT {
             PUT    /api/restaurants/{restaurantId}/menu/{menuId}/sections  menu:manage
             DELETE /api/restaurants/{restaurantId}/menu/sections/{sectionId}  menu:manage
             PUT    /api/restaurants/{restaurantId}/menu/items  menu:manage
-            POST   /api/restaurants/{restaurantId}/menu/items/{itemId}/availability  menu:manage
+            POST   /api/restaurants/{restaurantId}/menu/items/{itemId}/availability  order:modify
             DELETE /api/restaurants/{restaurantId}/menu/items/{itemId}  menu:manage
             PUT    /api/restaurants/{restaurantId}/menu/price-lists  price:manage
             POST   /api/restaurants/{restaurantId}/menu/prices  price:manage

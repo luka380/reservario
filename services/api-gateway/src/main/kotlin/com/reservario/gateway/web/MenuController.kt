@@ -145,14 +145,14 @@ class MenuController(
         )
     }
 
-    /** The eighty-sixed dish: gone for tonight, back tomorrow. */
+    /** The eighty-sixed dish. Whoever takes the orders is the first to hear that it is gone. */
     @PostMapping("/items/{itemId}/availability")
     suspend fun setAvailability(
         @PathVariable restaurantId: String,
         @PathVariable itemId: String,
         @RequestParam available: Boolean,
     ): ResponseEntity<String> {
-        permissions.require("menu:manage", restaurantId)
+        permissions.require("order:modify", restaurantId)
         return json.ok(
             clients.menuService.setItemAvailability(
                 SetItemAvailabilityRequest
