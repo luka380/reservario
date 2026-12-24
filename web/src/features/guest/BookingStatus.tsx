@@ -9,7 +9,7 @@ import { restaurants } from '@/api/restaurants'
 import { useSession } from '@/auth/session'
 import { ReservationBadge } from '@/components/ReservationBadge'
 import { SlotPicker } from '@/components/SlotPicker'
-import { Button, ButtonLink, Confirm, ErrorNotice, Field, Loaded, NumberInput, Page, Panel, Sheet, Spinner } from '@/components/ui'
+import { Button, ButtonLink, Confirm, ErrorNotice, Field, Loaded, NumberInput, Page, Panel, Sheet } from '@/components/ui'
 import { addDays, instantOf, isoOf, msOf, todayIn } from '@/lib/dates'
 import { formatDateTime, formatTime, people, zoneDiffers } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
@@ -79,8 +79,11 @@ function Status({ found, contact }: { found: Reservation; contact: string }) {
   const justBooked = (useLocation().state as { justBooked?: boolean } | null)?.justBooked
   const now = useNow()
   const [asking, setAsking] = useState<'change' | 'cancel' | null>(null)
+  const { name, timezone, phone, takesBookings } = found.place!
+  // A hidden or closed restaurant has no page to ask. The booking says all that its guest needs.
   const place = useQuery({
     queryKey: ['restaurant', found.restaurantId!.value],
+    enabled: takesBookings,
     queryFn: () => restaurants.get(found.restaurantId!.value),
   })
   const store = (reservation: Reservation) => {
@@ -90,8 +93,6 @@ function Status({ found, contact }: { found: Reservation; contact: string }) {
   }
   const cancel = useMutation({ mutationFn: () => booking.cancel(found.id!.value, { contact }), onSuccess: store })
 
-  if (!place.data) return place.error ? <ErrorNotice error={place.error} onRetry={() => void place.refetch()} /> : <Spinner />
-  const { timezone, name, slug, phone } = place.data
   const open = found.status === 'CONFIRMED' && msOf(found.seatingAt) > now
 
   return (
@@ -130,21 +131,24 @@ function Status({ found, contact }: { found: Reservation; contact: string }) {
             </>
           )}
         </dl>
+        {open && !takesBookings && <p className="dim">{t(phone ? 'reservation.hiddenCall' : 'reservation.hidden', { phone })}</p>}
         {open ? (
           <div className="row row--end">
             <Button variant="danger" onClick={() => setAsking('cancel')}>
               {t('reservation.cancel')}
             </Button>
-            <Button variant="primary" onClick={() => setAsking('change')}>
-              {t('reservation.change')}
-            </Button>
+            {place.data && (
+              <Button variant="primary" onClick={() => setAsking('change')}>
+                {t('reservation.change')}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="row row--between">
             <span className="dim">
               {found.status === 'CONFIRMED' && (phone ? t('reservation.callUs', { phone }) : t('reservation.started'))}
             </span>
-            <ButtonLink to={`/r/${slug}/rezervacija`}>{t('reservation.bookAgain')}</ButtonLink>
+            {place.data && <ButtonLink to={`/r/${place.data.slug}/rezervacija`}>{t('reservation.bookAgain')}</ButtonLink>}
           </div>
         )}
       </Panel>
@@ -161,7 +165,9 @@ function Status({ found, contact }: { found: Reservation; contact: string }) {
           <p className="flush">{t('reservation.cancelBody', { restaurant: name })}</p>
         </Confirm>
       )}
-      {asking === 'change' && <Change found={found} place={place.data} contact={contact} onChanged={store} onClose={() => setAsking(null)} />}
+      {asking === 'change' && place.data && (
+        <Change found={found} place={place.data} contact={contact} onChanged={store} onClose={() => setAsking(null)} />
+      )}
     </>
   )
 }

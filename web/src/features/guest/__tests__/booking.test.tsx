@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import BookingFlow from '../BookingFlow'
 import BookingStatus from '../BookingStatus'
+import MyReservations from '../MyReservations'
 import { useSession } from '@/auth/session'
 import { formatTime } from '@/lib/format'
 import { fakeApi } from '@/test/api'
@@ -20,6 +21,7 @@ const BOOKED = {
   id: { value: 'b1' },
   code: 'RES-ABC123',
   restaurantId: { value: 'r1' },
+  place: { name: RESTAURANT.name, timezone: RESTAURANT.timezone, phone: '011 324 7501', takesBookings: true },
   seatingAt: FIRST,
   endsAt: hoursFromNow(26),
   businessDate: { year: 2026, month: 9, day: 12 },
@@ -47,6 +49,7 @@ const app = (
   <Routes>
     <Route path="/r/:slug/rezervacija" element={<BookingFlow />} />
     <Route path="/rezervacija/:code" element={<BookingStatus />} />
+    <Route path="/moje-rezervacije" element={<MyReservations />} />
     <Route path="*" element={null} />
   </Routes>
 )
@@ -187,6 +190,42 @@ describe('coming back to a booking', () => {
     renderAt('/rezervacija/RES-ABC123', app)
 
     expect(await screen.findByText('Pukla je cev u kuhinji')).toBeInTheDocument()
+  })
+
+  describe('at a restaurant that has been hidden since', () => {
+    const HIDDEN = { ...BOOKED, place: { ...BOOKED.place, takesBookings: false } }
+    const gone = () => problem(404, 'NOT_FOUND', 'Taj restoran ne postoji ili više nije dostupan')
+
+    it('can still be read and cancelled, but not moved', async () => {
+      const calls = api({
+        'GET /restaurants/r1': gone,
+        'POST /reservations/lookup': () => HIDDEN,
+        'POST /reservations/b1/cancel': () => ({ ...HIDDEN, status: 'CANCELLED', cancelReason: 'Restoran je zauvek zatvoren.' }),
+      })
+      renderAt('/rezervacija/RES-ABC123', app)
+      await userEvent.type(await screen.findByLabelText(/Telefon ili e-adresa/), '4567')
+      await userEvent.click(screen.getByRole('button', { name: 'Prikaži rezervaciju' }))
+
+      expect(await screen.findByRole('heading', { name: RESTAURANT.name })).toBeInTheDocument()
+      expect(screen.getByText(/pozovite 011 324 7501/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Promeni rezervaciju' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Otkaži rezervaciju' }))
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Otkaži rezervaciju' }))
+
+      expect(await screen.findByText('Restoran je zauvek zatvoren.')).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Rezerviši ponovo' })).toBeNull()
+      expect(calls.some((call) => call.url === '/restaurants/r1')).toBe(false)
+    })
+
+    it('has its name and time in the list', async () => {
+      api({ 'GET /restaurants/r1': gone, 'GET /me/reservations': () => ({ reservations: [HIDDEN] }) })
+      signInAs({ roles: ['CUSTOMER'] })
+      renderAt('/moje-rezervacije', app)
+
+      const row = await screen.findByRole('link', { name: /RES-ABC123/ })
+      expect(row).toHaveTextContent(RESTAURANT.name)
+      expect(row).toHaveTextContent(clock(FIRST))
+    })
   })
 
   it('is cancelled only after asking', async () => {

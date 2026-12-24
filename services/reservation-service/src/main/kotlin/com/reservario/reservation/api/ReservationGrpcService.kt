@@ -39,6 +39,8 @@ import com.reservario.reservation.domain.Reservation
 import com.reservario.reservation.domain.ReservationStatus
 import com.reservario.reservation.infrastructure.GuestRepository
 import com.reservario.reservation.infrastructure.HoldStore
+import com.reservario.reservation.infrastructure.ReplicaRepository
+import com.reservario.reservation.infrastructure.ReplicaRestaurant
 import com.reservario.reservation.infrastructure.ReservationProtos
 import com.reservario.reservation.infrastructure.ReservationProtos.toLocalDateOrNull
 import com.reservario.reservation.infrastructure.ReservationProtos.toUuidOrNull
@@ -61,6 +63,7 @@ class ReservationGrpcService(
     private val guests: GuestRepository,
     private val guestBook: GuestBook,
     private val lookup: BookingLookup,
+    private val replica: ReplicaRepository,
     private val permissions: PermissionEvaluator,
     private val caller: CallerResolver,
     private val holds: HoldStore,
@@ -137,7 +140,10 @@ class ReservationGrpcService(
 
     /** Open to anyone, which is why it takes proof and counts the wrong guesses. */
     override suspend fun lookupReservation(request: LookupReservationRequest): ProtoReservation =
-        mapDomainErrors { ReservationProtos.reservationForGuest(lookup.find(request.code, request.contact)) }
+        mapDomainErrors {
+            val found = lookup.find(request.code, request.contact)
+            ReservationProtos.reservationForGuest(found).at(replica.restaurant(found.restaurantId))
+        }
 
     override suspend fun listReservations(request: ListReservationsRequest): ListReservationsResponse =
         mapDomainErrors {
@@ -402,14 +408,20 @@ class ReservationGrpcService(
                 actor != null && permissions.has(actor, "reservation:read", restaurant)
             }
         val guestById = guests.findAll(found.filter { it.restaurantId in staffAt }.mapNotNull { it.guestId }.distinct())
+        val places = found.map { it.restaurantId }.distinct().associateWith(replica::restaurant)
         return found.map { reservation ->
-            if (reservation.restaurantId in staffAt) {
-                ReservationProtos.reservation(reservation, guestById[reservation.guestId])
-            } else {
-                ReservationProtos.reservationForGuest(reservation)
-            }
+            val seen =
+                if (reservation.restaurantId in staffAt) {
+                    ReservationProtos.reservation(reservation, guestById[reservation.guestId])
+                } else {
+                    ReservationProtos.reservationForGuest(reservation)
+                }
+            seen.at(places[reservation.restaurantId])
         }
     }
+
+    private fun ProtoReservation.at(restaurant: ReplicaRestaurant?): ProtoReservation =
+        if (restaurant == null) this else toBuilder().setPlace(ReservationProtos.place(restaurant)).build()
 
     private fun toProto(reservation: Reservation): ProtoReservation = toProtos(listOf(reservation)).single()
 

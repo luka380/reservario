@@ -15,6 +15,7 @@ import com.reservario.contracts.common.v1.BusinessDate as ProtoDate
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
 import com.reservario.contracts.reservation.v1.AvailabilityOffer as ProtoOffer
 import com.reservario.contracts.reservation.v1.Guest as ProtoGuest
+import com.reservario.contracts.reservation.v1.Place as ProtoPlace
 import com.reservario.contracts.reservation.v1.Reservation as ProtoReservation
 
 object ReservationProtos {
@@ -61,6 +62,15 @@ object ReservationProtos {
             .setSeats(offer.seats)
             .setAreaName(offer.areaName)
             .setRequiresMerge(offer.requiresMerge)
+            .build()
+
+    fun place(restaurant: ReplicaRestaurant): ProtoPlace =
+        ProtoPlace
+            .newBuilder()
+            .setName(restaurant.name)
+            .setTimezone(restaurant.timezone)
+            .setPhone(restaurant.phone.orEmpty())
+            .setTakesBookings(restaurant.takesBookings)
             .build()
 
     /** Without the staff's note, or the guest record with its tags, note and no-show count. */

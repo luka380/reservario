@@ -137,6 +137,15 @@ message Guest {
   int32 no_show_count = 9;
 }
 
+// Where a booking is. It comes with the booking, because the restaurant's own page is closed to
+// guests once the restaurant is hidden or gone, and their bookings there are not.
+message Place {
+  string name = 1;
+  string timezone = 2;
+  string phone = 3;
+  bool takes_bookings = 4;
+}
+
 message Reservation {
   reservario.common.v1.Uuid id = 1;
   reservario.common.v1.Uuid restaurant_id = 2;
@@ -163,6 +172,7 @@ message Reservation {
   string cancel_reason = 23;             // as given by whoever cancelled it, for the guest to read
   google.protobuf.Timestamp seated_at = 24;
   google.protobuf.Timestamp held_until = 25;   // until when the tables are theirs, once they are seated
+  Place place = 26;                      // in answers, not in events
 }
 
 message CreateReservationRequest {

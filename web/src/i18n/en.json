@@ -188,6 +188,8 @@
     "bookAgain": "Book again",
     "callUs": "For help, call {{phone}}.",
     "started": "This booking has already started, so it can no longer be changed here.",
+    "hidden": "The restaurant is not taking bookings at the moment, so here you can only cancel.",
+    "hiddenCall": "The restaurant is not taking bookings at the moment, so here you can only cancel. For anything else, call {{phone}}.",
     "change": "Change booking",
     "newTime": "New time",
     "saveChange": "Save the change",

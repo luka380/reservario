@@ -20,7 +20,10 @@ data class ReplicaRestaurant(
     val minPartySize: Int,
     val maxPartySize: Int,
     val status: String,
-)
+    val phone: String?,
+) {
+    val takesBookings get() = status == "ACTIVE"
+}
 
 data class ReplicaWindow(
     val name: String,
@@ -72,6 +75,7 @@ class ReplicaRepository(
                     minPartySize = rs.getInt("min_party_size"),
                     maxPartySize = rs.getInt("max_party_size"),
                     status = rs.getString("status"),
+                    phone = rs.getString("phone"),
                 )
             }.optional()
             .orElse(null)

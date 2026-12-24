@@ -63,7 +63,7 @@ class AvailabilityProjector(
                 restaurantId = restaurantId,
                 date = date,
                 timezone = restaurant.timezone,
-                open = day?.status == "OPEN" && restaurant.status == "ACTIVE",
+                open = day?.status == "OPEN" && restaurant.takesBookings,
                 generatedAt = Instant.now(),
                 windows =
                     day?.windows.orEmpty().map {

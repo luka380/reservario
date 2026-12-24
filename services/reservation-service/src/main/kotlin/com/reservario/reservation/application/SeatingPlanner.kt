@@ -110,7 +110,7 @@ class SeatingPlanner(
 
     fun openRestaurant(id: UUID): ReplicaRestaurant {
         val restaurant = replica.restaurant(id) ?: throw DomainError.NotFound("restaurant", id.toString())
-        if (restaurant.status != "ACTIVE") throw DomainError.Conflict("Restoran trenutno ne prima rezervacije")
+        if (!restaurant.takesBookings) throw DomainError.Conflict("Restoran trenutno ne prima rezervacije")
         return restaurant
     }
 

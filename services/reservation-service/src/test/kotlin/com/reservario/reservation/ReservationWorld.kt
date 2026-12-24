@@ -107,6 +107,7 @@ class ReservationWorld(
             guests,
             GuestBook(guests, events, transactions),
             BookingLookup(reservations, LookupAttemptRepository(jdbc), clock),
+            replica,
             PermissionEvaluator(catalog),
             CallerResolver(JwtVerifier(TestTokens.jwkSource)),
             holds,

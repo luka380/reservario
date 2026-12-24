@@ -30,13 +30,13 @@ class ReplicaWriter(
             .sql(
                 """
                 INSERT INTO rep_restaurant (id, name, timezone, currency, booking_horizon_days,
-                                            min_party_size, max_party_size, status, updated_at)
-                VALUES (:id, :name, :tz, :currency, :horizon, :minParty, :maxParty, :status, now())
+                                            min_party_size, max_party_size, status, phone, updated_at)
+                VALUES (:id, :name, :tz, :currency, :horizon, :minParty, :maxParty, :status, :phone, now())
                 ON CONFLICT (id) DO UPDATE
                 SET name = excluded.name, timezone = excluded.timezone, currency = excluded.currency,
                     booking_horizon_days = excluded.booking_horizon_days,
                     min_party_size = excluded.min_party_size, max_party_size = excluded.max_party_size,
-                    status = excluded.status, updated_at = now()
+                    status = excluded.status, phone = excluded.phone, updated_at = now()
                 """.trimIndent(),
             ).param("id", uuid(restaurant.id.value))
             .param("name", restaurant.name)
@@ -46,6 +46,7 @@ class ReplicaWriter(
             .param("minParty", restaurant.minPartySize.takeIf { it > 0 } ?: 1)
             .param("maxParty", restaurant.maxPartySize.takeIf { it > 0 } ?: DEFAULT_MAX_PARTY)
             .param("status", restaurant.status.ifBlank { "ACTIVE" })
+            .param("phone", restaurant.phone.ifBlank { null })
             .update()
     }
 

@@ -188,6 +188,8 @@
     "bookAgain": "Rezerviši ponovo",
     "callUs": "Za pomoć pozovite {{phone}}.",
     "started": "Termin je već počeo, pa se ovde više ne može menjati.",
+    "hidden": "Restoran trenutno ne prima rezervacije, pa se termin ovde može samo otkazati.",
+    "hiddenCall": "Restoran trenutno ne prima rezervacije, pa se termin ovde može samo otkazati. Za ostalo pozovite {{phone}}.",
     "change": "Promeni rezervaciju",
     "newTime": "Novo vreme",
     "saveChange": "Sačuvaj izmenu",

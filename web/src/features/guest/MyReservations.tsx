@@ -1,14 +1,12 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { booking } from '@/api/booking'
-import { restaurants } from '@/api/restaurants'
 import { ReservationBadge } from '@/components/ReservationBadge'
 import { ButtonLink, Empty, Loaded, Page } from '@/components/ui'
 import { instantOf, msOf } from '@/lib/dates'
 import { formatDateTime, people } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
-import type { Restaurant } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
 import type { Reservation } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 
 export default function MyReservations() {
@@ -36,11 +34,6 @@ export default function MyReservations() {
 function Bookings({ reservations }: { reservations: Reservation[] }) {
   const { t } = useTranslation()
   const now = useNow()
-  const ids = [...new Set(reservations.map((reservation) => reservation.restaurantId!.value))]
-  const places = useQueries({
-    queries: ids.map((id) => ({ queryKey: ['restaurant', id], staleTime: 60_000, queryFn: () => restaurants.get(id) })),
-    combine: (results) => new Map(results.flatMap(({ data }) => (data ? [[data.id!.value, data] as const] : []))),
-  })
   const ahead = (reservation: Reservation) =>
     reservation.status === 'SEATED' || (reservation.status === 'CONFIRMED' && msOf(reservation.endsAt) > now)
   const upcoming = reservations.filter(ahead).sort((a, b) => msOf(a.seatingAt) - msOf(b.seatingAt))
@@ -57,7 +50,7 @@ function Bookings({ reservations }: { reservations: Reservation[] }) {
           <section key={title} className="stack">
             <h2 className="flush large">{title}</h2>
             {list.map((reservation) => (
-              <Row key={reservation.code} reservation={reservation} place={places.get(reservation.restaurantId!.value)} />
+              <Row key={reservation.code} reservation={reservation} />
             ))}
           </section>
         ))}
@@ -65,13 +58,14 @@ function Bookings({ reservations }: { reservations: Reservation[] }) {
   )
 }
 
-function Row({ reservation, place }: { reservation: Reservation; place: Restaurant | undefined }) {
+function Row({ reservation }: { reservation: Reservation }) {
+  const place = reservation.place!
   return (
     <Link className="panel row row--between" to={`/rezervacija/${reservation.code}`}>
       <div>
-        <strong>{place?.name ?? '…'}</strong>
+        <strong>{place.name}</strong>
         <div className="dim">
-          {place && formatDateTime(instantOf(reservation.seatingAt), place.timezone)} · {people(reservation.partySize)}
+          {formatDateTime(instantOf(reservation.seatingAt), place.timezone)} · {people(reservation.partySize)}
         </div>
       </div>
       <div className="row">
