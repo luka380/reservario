@@ -6,7 +6,6 @@ import com.reservario.ordering.infrastructure.DayTakings
 import com.reservario.ordering.infrastructure.HouseReplica
 import com.reservario.ordering.infrastructure.ItemSales
 import com.reservario.ordering.infrastructure.MethodTakings
-import com.reservario.ordering.infrastructure.ReportPeriod
 import com.reservario.ordering.infrastructure.ReportRepository
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
@@ -41,7 +40,7 @@ class ReportAppService(
         requireField(!to.isBefore(from), "to", "Kraj je pre početka")
         requireField(ChronoUnit.DAYS.between(from, to) < MAX_DAYS, "to", "Izveštaj obuhvata najviše $MAX_DAYS dana")
         val house = houses.house(restaurantId)
-        val period = ReportPeriod(from, to, house.timezone)
+        val period = houses.businessDays(restaurantId, from, to)
         val busy = reports.days(restaurantId, period).associateBy { it.date }
         return Takings(
             currency = house.currency,

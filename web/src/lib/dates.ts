@@ -28,6 +28,36 @@ export function addDays(date: IsoDate, days: number): IsoDate {
   return noon.toISOString().slice(0, 10)
 }
 
+/** When the first service of a day opens and the last one closes, in milliseconds. Neither, on a day that is closed. */
+export interface DayHours {
+  opensAt?: number
+  closesAt?: number
+}
+
+/** The hours of the days a restaurant has published, by date. */
+export type HoursByDate = Map<IsoDate, DayHours>
+
+const TURN_OF_THE_DAY = '05:00'
+
+/**
+ * When business day [date] begins, and the one before it ends: at five in the morning, later when
+ * last night is still going on, earlier when the new day has already opened. Before the first day
+ * that was published there was no last night. The services go by the same rule, in `RestaurantClock`.
+ */
+export function startOfBusiness(date: IsoDate, hours: HoursByDate, timezone: string): number {
+  const lastNight = hours.get(addDays(date, -1))
+  if (!lastNight) return instantAt(date, '00:00', timezone).getTime()
+  const turn = instantAt(date, TURN_OF_THE_DAY, timezone).getTime()
+  const opened = Math.min(turn, hours.get(date)?.opensAt ?? turn)
+  return Math.max(opened, lastNight.closesAt ?? opened)
+}
+
+/** The evening a moment belongs to. After midnight that is not the date on the calendar. */
+export function businessDateAt(moment: number, hours: HoursByDate, timezone: string): IsoDate {
+  const date = todayIn(timezone, moment)
+  return moment < startOfBusiness(date, hours, timezone) ? addDays(date, -1) : date
+}
+
 /** 0 is Monday, as in a schedule rule's weekday mask. */
 export const weekdayOf = (date: IsoDate): number => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7
 

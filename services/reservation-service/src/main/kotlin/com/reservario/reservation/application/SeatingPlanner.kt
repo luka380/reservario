@@ -1,6 +1,7 @@
 package com.reservario.reservation.application
 
 import com.reservario.platform.core.error.DomainError
+import com.reservario.platform.core.time.DayHours
 import com.reservario.platform.core.time.RestaurantClock
 import com.reservario.reservation.domain.BookableUnit
 import com.reservario.reservation.domain.OfferBuilder
@@ -94,17 +95,18 @@ class SeatingPlanner(
         }
     }
 
-    /** The evening a moment belongs to: a service still running from the day before, or the day itself. */
+    /** The evening a moment belongs to, which is not always the date on the calendar. */
     fun serviceDate(
         restaurantId: UUID,
         at: Instant,
         zone: ZoneId,
-    ): LocalDate {
-        val today = at.atZone(zone).toLocalDate()
-        val yesterday = replica.day(restaurantId, today.minusDays(1))
-        val stillServing = yesterday?.windows.orEmpty().any { it.toService().seatsAt(at) }
-        return if (yesterday?.status == "OPEN" && stillServing) today.minusDays(1) else today
-    }
+    ): LocalDate =
+        RestaurantClock(zone).businessDateOf(at) { date ->
+            replica.day(restaurantId, date)?.let { day ->
+                val windows = day.windows.takeIf { day.status == "OPEN" }.orEmpty()
+                DayHours(windows.minOfOrNull { it.opensAt }, windows.maxOfOrNull { it.closesAt })
+            }
+        }
 
     fun openRestaurant(id: UUID): ReplicaRestaurant {
         val restaurant = replica.restaurant(id) ?: throw DomainError.NotFound("restaurant", id.toString())
@@ -129,8 +131,8 @@ class SeatingPlanner(
         horizonDays: Int,
     ) {
         val now = Instant.now(clock)
-        val today = restaurantClock.businessDateOf(now)
-        val date = restaurantClock.businessDateOf(request.seatingAt)
+        val today = restaurantClock.dateOf(now)
+        val date = restaurantClock.dateOf(request.seatingAt)
         if (date.isBefore(today) || (!request.byStaff && request.seatingAt.isBefore(now))) {
             throw DomainError.Invalid("seatingAt", "Izabrano vreme je prošlo")
         }
@@ -146,7 +148,7 @@ class SeatingPlanner(
         request: SeatingRequest,
         restaurantClock: RestaurantClock,
     ): Pair<ReplicaDay, ServiceWindow>? {
-        val date = restaurantClock.businessDateOf(request.seatingAt)
+        val date = restaurantClock.dateOf(request.seatingAt)
         return listOf(date.minusDays(1), date)
             .asSequence()
             .mapNotNull { replica.day(request.restaurantId, it) }

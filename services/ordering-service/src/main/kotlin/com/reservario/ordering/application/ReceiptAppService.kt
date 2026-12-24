@@ -7,7 +7,6 @@ import com.reservario.ordering.infrastructure.House
 import com.reservario.ordering.infrastructure.HouseReplica
 import com.reservario.ordering.infrastructure.OrderingEventPublisher
 import com.reservario.ordering.infrastructure.PaymentRow
-import com.reservario.ordering.infrastructure.ReportPeriod
 import com.reservario.ordering.infrastructure.ReceiptRow
 import com.reservario.ordering.infrastructure.ReceiptSummary
 import com.reservario.ordering.infrastructure.Session
@@ -85,7 +84,7 @@ class ReceiptAppService(
         date: LocalDate,
     ): List<ReceiptSummary> {
         permissions.require(caller, "receipt:issue", restaurantId)
-        return bills.receiptsIssued(restaurantId, ReportPeriod(date, date, houses.house(restaurantId).timezone))
+        return bills.receiptsIssued(restaurantId, houses.businessDays(restaurantId, date, date))
     }
 
     private fun storedReceipt(billId: UUID): ReceiptRow =

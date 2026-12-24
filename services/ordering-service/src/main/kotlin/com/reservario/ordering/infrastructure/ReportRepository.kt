@@ -6,7 +6,6 @@ import java.math.BigDecimal
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.UUID
 
 data class DayTakings(
@@ -27,14 +26,19 @@ data class ItemSales(
     val amount: BigDecimal,
 )
 
-/** Whole days by the restaurant's own clock. */
+/** One evening's work, which begins and ends when the restaurant's day does and not at midnight. */
+data class BusinessDay(
+    val date: LocalDate,
+    val start: Instant,
+    val end: Instant,
+)
+
+/** Business days that follow one another. */
 data class ReportPeriod(
-    val from: LocalDate,
-    val to: LocalDate,
-    val zone: ZoneId,
+    val days: List<BusinessDay>,
 ) {
-    val start: Instant get() = from.atStartOfDay(zone).toInstant()
-    val end: Instant get() = to.plusDays(1).atStartOfDay(zone).toInstant()
+    val start: Instant get() = days.first().start
+    val end: Instant get() = days.last().end
 }
 
 @Repository
@@ -49,19 +53,23 @@ class ReportRepository(
         jdbc
             .sql(
                 """
-                WITH payers AS (
-                    SELECT (first.at AT TIME ZONE :zone)::date AS day, count(*) AS sessions, sum(s.guest_count) AS guests
+                WITH evening AS (
+                    SELECT * FROM unnest(CAST(:dates AS date[]), CAST(:starts AS timestamptz[]), CAST(:ends AS timestamptz[]))
+                        AS e(day, starts, ends)
+                ), payers AS (
+                    SELECT e.day, count(*) AS sessions, sum(s.guest_count) AS guests
                     FROM table_session s
                     JOIN LATERAL (
                         SELECT min(p.created_at) AS at
                         FROM payment p JOIN bill b ON b.id = p.bill_id
                         WHERE b.session_id = s.id
-                    ) first ON first.at >= :start AND first.at < :end
+                    ) first ON true
+                    JOIN evening e ON first.at >= e.starts AND first.at < e.ends
                     WHERE s.restaurant_id = :restaurant
                     GROUP BY 1
                 ), paid AS (
-                    SELECT (m.at AT TIME ZONE :zone)::date AS day, sum(m.amount) AS revenue
-                    FROM (${moneyMoved()}) m
+                    SELECT e.day, sum(m.amount) AS revenue
+                    FROM (${moneyMoved()}) m JOIN evening e ON m.at >= e.starts AND m.at < e.ends
                     GROUP BY 1
                 )
                 SELECT coalesce(payers.day, paid.day) AS day, coalesce(sessions, 0) AS sessions,
@@ -69,7 +77,9 @@ class ReportRepository(
                 FROM payers FULL JOIN paid ON paid.day = payers.day
                 """.trimIndent(),
             ).param("restaurant", restaurantId)
-            .param("zone", period.zone.id)
+            .param("dates", array(period.days) { it.date })
+            .param("starts", array(period.days) { it.start })
+            .param("ends", array(period.days) { it.end })
             .param("start", Timestamp.from(period.start))
             .param("end", Timestamp.from(period.end))
             .query { rs, _ ->
@@ -80,6 +90,12 @@ class ReportRepository(
                     revenue = rs.getBigDecimal("revenue"),
                 )
             }.list()
+
+    /** A PostgreSQL array as text, which the driver passes on without having to know its type. */
+    private fun array(
+        days: List<BusinessDay>,
+        part: (BusinessDay) -> Any,
+    ): String = days.joinToString(",", "{", "}") { part(it).toString() }
 
     fun methods(
         restaurantId: UUID,
@@ -111,7 +127,11 @@ class ReportRepository(
         WHERE s.restaurant_id = :restaurant AND r.created_at >= :start AND r.created_at < :end
         """.trimIndent()
 
-    /** What was ordered, at what it was charged before any discount. */
+    /**
+     * What was sold, at what it was charged before any discount.
+     *
+     * Counted once its bill is paid, like the rest of the day's money, and on the evening it was.
+     */
     fun bestSellers(
         restaurantId: UUID,
         period: ReportPeriod,
@@ -120,16 +140,17 @@ class ReportRepository(
         jdbc
             .sql(
                 """
-                SELECT l.item_name, sum(l.quantity) AS quantity,
-                       round(sum(l.quantity * (l.unit_price + coalesce(extras.amount, 0))), 2) AS amount
-                FROM order_line l
-                JOIN pos_order o ON o.id = l.order_id
-                JOIN table_session s ON s.id = o.session_id
+                SELECT l.item_name, sum(bl.quantity_share) AS quantity,
+                       sum(coalesce(bl.gross, round(bl.quantity_share * (l.unit_price + coalesce(extras.amount, 0)), 2))) AS amount
+                FROM bill b
+                JOIN table_session s ON s.id = b.session_id
+                JOIN bill_line bl ON bl.bill_id = b.id
+                JOIN order_line l ON l.id = bl.order_line_id
                 LEFT JOIN LATERAL (
                     SELECT sum(price_delta) AS amount FROM order_line_modifier WHERE order_line_id = l.id
                 ) extras ON true
-                WHERE s.restaurant_id = :restaurant AND l.status <> 'VOID'
-                  AND s.opened_at >= :start AND s.opened_at < :end
+                WHERE s.restaurant_id = :restaurant AND b.status = 'SETTLED' AND l.status <> 'VOID'
+                  AND b.settled_at >= :start AND b.settled_at < :end
                 GROUP BY l.item_name ORDER BY quantity DESC, l.item_name LIMIT :limit
                 """.trimIndent(),
             ).param("restaurant", restaurantId)

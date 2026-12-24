@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { timeline } from '@/api/history'
+import { schedules } from '@/api/schedules'
 import { staff } from '@/api/staff'
 import { Entries } from '@/components/TimelineOf'
 import { Button, Empty, ErrorNotice, Field, Page, Panel, Spinner } from '@/components/ui'
-import { addDays, instantAt } from '@/lib/dates'
-import { useHere } from '@/routes/here'
+import { addDays, startOfBusiness, type IsoDate } from '@/lib/dates'
+import { hoursOf, useHere } from '@/routes/here'
 
 const STREAMS = ['RESERVATION', 'TABLE', 'SCHEDULE', 'ORDER', 'SESSION', 'SHIFT', 'RESTAURANT', 'USER']
 const NOTHING = { text: '', streamType: '', actorUserId: '', from: '', to: '' }
@@ -18,16 +19,21 @@ export default function History() {
   const [form, setForm] = useState(NOTHING)
   const [filter, setFilter] = useState(NOTHING)
   const people = useQuery({ queryKey: ['staff', id, true], queryFn: () => staff.list(id, true) })
+  // An evening goes on past midnight here too, as it does for its takings.
+  const beginning = async (date: IsoDate) => {
+    const { days } = await schedules.days(id, addDays(date, -1), date)
+    return new Date(startOfBusiness(date, hoursOf(days), timezone)).toISOString()
+  }
   const pages = useInfiniteQuery({
     queryKey: ['timeline', id, 'search', filter],
     initialPageParam: '',
-    queryFn: ({ pageParam }) =>
+    queryFn: async ({ pageParam }) =>
       timeline.search(id, {
         text: filter.text || undefined,
         streamType: filter.streamType || undefined,
         actorUserId: filter.actorUserId || undefined,
-        from: filter.from ? instantAt(filter.from, '00:00', timezone).toISOString() : undefined,
-        to: filter.to ? instantAt(addDays(filter.to, 1), '00:00', timezone).toISOString() : undefined,
+        from: filter.from ? await beginning(filter.from) : undefined,
+        to: filter.to ? await beginning(addDays(filter.to, 1)) : undefined,
         cursor: pageParam || undefined,
       }),
     getNextPageParam: (last) => last.page?.nextCursor || undefined,

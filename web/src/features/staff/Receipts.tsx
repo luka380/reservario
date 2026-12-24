@@ -3,17 +3,18 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { pos } from '@/api/pos'
 import { Badge, Button, ButtonLink, Empty, Field, Loaded, Page, Panel } from '@/components/ui'
-import { instantOf, todayIn } from '@/lib/dates'
+import { instantOf, type IsoDate } from '@/lib/dates'
 import { formatDay, formatMoney, formatTime, minorOf, money } from '@/lib/format'
-import { useHere } from '@/routes/here'
+import { useHere, useServiceDate } from '@/routes/here'
 import { ReceiptSheet } from './ReceiptSheet'
 
 /** The receipts of a day, for finding one again or giving money back. */
 export default function Receipts() {
   const { t } = useTranslation()
   const { id, slug, timezone, currency, can } = useHere()
-  const today = todayIn(timezone)
-  const [date, setDate] = useState(today)
+  const today = useServiceDate()
+  const [chosen, setDate] = useState<IsoDate | null>(null)
+  const date = chosen ?? today
   const [billId, setBillId] = useState<string | null>(null)
   const receipts = useQuery({ queryKey: ['receipts', id, date], queryFn: () => pos.receiptsOf(id, date) })
 

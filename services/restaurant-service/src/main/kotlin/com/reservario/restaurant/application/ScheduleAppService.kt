@@ -2,6 +2,7 @@ package com.reservario.restaurant.application
 
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.sql.ConstraintViolations
+import com.reservario.platform.core.time.DayHours
 import com.reservario.platform.core.time.RestaurantClock
 import com.reservario.platform.security.AccessToken
 import com.reservario.platform.security.PermissionEvaluator
@@ -376,7 +377,7 @@ class ScheduleAppService(
     /**
      * A staff edit, restricted to the day the restaurant is working on by its own clock.
      *
-     * After midnight that is still yesterday, for as long as last night's service goes on.
+     * After midnight that is still yesterday, until the business day turns.
      */
     @Transactional
     fun editToday(
@@ -432,17 +433,18 @@ class ScheduleAppService(
         }
     }
 
-    private fun todayAt(timezone: String): LocalDate = RestaurantClock(ZoneId.of(timezone)).businessDateOf(Instant.now(clock))
+    private fun todayAt(timezone: String): LocalDate = RestaurantClock(ZoneId.of(timezone)).dateOf(Instant.now(clock))
 
     private fun serviceDateAt(
         restaurantId: UUID,
         timezone: String,
-    ): LocalDate {
-        val today = todayAt(timezone)
-        val lastNight = businessDays.find(restaurantId, today.minusDays(1)) ?: return today
-        val goesOn = lastNight.status == DayStatus.OPEN && lastNight.windows.any { it.closesAt.isAfter(Instant.now(clock)) }
-        return if (goesOn) lastNight.date else today
-    }
+    ): LocalDate =
+        RestaurantClock(ZoneId.of(timezone)).businessDateOf(Instant.now(clock)) { date ->
+            businessDays.find(restaurantId, date)?.let { day ->
+                val windows = day.windows.takeIf { day.status == DayStatus.OPEN }.orEmpty()
+                DayHours(windows.minOfOrNull { it.opensAt }, windows.maxOfOrNull { it.closesAt })
+            }
+        }
 
     private fun materializerFor(timezone: String) = BusinessDayMaterializer(RestaurantClock(ZoneId.of(timezone)))
 
