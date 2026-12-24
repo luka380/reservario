@@ -10,6 +10,10 @@ server:
   port: ${HTTP_PORT:8102}
 
 reservario:
+  # Asked only when a restaurant is closed for good.
+  services:
+    reservation: ${RESERVATION_GRPC_HOST:localhost}:${RESERVATION_GRPC_PORT:9103}
+    ordering: ${ORDERING_GRPC_HOST:localhost}:${ORDERING_GRPC_PORT:9104}
   outbox:
     enabled: true
   grpc:

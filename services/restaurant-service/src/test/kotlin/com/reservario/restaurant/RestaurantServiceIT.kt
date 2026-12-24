@@ -45,6 +45,9 @@ abstract class RestaurantServiceIT {
             registry.add("reservario.grpc.port") { 0 }
             registry.add("reservario.identity.grpc-host") { "localhost" }
             registry.add("reservario.identity.grpc-port") { 1 }
+            registry.add("reservario.services.reservation") { "localhost:${Neighbours.port}" }
+            registry.add("reservario.services.ordering") { "localhost:${Neighbours.port}" }
+            registry.add("spring.kafka.listener.auto-startup") { "false" }
         }
     }
 }

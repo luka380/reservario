@@ -157,7 +157,9 @@ class OpeningRestaurantIT : RestaurantServiceIT() {
             assertEquals("RETIRED", closed.status)
             assertEquals("restaurant.changed", eventsOf(house).last())
             val mine = ListRestaurantsRequest.newBuilder().setMine(true).build()
-            assertEquals(0, world.restaurants.listRestaurants(mine, auth(house.token)).restaurantsCount)
+            world.open(me, TestIdentity.token(me))
+            val listed = world.restaurants.listRestaurants(mine, auth(house.token)).restaurantsList
+            assertEquals(listOf("DRAFT", "RETIRED"), listed.map { it.status }, "its history and receipts are still theirs")
             assertEquals(Status.Code.ALREADY_EXISTS, refusal { update(house, closed.version) { status = "ACTIVE" } })
             assertEquals(Status.Code.ALREADY_EXISTS, refusal { update(house, closed.version) { name = "Opet mi" } })
         }

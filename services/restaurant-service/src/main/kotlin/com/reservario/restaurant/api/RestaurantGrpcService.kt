@@ -25,6 +25,7 @@ import com.reservario.contracts.restaurant.v1.UpsertAreaRequest
 import com.reservario.contracts.restaurant.v1.UpsertTableRequest
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.grpc.mapDomainErrors
+import com.reservario.restaurant.application.ClosingForGood
 import com.reservario.restaurant.application.FloorPlanAppService
 import com.reservario.restaurant.application.PhotoAppService
 import com.reservario.restaurant.application.RestaurantAppService
@@ -49,6 +50,7 @@ import com.reservario.contracts.restaurant.v1.Table as ProtoTable
 @Component
 class RestaurantGrpcService(
     private val restaurants: RestaurantAppService,
+    private val closing: ClosingForGood,
     private val photos: PhotoAppService,
     private val floorPlan: FloorPlanAppService,
     private val caller: CallerResolver,
@@ -105,24 +107,31 @@ class RestaurantGrpcService(
 
     override suspend fun updateRestaurant(request: UpdateRestaurantRequest): ProtoRestaurant =
         mapDomainErrors {
+            val id = requireId(request.id.toUuidOrNull())
+            val change = { existing: Restaurant -> request.appliedTo(existing) }
             val updated =
-                restaurants.update(caller.require(), requireId(request.id.toUuidOrNull()), request.expectedVersion) { existing ->
-                    existing.copy(
-                        name = request.name.trim().ifBlank { existing.name },
-                        description = if (request.hasDescription()) request.description.ifBlank { null } else existing.description,
-                        phone = if (request.hasPhone()) request.phone.ifBlank { null } else existing.phone,
-                        email = if (request.hasEmail()) request.email.ifBlank { null } else existing.email,
-                        addressLine = if (request.hasAddressLine()) request.addressLine.ifBlank { null } else existing.addressLine,
-                        city = if (request.hasCity()) request.city.ifBlank { null } else existing.city,
-                        bookingHorizonDays = request.bookingHorizonDays.orDefault(existing.bookingHorizonDays),
-                        minPartySize = request.minPartySize.orDefault(existing.minPartySize),
-                        maxPartySize = request.maxPartySize.orDefault(existing.maxPartySize),
-                        status = request.status.ifBlank { existing.status },
-                        taxNumber = if (request.hasTaxNumber()) request.taxNumber.trim().ifBlank { null } else existing.taxNumber,
-                    )
+                if (request.status == Restaurant.RETIRED) {
+                    closing.close(caller.require(), id, request.expectedVersion, change)
+                } else {
+                    restaurants.update(caller.require(), id, request.expectedVersion, change)
                 }
             ProtoMappers.restaurant(updated)
         }
+
+    private fun UpdateRestaurantRequest.appliedTo(existing: Restaurant): Restaurant =
+        existing.copy(
+            name = name.trim().ifBlank { existing.name },
+            description = if (hasDescription()) description.ifBlank { null } else existing.description,
+            phone = if (hasPhone()) phone.ifBlank { null } else existing.phone,
+            email = if (hasEmail()) email.ifBlank { null } else existing.email,
+            addressLine = if (hasAddressLine()) addressLine.ifBlank { null } else existing.addressLine,
+            city = if (hasCity()) city.ifBlank { null } else existing.city,
+            bookingHorizonDays = bookingHorizonDays.orDefault(existing.bookingHorizonDays),
+            minPartySize = minPartySize.orDefault(existing.minPartySize),
+            maxPartySize = maxPartySize.orDefault(existing.maxPartySize),
+            status = status.ifBlank { existing.status },
+            taxNumber = if (hasTaxNumber()) taxNumber.trim().ifBlank { null } else existing.taxNumber,
+        )
 
     /** Zero on the wire is "not sent"; anything else, sensible or not, is for the domain to judge. */
     private fun Int.orDefault(default: Int): Int = if (this == 0) default else this

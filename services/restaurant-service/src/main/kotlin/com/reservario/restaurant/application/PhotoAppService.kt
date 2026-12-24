@@ -3,7 +3,6 @@ package com.reservario.restaurant.application
 import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.security.AccessToken
-import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.ImageType
 import com.reservario.restaurant.infrastructure.Photo
 import com.reservario.restaurant.infrastructure.PhotoContent
@@ -18,7 +17,7 @@ import java.util.UUID
 class PhotoAppService(
     private val restaurants: RestaurantRepository,
     private val photos: PhotoRepository,
-    private val permissions: PermissionEvaluator,
+    private val changes: Changes,
 ) {
     @Transactional(readOnly = true)
     fun list(restaurantId: UUID): List<Photo> = photos.list(restaurantId)
@@ -36,7 +35,7 @@ class PhotoAppService(
         caption: String?,
         content: ByteArray,
     ): Photo {
-        permissions.require(caller, "restaurant:write", restaurantId)
+        changes.require(caller, "restaurant:write", restaurantId)
         if (content.isEmpty()) throw DomainError.Invalid("content", "Izaberite sliku")
         if (content.size > MAX_BYTES) throw DomainError.Invalid("content", "Slika može imati najviše 2 MB")
         if (caption.orEmpty().length > MAX_CAPTION) throw DomainError.Invalid("caption", "Opis je predugačak")
@@ -56,7 +55,7 @@ class PhotoAppService(
         restaurantId: UUID,
         id: UUID,
     ) {
-        permissions.require(caller, "restaurant:write", restaurantId)
+        changes.require(caller, "restaurant:write", restaurantId)
         if (!photos.retire(restaurantId, id)) throw DomainError.NotFound("photo", id.toString())
     }
 

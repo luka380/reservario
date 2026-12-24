@@ -150,6 +150,9 @@ services:
       POSTGRES_APP_PASSWORD: *postgres-app-password
       IDENTITY_GRPC_HOST: identity-service
       IDENTITY_GRPC_PORT: 9101
+      # Asked when a restaurant is closed for good. They start after this one.
+      RESERVATION_GRPC_HOST: reservation-service
+      ORDERING_GRPC_HOST: ordering-service
       KAFKA_BOOTSTRAP: kafka:29092
     ports:
       - "127.0.0.1:9102:9102"

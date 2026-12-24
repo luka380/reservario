@@ -8,7 +8,6 @@ import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.core.sql.ConstraintViolations
 import com.reservario.platform.security.AccessToken
-import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.Area
 import com.reservario.restaurant.domain.Combination
 import com.reservario.restaurant.domain.DiningTable
@@ -19,16 +18,14 @@ import com.reservario.restaurant.domain.TableUnit
 import com.reservario.restaurant.infrastructure.FloorPlanRepository
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.RestaurantEvents
-import com.reservario.restaurant.infrastructure.RestaurantRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 @Service
 class FloorPlanAppService(
-    private val restaurants: RestaurantRepository,
     private val floorPlan: FloorPlanRepository,
-    private val permissions: PermissionEvaluator,
+    private val changes: Changes,
     private val events: RestaurantEvents,
 ) {
     @Transactional(readOnly = true)
@@ -45,8 +42,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         area: Area,
     ): Area {
-        permissions.require(caller, "floorplan:manage", restaurantId)
-        restaurants.require(restaurantId)
+        changes.require(caller, "floorplan:manage", restaurantId)
         area.validate()
         val saved = if (area.id.version() == 0) area.copy(id = Uuid7.generate()) else area
         ConstraintViolations.translating("ux_area_name", "Prostor '${area.name}' već postoji") {
@@ -62,7 +58,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         areaId: UUID,
     ) {
-        permissions.require(caller, "floorplan:manage", restaurantId)
+        changes.require(caller, "floorplan:manage", restaurantId)
         val area =
             floorPlan.areas(restaurantId, includeRetired = false).firstOrNull { it.id == areaId }
                 ?: throw DomainError.NotFound("area", areaId.toString())
@@ -103,8 +99,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         table: DiningTable,
     ): DiningTable {
-        permissions.require(caller, "floorplan:manage", restaurantId)
-        restaurants.require(restaurantId)
+        changes.require(caller, "floorplan:manage", restaurantId)
         table.validate()
         if (table.areaId != null && floorPlan.areas(restaurantId, includeRetired = false).none { it.id == table.areaId }) {
             throw DomainError.Invalid("areaId", "Izabrani prostor ne postoji u ovom restoranu")
@@ -152,7 +147,7 @@ class FloorPlanAppService(
         status: TableStatus,
         reason: String?,
     ): DiningTable {
-        permissions.require(caller, "table:manage", restaurantId)
+        changes.require(caller, "table:manage", restaurantId)
         // Retiring is for good and takes the right to change the floor plan, so not through here.
         if (status == TableStatus.RETIRED) throw DomainError.Invalid("status", "Sto se uklanja iz plana sale, ne promenom statusa")
         requireInUse(restaurantId, tableId)
@@ -169,7 +164,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         tableId: UUID,
     ) {
-        permissions.require(caller, "floorplan:manage", restaurantId)
+        changes.require(caller, "floorplan:manage", restaurantId)
         val table = requireInUse(restaurantId, tableId)
         val units = table.units.map { it.id }.toSet()
         floorPlan
@@ -198,7 +193,7 @@ class FloorPlanAppService(
         tableId: UUID,
         units: List<Pair<String, Int>>,
     ): DiningTable {
-        permissions.require(caller, "table:manage", restaurantId)
+        changes.require(caller, "table:manage", restaurantId)
         val table = requireInUse(restaurantId, tableId)
         DiningTable.validateSplit(table, units)
 
@@ -218,7 +213,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         tableId: UUID,
     ): DiningTable {
-        permissions.require(caller, "table:manage", restaurantId)
+        changes.require(caller, "table:manage", restaurantId)
         val table = requireInUse(restaurantId, tableId)
         floorPlan.replaceUnits(
             restaurantId,
@@ -238,7 +233,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         combination: Combination,
     ): Combination {
-        permissions.require(caller, "floorplan:manage", restaurantId)
+        changes.require(caller, "floorplan:manage", restaurantId)
         combination.validate()
         val wanted = combination.copy(unitIds = combination.unitIds.distinct())
         if (!floorPlan.unitsBelongTo(restaurantId, wanted.unitIds)) {
@@ -258,7 +253,7 @@ class FloorPlanAppService(
         restaurantId: UUID,
         id: UUID,
     ) {
-        permissions.require(caller, "floorplan:manage", restaurantId)
+        changes.require(caller, "floorplan:manage", restaurantId)
         val combination =
             floorPlan.combinations(restaurantId, includeRetired = false).firstOrNull { it.id == id }
                 ?: throw DomainError.NotFound("combination", id.toString())

@@ -68,6 +68,7 @@ class ScheduleAppService(
     private val businessDays: BusinessDayRepository,
     private val floorPlan: FloorPlanRepository,
     private val permissions: PermissionEvaluator,
+    private val changes: Changes,
     private val events: ScheduleEventPublisher,
     private val clock: Clock,
 ) {
@@ -91,8 +92,7 @@ class ScheduleAppService(
         caller: AccessToken,
         plan: PlanSpec,
     ): PlanSpec {
-        permissions.require(caller, "schedule:write:template", plan.restaurantId)
-        restaurants.require(plan.restaurantId)
+        changes.require(caller, "schedule:write:template", plan.restaurantId)
         plan.validate()
         ConstraintViolations.translating("schedule_plan_restaurant_id_name_key", "Raspored '${plan.name}' već postoji") {
             schedules.upsertPlan(plan)
@@ -107,7 +107,7 @@ class ScheduleAppService(
         planId: UUID,
         rule: RuleSpec,
     ): RuleSpec {
-        permissions.require(caller, "schedule:write:template", restaurantId)
+        changes.require(caller, "schedule:write:template", restaurantId)
         if (!schedules.planBelongsTo(restaurantId, planId)) {
             throw DomainError.NotFound("schedule plan", planId.toString())
         }
@@ -136,7 +136,7 @@ class ScheduleAppService(
         restaurantId: UUID,
         ruleId: UUID,
     ) {
-        permissions.require(caller, "schedule:write:template", restaurantId)
+        changes.require(caller, "schedule:write:template", restaurantId)
         schedules.deleteRule(restaurantId, ruleId)
     }
 
@@ -155,7 +155,7 @@ class ScheduleAppService(
         restaurantId: UUID,
         bands: List<TurnTimeBand>,
     ) {
-        permissions.require(caller, "schedule:write:template", restaurantId)
+        changes.require(caller, "schedule:write:template", restaurantId)
         restaurants.lock(restaurantId)
         TurnTimeBand.validateAll(bands)
         schedules.replaceTurnTimes(restaurantId, bands)
@@ -234,7 +234,7 @@ class ScheduleAppService(
         restaurantId: UUID,
         days: Int?,
     ): MaterializationResult {
-        permissions.require(caller, "schedule:write:template", restaurantId)
+        changes.require(caller, "schedule:write:template", restaurantId)
         return materialize(restaurantId, days)
     }
 
@@ -336,8 +336,7 @@ class ScheduleAppService(
         ) {
             throw DomainError.NotToday(date.toString())
         }
-        permissions.require(caller, "schedule:override:future", restaurantId)
-        val restaurant = restaurants.require(restaurantId)
+        val restaurant = changes.require(caller, "schedule:override:future", restaurantId)
         if (date.isBefore(todayAt(restaurant.timezone))) {
             throw DomainError.Invalid("date", "Prošli dani se ne mogu menjati")
         }
@@ -385,8 +384,7 @@ class ScheduleAppService(
         restaurantId: UUID,
         edit: TodayEdit,
     ): StoredDay {
-        permissions.require(caller, "schedule:write:today", restaurantId)
-        val restaurant = restaurants.require(restaurantId)
+        val restaurant = changes.require(caller, "schedule:write:today", restaurantId)
         val today = serviceDateAt(restaurantId, restaurant.timezone)
         val existing = businessDays.find(restaurantId, today)
 

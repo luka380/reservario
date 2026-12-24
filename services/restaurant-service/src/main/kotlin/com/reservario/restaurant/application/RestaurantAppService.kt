@@ -6,7 +6,6 @@ import com.reservario.platform.core.error.DomainError
 import com.reservario.platform.core.id.Uuid7
 import com.reservario.platform.core.sql.ConstraintViolations
 import com.reservario.platform.security.AccessToken
-import com.reservario.platform.security.PermissionEvaluator
 import com.reservario.restaurant.domain.Restaurant
 import com.reservario.restaurant.infrastructure.ProtoMappers
 import com.reservario.restaurant.infrastructure.ReadinessRepository
@@ -21,7 +20,7 @@ import java.util.UUID
 class RestaurantAppService(
     private val restaurants: RestaurantRepository,
     private val readiness: ReadinessRepository,
-    private val permissions: PermissionEvaluator,
+    private val changes: Changes,
     private val events: RestaurantEvents,
 ) {
     /**
@@ -76,15 +75,27 @@ class RestaurantAppService(
         expectedVersion: Int,
         change: (Restaurant) -> Restaurant,
     ): Restaurant {
-        permissions.require(caller, "restaurant:write", id)
-        val existing = restaurants.require(id)
-        if (existing.status == Restaurant.RETIRED) throw DomainError.Conflict("Restoran je zauvek zatvoren i više se ne može menjati")
+        val existing = changes.require(caller, "restaurant:write", id)
         val wanted = change(existing)
-        wanted.validate()
         if (wanted.status != existing.status) requireAllowed(existing, wanted.status)
-        val updated = restaurants.update(wanted, expectedVersion)
-        publish(updated)
-        return updated
+        return save(wanted, expectedVersion)
+    }
+
+    /** For [ClosingForGood], which makes sure first that nobody is left inside. */
+    @Transactional
+    fun close(
+        caller: AccessToken,
+        id: UUID,
+        expectedVersion: Int,
+        change: (Restaurant) -> Restaurant,
+    ): Restaurant = save(change(changes.require(caller, "restaurant:write", id)).copy(status = Restaurant.RETIRED), expectedVersion)
+
+    private fun save(
+        wanted: Restaurant,
+        expectedVersion: Int,
+    ): Restaurant {
+        wanted.validate()
+        return restaurants.update(wanted, expectedVersion).also(::publish)
     }
 
     /** A page that lets guests in before there is a table to sit at would only disappoint them. */
@@ -131,7 +142,7 @@ class RestaurantAppService(
         limit: Int,
     ): List<Restaurant> = restaurants.search(query, city, limit.coerceIn(1, MAX_PAGE))
 
-    /** Where the caller has something to do, so that a screen can offer them the choice. */
+    /** Where the caller works or worked, so that a screen can offer them the choice. Closed ones last. */
     @Transactional(readOnly = true)
     fun mine(caller: AccessToken): List<Restaurant> = restaurants.ofPerson(caller.subject, caller.scopes.mapNotNull { it.restaurantId })
 
@@ -152,6 +163,6 @@ class RestaurantAppService(
         const val ADMIN_ROLE = "ADMIN"
         const val MAX_PER_OWNER = 5
         const val MAX_PAGE = 100
-        val OWNER_STATUSES = setOf(Restaurant.DRAFT, Restaurant.ACTIVE, Restaurant.SUSPENDED, Restaurant.RETIRED)
+        val OWNER_STATUSES = setOf(Restaurant.DRAFT, Restaurant.ACTIVE, Restaurant.SUSPENDED)
     }
 }

@@ -91,8 +91,8 @@ class RestaurantRepository(
             .sql(
                 """
                 SELECT * FROM restaurant
-                WHERE status <> 'RETIRED' AND (owner_user_id = :user OR id = ANY(CAST(:ids AS uuid[])))
-                ORDER BY name
+                WHERE owner_user_id = :user OR id = ANY(CAST(:ids AS uuid[]))
+                ORDER BY status = 'RETIRED', name
                 """.trimIndent(),
             ).param("user", userId)
             .param("ids", SqlArrays.uuids(worksAt))

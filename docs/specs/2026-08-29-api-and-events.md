@@ -101,6 +101,7 @@ message EventEnvelope {
 | Consumer | Subscribes to | Does |
 |---|---|---|
 | reservation-service | restaurant, ordering | maintains the `rep_*` replica; ends a booking when its table has paid; cancels what is left when a restaurant closes for good |
+| restaurant-service | identity | gives staff lists the new name of whoever changed theirs |
 | ordering-service | reservation, restaurant | opens, moves and closes sessions; keeps the letterhead of receipts and the hours of each day |
 | identity-service | restaurant | makes whoever opened a restaurant its owner; takes the roles of staff who have left |
 | timeline-service | all four | appends, deduped on `event_id` |

@@ -143,6 +143,7 @@ Povraćaj zahteva razlog	A refund needs a reason
 Početak i kraj ne mogu biti isti	The start and the end cannot be the same
 Pre objavljivanja dodajte bar jedan sto	Add at least one table before publishing
 Pre objavljivanja podesite radno vreme i objavite raspored	Set and publish your opening hours before publishing
+Pre zatvaranja naplatite račune i oslobodite stolove: {}	Before closing, settle the bills and free the tables: {}
 Previše oznaka, ili je neka predugačka	Too many tags, or one of them is too long
 Previše zahteva. Sačekajte malo pa pokušajte ponovo.	Too many requests. Wait a little and try again.
 Prijavite se	Sign in
@@ -162,7 +163,9 @@ Račun može da se podeli na najviše {} delova	A bill can be split {} ways at m
 Račun nije pronađen	The bill was not found
 Referenca je predugačka	The reference is too long
 Reon '{}' već postoji	There is already a section '{}'
+Restoran je zauvek zatvoren	The restaurant has closed for good
 Restoran je zauvek zatvoren i više se ne može menjati	The restaurant has closed for good and can no longer be changed
+Restoran se upravo zatvara, pa niko više ne može da sedne	The restaurant is just closing for good, so nobody can sit down any more
 Restoran mora imati bar jednog vlasnika. Prvo dodajte drugog.	A restaurant needs at least one owner. Add another one first.
 Restoran tada ne prima goste	The restaurant is not serving then
 Restoran trenutno ne prima rezervacije	The restaurant is not taking bookings at the moment

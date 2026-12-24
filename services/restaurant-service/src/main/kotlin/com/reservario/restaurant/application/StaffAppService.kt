@@ -38,6 +38,7 @@ class StaffAppService(
     private val staff: StaffRepository,
     private val floorPlan: FloorPlanRepository,
     private val permissions: PermissionEvaluator,
+    private val changes: Changes,
     private val events: RestaurantEvents,
     private val clock: Clock,
 ) {
@@ -102,7 +103,7 @@ class StaffAppService(
         restaurantId: UUID,
         section: ServiceSection,
     ): ServiceSection {
-        permissions.require(caller, "assignment:manage", restaurantId)
+        changes.require(caller, "assignment:manage", restaurantId)
         requireField(section.name.isNotBlank(), "name", "Ime reona je obavezno")
         val here = floorPlan.tables(restaurantId, includeRetired = false).map { it.id }.toSet()
         requireField(here.containsAll(section.tableIds), "tableIds", "Neki od stolova ne postoje u ovom restoranu")
@@ -120,7 +121,7 @@ class StaffAppService(
         restaurantId: UUID,
         id: UUID,
     ) {
-        permissions.require(caller, "assignment:manage", restaurantId)
+        changes.require(caller, "assignment:manage", restaurantId)
         if (!staff.retireSection(restaurantId, id)) throw DomainError.NotFound("section", id.toString())
     }
 
@@ -141,7 +142,7 @@ class StaffAppService(
         endsAt: Instant,
         position: String,
     ): Shift {
-        permissions.require(caller, "shift:manage", restaurantId)
+        changes.require(caller, "shift:manage", restaurantId)
         val member = staff.requireStaff(restaurantId, staffId)
         if (!member.isActive) throw DomainError.Conflict("${member.displayName} više ne radi ovde")
         val length = Duration.between(startsAt, endsAt)
@@ -172,7 +173,7 @@ class StaffAppService(
         restaurantId: UUID,
         date: LocalDate,
     ): Int {
-        permissions.require(caller, "shift:manage", restaurantId)
+        changes.require(caller, "shift:manage", restaurantId)
         val published = staff.publishShifts(restaurantId, date)
         if (published.isNotEmpty()) {
             events.publish(
@@ -196,7 +197,7 @@ class StaffAppService(
         restaurantId: UUID,
         shiftId: UUID,
     ) {
-        permissions.require(caller, "shift:manage", restaurantId)
+        changes.require(caller, "shift:manage", restaurantId)
         val shift = staff.requireShift(restaurantId, shiftId)
         if (shift.status != CANCELLED) cancel(restaurantId, shift)
     }
@@ -243,7 +244,7 @@ class StaffAppService(
         from: Instant,
         to: Instant,
     ): Assignment {
-        permissions.require(caller, "assignment:manage", restaurantId)
+        changes.require(caller, "assignment:manage", restaurantId)
         val shift = staff.requireShift(restaurantId, shiftId)
         if (shift.status == CANCELLED) throw DomainError.Conflict("Smena je otkazana")
         requireField(to.isAfter(from), "to", "Zaduženje mora trajati duže od nula minuta")
@@ -280,7 +281,7 @@ class StaffAppService(
         restaurantId: UUID,
         id: UUID,
     ) {
-        permissions.require(caller, "assignment:manage", restaurantId)
+        changes.require(caller, "assignment:manage", restaurantId)
         val removed = staff.cancelAssignment(restaurantId, id) ?: throw DomainError.NotFound("assignment", id.toString())
         val shift = staff.requireShift(restaurantId, removed.shiftId)
         publishAssignment(restaurantId, removed, shift.staffDisplayName, removed = true)

@@ -29,13 +29,15 @@ flowchart TB
     gw -.->|"SSE"| spa
     gw -->|"gRPC"| identity & restaurant & reservation & ordering & timeline & notification
 
+    restaurant -->|"gRPC, before closing for good"| reservation & ordering
+
     identity & restaurant & reservation & ordering & timeline & notification --> pg
     reservation & ordering --> mongo
     reservation --> redis
     gw --> redis
 
     pg -->|"transactional outbox"| kafka
-    kafka --> identity & reservation & timeline & notification & ordering
+    kafka --> identity & restaurant & reservation & timeline & notification & ordering
     kafka -.->|"live floor"| gw
     identity & notification --> mail["Mail server<br/><i>Mailpit in development</i>"]
 
