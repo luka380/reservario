@@ -71,10 +71,10 @@ class OpeningHoursIT : RestaurantServiceIT() {
                 }
             val archived =
                 previewOf(house) {
+                    // Without the restaurant, as the page sends it: the preview says which one it is.
                     plan =
                         UpsertPlanRequest
                             .newBuilder()
-                            .setRestaurantId(house.proto)
                             .setId(rule.planId)
                             .setName("Redovni raspored")
                             .setStatus("ARCHIVED")

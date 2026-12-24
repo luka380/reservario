@@ -192,7 +192,16 @@ class ScheduleGrpcService(
 
     private fun changeIn(request: PreviewDaysRequest): ScheduleChange? =
         when (request.changeCase) {
-            PreviewDaysRequest.ChangeCase.PLAN -> ScheduleChange.SavePlan(toPlan(request.plan))
+            // A preview is of one restaurant, whatever the plan in it says or leaves out.
+            PreviewDaysRequest.ChangeCase.PLAN ->
+                ScheduleChange.SavePlan(
+                    toPlan(
+                        request.plan
+                            .toBuilder()
+                            .setRestaurantId(request.restaurantId)
+                            .build(),
+                    ),
+                )
             PreviewDaysRequest.ChangeCase.RULE -> ScheduleChange.SaveRule(toRule(request.rule))
             PreviewDaysRequest.ChangeCase.DELETED_RULE_ID ->
                 ScheduleChange.DeleteRule(requireId(request.deletedRuleId.toUuidOrNull()))
