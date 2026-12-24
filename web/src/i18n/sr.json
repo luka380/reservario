@@ -502,6 +502,7 @@
     "parts": "Delovi strane",
     "since": "od {{time}}",
     "closed": "Zatvoren",
+    "ordered": "Poručeno {{amount}}",
     "askForBill": "Traže račun",
     "close": "Zatvori sto",
     "toFloor": "Nazad u salu",

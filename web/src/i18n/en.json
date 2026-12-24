@@ -502,6 +502,7 @@
     "parts": "Parts of the page",
     "since": "since {{time}}",
     "closed": "Closed",
+    "ordered": "Ordered {{amount}}",
     "askForBill": "They want the bill",
     "close": "Close the table",
     "toFloor": "Back to the floor",

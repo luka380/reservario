@@ -72,6 +72,7 @@ test('an evening at one table, from the door to the receipt, seen live by the ho
     // 2 × 980 + 1.120 = 3.080, less a tenth is 2.772, and a tenth of that for the service.
     await expect(bills(manager).getByText('3.049,20 RSD').first()).toBeVisible()
     await expect(bills(waiter).getByText('3.049,20 RSD').first()).toBeVisible()
+    await expect(waiter.getByText('Poručeno 3.080,00 RSD')).toBeVisible()
   })
 
   await test.step('three equal parts add up to the same bill, and are put together again', async () => {

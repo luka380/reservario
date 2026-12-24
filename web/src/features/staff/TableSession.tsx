@@ -70,7 +70,7 @@ function Till({ session }: { session: Session }) {
         <div className="row">
           {!open && <Badge>{t('till.closed')}</Badge>}
           {session.billRequested && open && <Badge tone="alert">{t('floor.state.NEEDS_BILL')}</Badge>}
-          <strong className="num large">{formatMoney(session.runningTotal)}</strong>
+          <span className="num large">{t('till.ordered', { amount: formatMoney(session.runningTotal) })}</span>
           {open && (
             <>
               <Button aria-pressed={session.billRequested} disabled={askForBill.isPending} onClick={() => askForBill.mutate()}>

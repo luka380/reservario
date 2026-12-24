@@ -80,7 +80,8 @@ export function SelectedTables({
             {unit.seated && <NoBill party={unit.seated} />}
             {unit.sessions.map((session) => (
               <Button key={session.id!.value} variant="primary" onClick={() => onSession(session.id!.value)}>
-                {t(session.reservationId?.value === unit.seated?.id?.value ? 'floor.openBill' : 'floor.leftBill')} · {formatMoney(session.runningTotal)}
+                {t(session.reservationId?.value === unit.seated?.id?.value ? 'floor.openBill' : 'floor.leftBill')} ·{' '}
+                {t('till.ordered', { amount: formatMoney(session.runningTotal) })}
               </Button>
             ))}
             {unit.next && (
