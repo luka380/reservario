@@ -8,6 +8,7 @@ import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import com.reservario.identity.domain.RoleAssignment
 import com.reservario.identity.domain.UserAccount
+import com.reservario.platform.security.JwtVerifier
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -48,6 +49,7 @@ class TokenIssuer(
                 .claim("scopes", scopeClaims(assignments, now))
                 .issuer(ISSUER)
                 .issueTime(Date.from(now))
+                .claim(JwtVerifier.ISSUED_AT_MS, now.toEpochMilli())
                 .notBeforeTime(Date.from(now))
                 .expirationTime(Date.from(now.plus(accessTokenTtl)))
                 .jwtID(UUID.randomUUID().toString())

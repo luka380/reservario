@@ -43,6 +43,7 @@ object TestTokens {
                 .claim("sid", UUID.randomUUID().toString())
                 .claim("name", displayName)
                 .claim("perm_ver", 1)
+                .claim("iat_ms", issuedAt.toEpochMilli())
                 .claim("email_verified", emailVerified)
                 .claim(
                     "scopes",

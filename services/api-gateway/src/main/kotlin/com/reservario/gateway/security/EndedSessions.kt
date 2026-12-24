@@ -38,7 +38,7 @@ class EndedSessions(
             Mono.zip(
                 redis.hasKey(sessionKey(token.sessionId)),
                 redis.opsForValue().get(personKey(token.subject)).defaultIfEmpty(NEVER),
-            ) { signedOut, changedAt -> signedOut || token.issuedAt.epochSecond < changedAt.toLong() }
+            ) { signedOut, changedAt -> signedOut || token.issuedAt.toEpochMilli() <= changedAt.toLong() }
         }
 
     /** Fires when everything [userId] had open ends, for whatever is still being sent to them. */
@@ -55,7 +55,7 @@ class EndedSessions(
         at: Instant = Instant.now(clock),
     ): Mono<Boolean> =
         guard
-            .ask(otherwise = false) { redis.opsForValue().set(personKey(userId), at.epochSecond.toString(), LONGEST_TOKEN) }
+            .ask(otherwise = false) { redis.opsForValue().set(personKey(userId), at.toEpochMilli().toString(), LONGEST_TOKEN) }
             .doOnSuccess { ended.tryEmitNext(userId) }
 
     @KafkaListener(topics = [TOPIC])
@@ -70,7 +70,8 @@ class EndedSessions(
     /** On the listener's own thread, so waiting is allowed. */
     fun follow(envelope: EventEnvelope) {
         if (envelope.eventType in CHANGES) {
-            endAllOf(UUID.fromString(envelope.streamId.value), Instant.ofEpochSecond(envelope.occurredAt.seconds)).block()
+            val at = Instant.ofEpochSecond(envelope.occurredAt.seconds, envelope.occurredAt.nanos.toLong())
+            endAllOf(UUID.fromString(envelope.streamId.value), at).block()
         }
     }
 

@@ -82,9 +82,14 @@ class JwtVerifier(
             permVersion = (claims.getClaim("perm_ver") as? Number)?.toInt() ?: 0,
             scopes = readScopes(claims.getClaim("scopes")),
             emailVerified = claims.getClaim("email_verified") == true,
-            issuedAt = claims.issueTime?.toInstant() ?: Instant.EPOCH,
+            issuedAt = issuedAt(claims),
             expiresAt = claims.expirationTime.toInstant(),
         )
+
+    private fun issuedAt(claims: JWTClaimsSet): Instant =
+        (claims.getClaim(ISSUED_AT_MS) as? Number)?.let { Instant.ofEpochMilli(it.toLong()) }
+            ?: claims.issueTime?.toInstant()
+            ?: Instant.EPOCH
 
     private fun readScopes(raw: Any?): List<RestaurantScope> {
         val entries = raw as? List<*> ?: return emptyList()
@@ -98,6 +103,12 @@ class JwtVerifier(
     }
 
     companion object {
+        /**
+         * When the token was issued, to the millisecond. `iat` is in whole seconds, and a token
+         * given in the same second as a new password must not outlive it.
+         */
+        const val ISSUED_AT_MS = "iat_ms"
+
         /**
          * Who a token says it is, *without checking it*.
          *

@@ -16,6 +16,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.UUID
 import kotlin.test.Test
@@ -73,6 +74,17 @@ class JwtVerifierTest {
         assertEquals("Marko Petrović", token.displayName)
         assertEquals(3, token.permVersion)
         assertEquals(setOf("MANAGER"), token.rolesAt(restaurantId))
+    }
+
+    @Test
+    fun `knows to the millisecond when a token was issued, and to the second when it does not say`() {
+        val issued = now.plusMillis(345)
+
+        val token = verifier.verify(signedToken { issueTime(Date.from(issued)).claim(JwtVerifier.ISSUED_AT_MS, issued.toEpochMilli()) })
+        val older = verifier.verify(signedToken { issueTime(Date.from(issued)) })
+
+        assertEquals(issued.truncatedTo(ChronoUnit.MILLIS), token.issuedAt)
+        assertEquals(issued.truncatedTo(ChronoUnit.SECONDS), older.issuedAt)
     }
 
     @Test

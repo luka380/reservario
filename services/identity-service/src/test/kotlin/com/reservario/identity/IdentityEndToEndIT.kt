@@ -1,6 +1,7 @@
 package com.reservario.identity
 
 import com.google.protobuf.Empty
+import com.nimbusds.jwt.SignedJWT
 import com.reservario.contracts.identity.v1.AssignRoleRequest
 import com.reservario.contracts.identity.v1.AuthenticateRequest
 import com.reservario.contracts.identity.v1.CatalogRequest
@@ -10,6 +11,7 @@ import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
 import com.reservario.platform.grpc.CallContext
 import com.reservario.platform.grpc.GrpcServerRunner
+import com.reservario.platform.security.JwtVerifier
 import com.reservario.platform.testing.Containers
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
@@ -84,6 +86,8 @@ class IdentityEndToEndIT {
         val tokens = register(email = email)
 
         assertTrue(tokens.accessToken.isNotBlank())
+        val issuedAtMs = SignedJWT.parse(tokens.accessToken).jwtClaimsSet.getLongClaim(JwtVerifier.ISSUED_AT_MS)
+        assertTrue(issuedAtMs in 1..System.currentTimeMillis(), "it says to the millisecond when it was issued")
         assertTrue(tokens.refreshToken.isNotBlank())
         assertEquals(600, tokens.expiresInSeconds)
         assertEquals(email, tokens.profile.email)

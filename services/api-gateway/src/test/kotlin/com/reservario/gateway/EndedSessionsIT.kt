@@ -17,6 +17,7 @@ import org.springframework.test.web.reactive.server.WebTestClient
 import reactor.test.StepVerifier
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.test.assertEquals
 import com.reservario.contracts.common.v1.Uuid as ProtoUuid
@@ -130,14 +131,28 @@ class EndedSessionsIT {
         }
     }
 
+    @Test
+    fun `a token given a moment before the change ends too, and one given a moment after does not`() {
+        val person = UUID.randomUUID()
+        val second = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+        val before = tokenOf(person, issuedAt = second.plusMillis(200))
+        val after = tokenOf(person, issuedAt = second.plusMillis(900))
+
+        endedSessions.follow(changed(person, "password.changed", at = second.plusMillis(600)))
+
+        assertEquals(HttpStatus.UNAUTHORIZED, bookingsSeenWith(before))
+        assertEquals(HttpStatus.OK, bookingsSeenWith(after))
+    }
+
     private fun changed(
         person: UUID,
         change: String,
+        at: Instant = Instant.now(),
     ) = EventEnvelope
         .newBuilder()
         .setEventType(change)
         .setStreamId(ProtoUuid.newBuilder().setValue(person.toString()))
-        .setOccurredAt(Timestamp.newBuilder().setSeconds(Instant.now().epochSecond))
+        .setOccurredAt(Timestamp.newBuilder().setSeconds(at.epochSecond).setNanos(at.nano))
         .build()
 
     companion object {
