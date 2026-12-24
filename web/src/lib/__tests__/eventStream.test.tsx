@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { readFrames, staleAfter } from '../useEventStream'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFrames, staleAfter, useEventStream } from '../useEventStream'
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -82,5 +85,43 @@ describe('what an event makes out of date', () => {
 
   it('refreshes everything for a name it does not know', () => {
     expect(staleAfter('something.new')).toEqual(expect.arrayContaining(['reservations', 'sessions', 'floor-plan', 'timeline']))
+  })
+})
+
+describe('a page that listens', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('asks once for what sixty events at once have changed', async () => {
+    // Publishing the hours says so for every day, and three hundred questions a minute is the limit.
+    const day = 'event:businessday.materialized\ndata:{}\n\n'
+    let answer!: (response: Response) => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (answer = resolve)))
+    const days = vi.fn(() => Promise.resolve('days'))
+    const client = new QueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const page = renderHook(
+      () => {
+        useQuery({ queryKey: ['days', 'r1'], queryFn: days })
+        return useEventStream('r1')
+      },
+      { wrapper },
+    )
+    await waitFor(() => expect(days).toHaveBeenCalledTimes(1))
+
+    const open = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (let n = 0; n < 60; n++) {
+          controller.enqueue(new TextEncoder().encode(day))
+          await new Promise((resolve) => setTimeout(resolve, 1))
+        }
+      },
+    })
+    answer(new Response(open))
+
+    await waitFor(() => expect(page.result.current).toBe('live'))
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    expect(days.mock.calls.length).toBeGreaterThan(1)
+    expect(days.mock.calls.length).toBeLessThanOrEqual(3)
+    page.unmount()
   })
 })

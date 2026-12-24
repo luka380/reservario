@@ -10,6 +10,8 @@ export type StreamState = 'connecting' | 'live' | 'delayed' | 'reconnecting'
 const LONGEST_WAIT = 30_000
 /** A connection that ends sooner than this counts as one that failed. */
 const BRIEF = 10_000
+/** Publishing the hours says so for every day of two months. They are answered together. */
+const TOGETHER = 300
 /** How often to look for changes while nobody is telling us about them. */
 const LOOK_AGAIN = 10_000
 
@@ -34,11 +36,19 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
     let looking: ReturnType<typeof setInterval> | undefined
     let failures = 0
     let missed = false
+    let flushing: ReturnType<typeof setTimeout> | undefined
+    const stale = new Set<string>()
 
-    const forget = (keys: string[]) => {
-      for (const key of keys) void queryClient.invalidateQueries({ queryKey: [key, restaurantId] })
+    const flush = () => {
+      flushing = undefined
+      for (const key of stale) void queryClient.invalidateQueries({ queryKey: [key, restaurantId] })
       // Restaurants are cached by their address, which an event does not carry.
-      if (keys.includes('restaurant')) void queryClient.invalidateQueries({ queryKey: ['restaurant'] })
+      if (stale.has('restaurant')) void queryClient.invalidateQueries({ queryKey: ['restaurant'] })
+      stale.clear()
+    }
+    const forget = (keys: string[]) => {
+      for (const key of keys) stale.add(key)
+      flushing ??= setTimeout(flush, TOGETHER)
     }
 
     const heard = (state: 'live' | 'delayed') => {
@@ -75,6 +85,8 @@ export function useEventStream(restaurantId: string | undefined): StreamState {
     return () => {
       controller.abort()
       clearTimeout(timer)
+      clearTimeout(flushing)
+      flush()
       clearInterval(looking)
     }
   }, [restaurantId, queryClient])
