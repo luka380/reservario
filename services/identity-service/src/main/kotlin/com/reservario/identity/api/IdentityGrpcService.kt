@@ -15,12 +15,14 @@ import com.reservario.contracts.identity.v1.ListUsersRequest
 import com.reservario.contracts.identity.v1.ListUsersResponse
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
+import com.reservario.contracts.identity.v1.RequestEmailChangeRequest
 import com.reservario.contracts.identity.v1.RequestPasswordResetRequest
 import com.reservario.contracts.identity.v1.ResetPasswordRequest
 import com.reservario.contracts.identity.v1.RestaurantScope
 import com.reservario.contracts.identity.v1.RevokeRequest
 import com.reservario.contracts.identity.v1.RevokeRoleRequest
 import com.reservario.contracts.identity.v1.RoleDefinition
+import com.reservario.contracts.identity.v1.UpdateProfileRequest
 import com.reservario.contracts.identity.v1.UserProfile
 import com.reservario.contracts.identity.v1.UserSummary
 import com.reservario.contracts.identity.v1.VerifyEmailRequest
@@ -159,6 +161,19 @@ class IdentityGrpcService(
     override suspend fun verifyEmail(request: VerifyEmailRequest): Empty =
         mapDomainErrors {
             accounts.verifyEmail(request.token)
+            Empty.getDefaultInstance()
+        }
+
+    override suspend fun updateProfile(request: UpdateProfileRequest): UserProfile =
+        mapDomainErrors {
+            val userId = caller.require().subject
+            accounts.updateProfile(userId, request.displayName, request.phone)
+            queries.profileOf(userId).toProto()
+        }
+
+    override suspend fun requestEmailChange(request: RequestEmailChangeRequest): Empty =
+        mapDomainErrors {
+            accounts.requestEmailChange(caller.require().subject, request.newEmail, request.currentPassword)
             Empty.getDefaultInstance()
         }
 

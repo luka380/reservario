@@ -201,6 +201,7 @@ class EventNarratorTest {
                 "combination.defined combination.retired turntimes.changed businessday.materialized",
                 "businessday.overridden businessday.today.edited shift.published shift.cancelled assignment.changed",
                 "staff.deactivated user.registered role.assigned role.revoked password.changed email.verified",
+                "email.changed profile.changed",
                 "session.opened session.moved session.closed session.bill_requested session.bill_request_withdrawn",
                 "order.lines.added order.line.changed order.line.voided order.course.fired discount.applied",
                 "discount.removed bill.opened bill.split bill.settled payment.taken payment.refunded receipt.issued receipt.reprinted",

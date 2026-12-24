@@ -53,6 +53,44 @@ object AccountEmails {
             ),
     )
 
+    /** Goes to [newEmail], which may turn out to belong to somebody else. */
+    fun changeOfAddress(
+        user: UserAccount,
+        newEmail: String,
+        link: String,
+        validHours: Long,
+    ) = AccountEmail(
+        to = newEmail,
+        subject = "Potvrdite novu email adresu za Reservario",
+        html =
+            page(
+                greeting = user.displayName,
+                serbian =
+                    "Potvrdite da je ova adresa vaša, i nalog na Reservariu će preći na nju. " +
+                        "Link važi $validHours sata i može se iskoristiti jednom.",
+                english =
+                    "Please confirm that this address is yours, and your Reservario account will move to it. " +
+                        "The link works once, for $validHours hours.",
+                link = link,
+                action = "Potvrdite novu adresu",
+                footer = "Ako ovo niste tražili, obrišite ovu poruku. Ništa se neće promeniti.",
+            ),
+    )
+
+    /** Goes to the address the account has left, in case it was not its owner who moved it. */
+    fun addressChanged(old: UserAccount) =
+        AccountEmail(
+            to = old.email,
+            subject = "Email adresa naloga je promenjena",
+            html =
+                page(
+                    greeting = old.displayName,
+                    serbian = "Vaš nalog na Reservariu od sada koristi drugu email adresu, i poruke više neće stizati na ovu.",
+                    english = "Your Reservario account now uses another email address, and this one will get no more messages.",
+                    footer = "Ako to niste bili vi, neko zna vašu lozinku. Promenite je svuda gde koristite istu.",
+                ),
+        )
+
     fun passwordChanged(user: UserAccount) =
         AccountEmail(
             to = user.email,

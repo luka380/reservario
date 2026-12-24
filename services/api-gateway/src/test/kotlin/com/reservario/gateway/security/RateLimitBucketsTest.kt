@@ -24,6 +24,7 @@ class RateLimitBucketsTest {
         assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/register", "POST"))
         assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/password/forgotten", "POST"))
         assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/email/send-link", "POST"))
+        assertEquals("auth" to AUTH_LIMIT, bucketFor("/api/auth/email/change", "POST"))
         assertEquals("api" to API_LIMIT, bucketFor("/api/auth/refresh", "POST"))
     }
 

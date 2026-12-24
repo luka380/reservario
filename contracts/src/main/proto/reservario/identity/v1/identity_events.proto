@@ -43,3 +43,14 @@ message EmailVerified {
 message PermissionCatalogChanged {
   int32 perm_version = 1;
 }
+
+// Somebody corrected their own name or phone number.
+message ProfileChanged {
+  reservario.common.v1.Uuid user_id = 1;
+  string display_name = 2;
+}
+
+// An account moved to another address, which its owner has confirmed. Neither address is here.
+message EmailChanged {
+  reservario.common.v1.Uuid user_id = 1;
+}

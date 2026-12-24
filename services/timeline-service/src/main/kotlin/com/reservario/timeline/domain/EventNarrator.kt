@@ -170,6 +170,8 @@ object EventNarrator {
                 ),
             "password.changed" to (sr { "promenjena lozinka" } or { "changed the password" }),
             "email.verified" to (sr { "potvrđena email adresa" } or { "confirmed the email address" }),
+            "email.changed" to (sr { "nalog prešao na drugu email adresu" } or { "moved the account to another email address" }),
+            "profile.changed" to (sr { "izmenjeni sopstveni podaci" } or { "changed their own details" }),
         )
 
     /** The event type carries the change: ordering-service publishes `session.opened`, not `session.changed`. */

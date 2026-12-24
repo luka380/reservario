@@ -6,9 +6,11 @@ import com.reservario.contracts.identity.v1.AuthenticateRequest
 import com.reservario.contracts.identity.v1.ChangePasswordRequest
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
+import com.reservario.contracts.identity.v1.RequestEmailChangeRequest
 import com.reservario.contracts.identity.v1.RequestPasswordResetRequest
 import com.reservario.contracts.identity.v1.ResetPasswordRequest
 import com.reservario.contracts.identity.v1.RevokeRequest
+import com.reservario.contracts.identity.v1.UpdateProfileRequest
 import com.reservario.contracts.identity.v1.UserProfile
 import com.reservario.contracts.identity.v1.VerifyEmailRequest
 import com.reservario.gateway.client.ServiceClients
@@ -24,6 +26,7 @@ import org.springframework.http.server.reactive.ServerHttpRequest
 import org.springframework.http.server.reactive.ServerHttpResponse
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
@@ -199,8 +202,34 @@ class AuthController(
     suspend fun changePassword(
         @RequestBody body: String,
     ): ResponseEntity<String> {
-        requireCaller()
+        val caller = requireCaller()
         clients.identityService.changePassword(json.parse(body, ChangePasswordRequest.newBuilder()).build(), currentCaller().metadata())
+        // The event says so too, only later. By the time this page says that the others are signed out, they are.
+        // The page itself renews its token, which only the session that is left can do.
+        endedSessions.endAllOf(caller.subject).awaitSingle()
+        return ResponseEntity.noContent().build()
+    }
+
+    @PutMapping("/me")
+    suspend fun updateMe(
+        @RequestBody body: String,
+    ): JsonNode {
+        requireCaller()
+        return clients.identityService
+            .updateProfile(json.parse(body, UpdateProfileRequest.newBuilder()).build(), currentCaller().metadata())
+            .let(::profileOf)
+    }
+
+    /** Sends a link to the new address. Nothing changes until it is opened. */
+    @PostMapping("/email/change")
+    suspend fun changeEmail(
+        @RequestBody body: String,
+    ): ResponseEntity<String> {
+        requireCaller()
+        clients.identityService.requestEmailChange(
+            json.parse(body, RequestEmailChangeRequest.newBuilder()).build(),
+            currentCaller().metadata(),
+        )
         return ResponseEntity.noContent().build()
     }
 

@@ -1,6 +1,7 @@
 package com.reservario.identity.application
 
 import com.reservario.contracts.identity.v1.UserRegistered
+import com.reservario.identity.domain.AccountDetails
 import com.reservario.identity.domain.GuessingPolicy
 import com.reservario.identity.domain.PasswordPolicy
 import com.reservario.identity.domain.RefreshTokenRecord
@@ -65,15 +66,13 @@ class AuthenticationService(
         phone: String?,
         client: ClientContext = ClientContext(),
     ): AuthenticatedSession {
-        val normalised = normalise(email)
-        requireValidEmail(normalised)
+        val normalised = AccountDetails.normalise(email)
+        AccountDetails.requireValidEmail(normalised)
         PasswordPolicy.validate(password)
         if (users.existsByEmail(normalised)) {
             throw DomainError.Conflict("Nalog sa tom email adresom već postoji")
         }
-        if (displayName.isBlank()) throw DomainError.Invalid("displayName", "Ime je obavezno")
-        if (displayName.length > MAX_NAME_LENGTH) throw DomainError.Invalid("displayName", "Ime je predugačko")
-        if (phone.orEmpty().length > MAX_PHONE_LENGTH) throw DomainError.Invalid("phone", "Broj telefona je predugačak")
+        AccountDetails.validate(displayName, phone)
 
         val user =
             UserAccount(
@@ -108,7 +107,7 @@ class AuthenticationService(
         password: String,
         client: ClientContext = ClientContext(),
     ): AuthenticatedSession {
-        val normalised = normalise(email)
+        val normalised = AccountDetails.normalise(email)
         val now = Instant.now(clock)
         val guesses = users.guessesAt(normalised, client.ip, since = now.minus(GuessingPolicy.WINDOW))
         val wait = GuessingPolicy.wait(guesses.failures, guesses.lastFailure, now)
@@ -265,12 +264,6 @@ class AuthenticationService(
         )
     }
 
-    private fun normalise(email: String) = email.trim().lowercase()
-
-    private fun requireValidEmail(email: String) {
-        if (email.length > MAX_EMAIL_LENGTH || !EMAIL.matches(email)) throw DomainError.Invalid("email", "Neispravna email adresa")
-    }
-
     private fun invalidCredentials() = DomainError.Unauthenticated("Pogrešan email ili lozinka")
 
     private fun protoUuid(value: UUID) =
@@ -281,9 +274,5 @@ class AuthenticationService(
 
     private companion object {
         const val CUSTOMER_ROLE = "CUSTOMER"
-        const val MAX_NAME_LENGTH = 120
-        const val MAX_EMAIL_LENGTH = 254
-        const val MAX_PHONE_LENGTH = 30
-        val EMAIL = Regex("^[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+$")
     }
 }

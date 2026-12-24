@@ -10,9 +10,11 @@ import com.reservario.contracts.identity.v1.FindUserRequest
 import com.reservario.contracts.identity.v1.IdentityServiceGrpcKt
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RegisterCustomerRequest
+import com.reservario.contracts.identity.v1.RequestEmailChangeRequest
 import com.reservario.contracts.identity.v1.RequestPasswordResetRequest
 import com.reservario.contracts.identity.v1.ResetPasswordRequest
 import com.reservario.contracts.identity.v1.RevokeRoleRequest
+import com.reservario.contracts.identity.v1.UpdateProfileRequest
 import com.reservario.contracts.identity.v1.VerifyEmailRequest
 import com.reservario.contracts.restaurant.v1.RestaurantCreated
 import com.reservario.contracts.restaurant.v1.StaffDeactivated
@@ -283,6 +285,80 @@ class AccountIT {
         val verification = mailbox.waitFor(email, "Potvrdite").token()
 
         assertEquals(Status.Code.INVALID_ARGUMENT, refused { resetPassword(reset(verification, NEW_PASSWORD)) }.code)
+    }
+
+    // ---- somebody's own details ---------------------------------------------
+
+    private fun changeEmail(
+        to: String,
+        password: String = PASSWORD,
+    ) = RequestEmailChangeRequest
+        .newBuilder()
+        .setNewEmail(to)
+        .setCurrentPassword(password)
+        .build()
+
+    private fun open(message: AccountEmail) = VerifyEmailRequest.newBuilder().setToken(message.token()).build()
+
+    @Test
+    fun `somebody can correct their own name and phone number`() {
+        val tokens = register()
+        val request =
+            UpdateProfileRequest
+                .newBuilder()
+                .setDisplayName(" Marko Marković ")
+                .setPhone("064 123 4567")
+                .build()
+
+        val profile = call { updateProfile(request, bearer(tokens)) }
+        call { updateProfile(request, bearer(tokens)) }
+
+        assertEquals("Marko Marković" to "064 123 4567", profile.displayName to profile.phone)
+        assertEquals(1, published("profile.changed", tokens), "saving the same again is no change")
+        assertEquals("", call { updateProfile(request.toBuilder().setPhone("").build(), bearer(tokens)) }.phone)
+        val nameless = request.toBuilder().setDisplayName(" ").build()
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { updateProfile(nameless, bearer(tokens)) }.code)
+        assertEquals(Status.Code.UNAUTHENTICATED, refused { updateProfile(request) }.code)
+    }
+
+    @Test
+    fun `an account moves to a new address only when the link sent there is opened`() {
+        val (old, new) = email() to email()
+        val tokens = register(old)
+
+        call { requestEmailChange(changeEmail(new.uppercase()), bearer(tokens)) }
+        val message = mailbox.waitFor(new, "novu")
+        login(old, PASSWORD)
+        assertEquals(old, call { getMe(Empty.getDefaultInstance(), bearer(tokens)) }.email)
+
+        askForReset(old)
+        val waiting = mailbox.waitFor(old, "Nova lozinka").token()
+        call { verifyEmail(open(message)) }
+
+        val profile = call { getMe(Empty.getDefaultInstance(), bearer(tokens)) }
+        assertEquals(new to true, profile.email to profile.emailVerified)
+        login(new, PASSWORD)
+        assertEquals(Status.Code.UNAUTHENTICATED, refused { authenticate(loginRequest(old, PASSWORD)) }.code)
+        mailbox.waitFor(old, "je promenjena")
+        assertEquals(1, published("email.changed", tokens))
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { resetPassword(reset(waiting, NEW_PASSWORD)) }.code, "the old mailbox")
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { verifyEmail(open(message)) }.code)
+    }
+
+    @Test
+    fun `an address is given only to whoever knows the password, and only while it is free`() {
+        val taken = email().also { register(it) }
+        val wanted = email()
+        val tokens = register()
+
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { requestEmailChange(changeEmail(wanted, "pogrešna"), bearer(tokens)) }.code)
+        assertEquals(Status.Code.ALREADY_EXISTS, refused { requestEmailChange(changeEmail(taken), bearer(tokens)) }.code)
+        assertEquals(Status.Code.INVALID_ARGUMENT, refused { requestEmailChange(changeEmail("nije adresa"), bearer(tokens)) }.code)
+
+        call { requestEmailChange(changeEmail(wanted), bearer(tokens)) }
+        val message = mailbox.waitFor(wanted, "novu")
+        register(wanted)
+        assertEquals(Status.Code.ALREADY_EXISTS, refused { verifyEmail(open(message)) }.code)
     }
 
     @Test

@@ -100,6 +100,36 @@ class UserRepository(
             .update()
     }
 
+    fun setDetails(
+        userId: UUID,
+        displayName: String,
+        phone: String?,
+    ) {
+        jdbc
+            .sql("UPDATE user_account SET display_name = :name, phone = :phone, updated_at = now(), version = version + 1 WHERE id = :id")
+            .param("id", userId)
+            .param("name", displayName)
+            .param("phone", phone)
+            .update()
+    }
+
+    /** To an address whose owner has just opened the link sent there. */
+    fun moveTo(
+        userId: UUID,
+        email: String,
+    ) {
+        jdbc
+            .sql(
+                """
+                UPDATE user_account
+                SET email = CAST(:email AS citext), email_verified = true, updated_at = now(), version = version + 1
+                WHERE id = :id
+                """.trimIndent(),
+            ).param("id", userId)
+            .param("email", email)
+            .update()
+    }
+
     /**
      * What went wrong at an account, from one address, since it last went right there.
      *

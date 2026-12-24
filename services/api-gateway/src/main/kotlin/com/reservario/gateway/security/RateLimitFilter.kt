@@ -83,7 +83,7 @@ class RateLimitFilter(
             }
 
         /** Everything that takes a password, or sends somebody an email. */
-        private val GUESSABLE = Regex("^/api/auth/(login|register|password/.+|email/send-link)$")
+        private val GUESSABLE = Regex("^/api/auth/(login|register|password/.+|email/send-link|email/change)$")
 
         /** Asking whether a booking code, a link or somebody's address exists. */
         private val LOOKUPS = Regex("^/api/(reservations/lookup|auth/email/verify|restaurants/[^/]+/users/lookup)$")

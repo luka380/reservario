@@ -15,6 +15,12 @@ enum class AccountTokenKind(
     EMAIL_VERIFICATION("email_verification_token"),
 }
 
+/** Whose a link that has just been spent was, and the address it was sent to if that is a new one. */
+data class SpentVerification(
+    val userId: UUID,
+    val newEmail: String?,
+)
+
 /** Single-use links sent by email. Only their hash is stored, as with refresh tokens. */
 @Repository
 class AccountTokenRepository(
@@ -74,6 +80,33 @@ class AccountTokenRepository(
             .query(UUID::class.java)
             .optional()
             .orElse(null)
+
+    /** The link that is out there now, once it is opened, moves the account to [newEmail]. */
+    fun movesTo(
+        rawToken: String,
+        newEmail: String,
+    ) {
+        jdbc
+            .sql("UPDATE email_verification_token SET new_email = CAST(:email AS citext) WHERE token_hash = :hash")
+            .param("email", newEmail)
+            .param("hash", OpaqueTokens.hash(rawToken))
+            .update()
+    }
+
+    fun spendVerification(
+        rawToken: String,
+        now: Instant,
+    ): SpentVerification? =
+        spend(AccountTokenKind.EMAIL_VERIFICATION, rawToken, now)?.let { userId ->
+            val newEmail =
+                jdbc
+                    .sql("SELECT new_email FROM email_verification_token WHERE token_hash = :hash")
+                    .param("hash", OpaqueTokens.hash(rawToken))
+                    .query { rs, _ -> rs.getString("new_email") }
+                    .list()
+                    .firstOrNull()
+            SpentVerification(userId, newEmail)
+        }
 
     /** Makes every link of this kind that is still out there useless. */
     fun spendAllOf(

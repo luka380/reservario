@@ -1,7 +1,10 @@
 package com.reservario.identity.application
 
+import com.reservario.contracts.identity.v1.EmailChanged
 import com.reservario.contracts.identity.v1.EmailVerified
 import com.reservario.contracts.identity.v1.PasswordChanged
+import com.reservario.contracts.identity.v1.ProfileChanged
+import com.reservario.identity.domain.AccountDetails
 import com.reservario.identity.domain.AccountEmail
 import com.reservario.identity.domain.AccountEmails
 import com.reservario.identity.domain.PasswordPolicy
@@ -18,6 +21,7 @@ import com.reservario.platform.core.error.DomainError
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.dao.DataAccessException
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
@@ -40,7 +44,7 @@ data class AccountLinkSettings(
 )
 
 /**
- * Passwords, and proof that an address belongs to whoever registered it.
+ * Passwords, somebody's own details, and proof that an address belongs to whoever registered it.
  *
  * A link proves control of a mailbox, so it is treated like a password: random, stored only as
  * a hash, good for one use, and gone after a while. The token travels after the `#` of the
@@ -150,7 +154,7 @@ class AccountService(
         PasswordPolicy.validate(newPassword)
         val stored = users.passwordHashOf(userId)
         if (stored == null || !hasher.matches(currentPassword, stored)) {
-            throw DomainError.Invalid("currentPassword", "Trenutna lozinka nije tačna")
+            throw wrongPassword()
         }
         val hash = hasher.hash(newPassword)
         val user =
@@ -164,21 +168,108 @@ class AccountService(
         mailer.send(AccountEmails.passwordChanged(user))
     }
 
-    fun verifyEmail(rawToken: String) {
+    fun updateProfile(
+        userId: UUID,
+        displayName: String,
+        phone: String?,
+    ) {
+        AccountDetails.validate(displayName, phone)
         transactions.execute {
-            val userId =
-                tokens.spend(AccountTokenKind.EMAIL_VERIFICATION, rawToken, Instant.now(clock)) ?: throw deadLink()
-            val user = users.findById(userId) ?: throw deadLink()
-            users.markEmailVerified(userId)
+            users.lock(userId)
+            val user = users.findById(userId) ?: throw DomainError.NotFound("user", userId.toString())
+            val name = displayName.trim()
+            val number = phone?.trim()?.ifEmpty { null }
+            if (name == user.displayName && number == user.phone) return@execute
+            users.setDetails(userId, name, number)
             events.publish(
-                eventType = "email.verified",
+                eventType = "profile.changed",
                 restaurantId = null,
                 streamId = userId,
-                payload = EmailVerified.newBuilder().setUserId(protoUuid(userId)).build(),
-                actorName = user.displayName,
+                payload =
+                    ProfileChanged
+                        .newBuilder()
+                        .setUserId(protoUuid(userId))
+                        .setDisplayName(name)
+                        .build(),
+                actorName = name,
             )
         }
     }
+
+    /**
+     * Sends a link to [newEmail]. Until it is opened the account stays where it is, so a mistyped
+     * address locks nobody out.
+     *
+     * It takes the password, because whoever has the mailbox can choose a new one.
+     */
+    fun requestEmailChange(
+        userId: UUID,
+        newEmail: String,
+        currentPassword: String,
+    ) {
+        val wanted = AccountDetails.normalise(newEmail)
+        AccountDetails.requireValidEmail(wanted)
+        val stored = users.passwordHashOf(userId)
+        if (stored == null || !hasher.matches(currentPassword, stored)) throw wrongPassword()
+        val user = users.findById(userId) ?: throw DomainError.NotFound("user", userId.toString())
+        if (user.email == wanted) throw DomainError.Invalid("newEmail", "To je već adresa ovog naloga")
+        if (users.existsByEmail(wanted)) throw takenAddress()
+        val raw =
+            transactions.execute<String?> {
+                issue(AccountTokenKind.EMAIL_VERIFICATION, user, settings.verificationTtl)?.also { tokens.movesTo(it, wanted) }
+            } ?: throw DomainError.RateLimited(REQUEST_WINDOW.seconds.toInt())
+        mailer.send(AccountEmails.changeOfAddress(user, wanted, link("potvrda-emaila", raw), settings.verificationTtl.toHours()))
+    }
+
+    /** Confirms the address the account has, or moves the account to the one the link was sent to. */
+    fun verifyEmail(rawToken: String) {
+        val left =
+            transactions.execute<UserAccount?> {
+                val now = Instant.now(clock)
+                val (userId, newEmail) = tokens.spendVerification(rawToken, now) ?: throw deadLink()
+                val user = users.findById(userId) ?: throw deadLink()
+                if (newEmail == null) confirm(user) else move(user, newEmail, now)
+                user.takeIf { newEmail != null }
+            }
+        left?.let { mailer.send(AccountEmails.addressChanged(it)) }
+    }
+
+    private fun confirm(user: UserAccount) {
+        users.markEmailVerified(user.id)
+        events.publish(
+            eventType = "email.verified",
+            restaurantId = null,
+            streamId = user.id,
+            payload = EmailVerified.newBuilder().setUserId(protoUuid(user.id)).build(),
+            actorName = user.displayName,
+        )
+    }
+
+    private fun move(
+        user: UserAccount,
+        newEmail: String,
+        now: Instant,
+    ) {
+        try {
+            users.moveTo(user.id, newEmail)
+        } catch (_: DuplicateKeyException) {
+            // Somebody registered with it while the link was on its way.
+            throw takenAddress()
+        }
+        // A link waiting at the old address would still open the account.
+        tokens.spendAllOf(AccountTokenKind.PASSWORD_RESET, user.id, now)
+        events.publish(
+            eventType = "email.changed",
+            restaurantId = null,
+            streamId = user.id,
+            payload = EmailChanged.newBuilder().setUserId(protoUuid(user.id)).build(),
+            actorName = user.displayName,
+        )
+    }
+
+    private fun wrongPassword() = DomainError.Invalid("currentPassword", "Trenutna lozinka nije tačna")
+
+    private fun takenAddress() = DomainError.Conflict("Nalog sa tom email adresom već postoji")
 
     private fun publishPasswordChanged(
         user: UserAccount,

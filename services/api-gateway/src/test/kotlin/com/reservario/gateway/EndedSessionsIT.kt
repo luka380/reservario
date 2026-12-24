@@ -84,6 +84,26 @@ class EndedSessionsIT {
         assertEquals(HttpStatus.UNAUTHORIZED, bookingsSeenWith(elsewhere))
     }
 
+    /** Kafka may be slow or down, and the page says that the others are signed out. */
+    @Test
+    fun `a new password ends the other sessions before anybody hears of it`() {
+        val person = UUID.randomUUID()
+        val elsewhere = tokenOf(person, issuedAt = Instant.now().minusSeconds(60))
+        assertEquals(HttpStatus.OK, bookingsSeenWith(elsewhere))
+
+        client
+            .post()
+            .uri("/api/auth/password/change")
+            .header("Authorization", "Bearer ${tokenOf(person)}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("""{"currentPassword":"stara","newPassword":"nova-lozinka-1"}""")
+            .exchange()
+            .expectStatus()
+            .isNoContent
+
+        assertEquals(HttpStatus.UNAUTHORIZED, bookingsSeenWith(elsewhere))
+    }
+
     @Test
     fun `a change of role or password asks for a new token at once and closes what is open`() {
         listOf("role.revoked", "role.assigned", "password.changed").forEach { change ->

@@ -129,6 +129,8 @@ class EndpointPermissionsIT {
             POST   /api/auth/password/reset  anyone
             POST   /api/auth/password/change  signed-in
             POST   /api/auth/email/send-link  signed-in
+            POST   /api/auth/email/change  signed-in
+            PUT    /api/auth/me  signed-in
             POST   /api/auth/email/verify  anyone
             GET    /api/auth/me  signed-in
             GET    /api/restaurants/{restaurantId}/events  reservation:read

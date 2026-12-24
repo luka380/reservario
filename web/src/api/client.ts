@@ -140,6 +140,8 @@ export const auth = {
     http.post('/auth/password/reset', { token, newPassword }, unauthenticated),
   changePassword: (currentPassword: string, newPassword: string) =>
     http.post('/auth/password/change', { currentPassword, newPassword }),
+  updateProfile: (input: { displayName: string; phone: string }) => http.put('/auth/me', input),
+  changeEmail: (newEmail: string, currentPassword: string) => http.post('/auth/email/change', { newEmail, currentPassword }),
   me: async () => decode(UserProfileSchema, (await http.get('/auth/me')).data),
   sendVerification: () => http.post('/auth/email/send-link'),
   verifyEmail: (token: string) => http.post('/auth/email/verify', { token }, unauthenticated),

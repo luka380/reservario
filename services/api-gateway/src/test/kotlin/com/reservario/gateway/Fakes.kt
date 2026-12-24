@@ -5,6 +5,7 @@ import com.google.protobuf.Empty
 import com.reservario.contracts.common.v1.Uuid
 import com.reservario.contracts.identity.v1.AuthTokens
 import com.reservario.contracts.identity.v1.AuthenticateRequest
+import com.reservario.contracts.identity.v1.ChangePasswordRequest
 import com.reservario.contracts.identity.v1.IdentityServiceGrpcKt
 import com.reservario.contracts.identity.v1.RefreshRequest
 import com.reservario.contracts.identity.v1.RestaurantScope
@@ -114,6 +115,8 @@ object Fakes {
         }
 
         override suspend fun revoke(request: RevokeRequest): Empty = Empty.getDefaultInstance()
+
+        override suspend fun changePassword(request: ChangePasswordRequest): Empty = Empty.getDefaultInstance()
 
         override suspend fun getMe(request: Empty): UserProfile = profile()
 
