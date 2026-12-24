@@ -13,7 +13,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-COMPOSE="docker compose -f deploy/docker-compose.yml"
+# The services are behind a profile, so that `docker compose up` alone starts only what they need.
+COMPOSE="docker compose -f deploy/docker-compose.yml --profile services"
 GATEWAY="${GATEWAY:-http://localhost:8080}"
 WEB_PORT="${WEB_PORT:-5173}"
 
@@ -52,7 +53,7 @@ case "${1:-}" in
   --fresh)
     step "Removing the existing stack and its data"
     # The one destructive path, and it is opt-in: -v takes the databases with it.
-    $COMPOSE --profile services down -v
+    $COMPOSE down -v
     ;;
   --reset)
     step "Settling and closing open tables"
@@ -67,7 +68,7 @@ step "Building the images"
 $COMPOSE build
 
 step "Starting the stack"
-$COMPOSE --profile services up -d --remove-orphans
+$COMPOSE up -d --remove-orphans
 
 step "Waiting for every service to report healthy"
 # Compose's own dependency conditions get the services up in order; this waits for the last
