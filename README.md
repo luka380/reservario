@@ -156,7 +156,7 @@ These have defaults that suit a service started outside Docker. Compose sets the
 | `HTTP_PORT`, `GRPC_PORT` | The service's own ports | 8101–8106 and 9101–9106; the gateway uses 8080 |
 | `<SERVICE>_GRPC_HOST`, `<SERVICE>_GRPC_PORT` | Where to find another service, for example `IDENTITY_GRPC_HOST` | `localhost` and that service's port |
 | `VITE_API_URL` | API address, read when the web client is built | `/api` |
-| `WEB_PORT`, `GATEWAY_URL` | Port of the web client in development, and the gateway it passes `/api` on to | `5173`, `http://localhost:8080` |
+| `WEB_PORT`, `GATEWAY_URL` | Port of the web client in development, and the gateway it passes `/api` on to. For another port, set `WEB_URL` and `WEB_ORIGINS` in `deploy/.env` as well. | `5173`, `http://localhost:8080` |
 
 To run one service from Gradle against the containers:
 
