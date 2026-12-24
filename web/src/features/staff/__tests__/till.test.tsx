@@ -87,6 +87,20 @@ describe('taking a payment', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Račun je već plaćen')
   })
 
+  it('takes a refused split off the screen once something else has worked', async () => {
+    api({ 'POST /restaurants/r1/sessions/s1/bills/split': () => problem(409, 'CONFLICT', 'Samo neki od računa imaju popust.') })
+    renderHere(<Bills session={session} />, ...CASHIER)
+    await userEvent.click(await screen.findByRole('button', { name: 'Podeli račun' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Podeli račun' }).at(-1)!)
+    expect(await screen.findByText('Samo neki od računa imaju popust.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Naplati' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Naplati 1/ }))
+
+    await waitFor(() => expect(screen.queryByText('Samo neki od računa imaju popust.')).toBeNull())
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Podeli račun/ })[0]).toHaveAttribute('title', expect.stringMatching(/već primljena uplata/)))
+  })
+
   it('is not offered to somebody who may not', async () => {
     api({})
     renderHere(<Bills session={session} />)

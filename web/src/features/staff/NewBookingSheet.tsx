@@ -9,6 +9,7 @@ import { Badge, Button, ErrorNotice, Field, NumberInput, Sheet } from '@/compone
 import { BIGGEST_PARTY } from './floorModel'
 import { instantOf, type IsoDate } from '@/lib/dates'
 import { formatDateTime, people } from '@/lib/format'
+import { language } from '@/i18n'
 import { useAction, useHere } from '@/routes/here'
 import type { AvailabilityOffer } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 
@@ -20,7 +21,7 @@ export function NewBookingSheet({ date: startOn, onClose }: { date: IsoDate; onC
   const [date, setDate] = useState(startOn)
   const [partySize, setPartySize] = useState(2)
   const [offer, setOffer] = useState<AvailabilityOffer | null>(null)
-  const [form, setForm] = useState({ contactName: '', contactPhone: '', contactEmail: '', occasion: '', guestNote: '', source: 'PHONE', language: 'sr' })
+  const [form, setForm] = useState({ contactName: '', contactPhone: '', contactEmail: '', occasion: '', guestNote: '', source: 'PHONE', language: language() })
   const field = (name: keyof typeof form) => ({
     className: 'input',
     value: form[name],

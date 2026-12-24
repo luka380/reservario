@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { pos } from '@/api/pos'
 import { Badge, Button, Confirm, Empty, ErrorNotice, Field, Panel, Sheet, type Tone } from '@/components/ui'
-import { formatMoney, formatQuantity, parseDecimal } from '@/lib/format'
+import { formatMoney, formatQuantity, numberText, parseDecimal } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { OrderLine, TableSession } from '@/api/gen/reservario/ordering/v1/order_service_pb.js'
 import { TILL } from './stale'
@@ -114,7 +114,7 @@ export function OrderLines({ session }: { session: TableSession }) {
 function EditLine({ sessionId, line, onClose }: { sessionId: string; line: OrderLine; onClose: () => void }) {
   const { t } = useTranslation()
   const { id } = useHere()
-  const [quantity, setQuantity] = useState(() => String(Number(line.quantity)).replace('.', ','))
+  const [quantity, setQuantity] = useState(() => numberText(line.quantity))
   const [note, setNote] = useState(line.note)
   const parsed = parseDecimal(quantity)
   const save = useAction(() => pos.updateLine(id, sessionId, line.id!.value, { quantity: parsed ?? '', note }), {

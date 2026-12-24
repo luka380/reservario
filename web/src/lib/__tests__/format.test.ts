@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { create } from '@bufbuild/protobuf'
 import { MoneySchema } from '@/api/gen/reservario/common/v1/common_pb.js'
-import { formatDay, formatMoney, formatQuantity, formatTime, parseAmount, parseDecimal, people } from '../format'
+import { chooseLanguage } from '@/i18n'
+import { amountText, formatDay, formatMoney, formatQuantity, formatTime, numberText, parseAmount, parseDecimal, people } from '../format'
 
 describe('Serbian formatting', () => {
   it('writes money the way a Serbian receipt does', () => {
@@ -64,5 +65,21 @@ describe('reading what somebody typed', () => {
   it('takes a comma in a quantity', () => {
     expect(parseDecimal('0,5')).toBe('0.5')
     expect(parseDecimal('dva')).toBeNull()
+  })
+})
+
+describe('an amount in a field', () => {
+  const amount = create(MoneySchema, { amountMinor: 1384n, currency: 'USD' })
+  afterEach(() => chooseLanguage('sr'))
+
+  it.each([
+    ['sr', '13,84', '2,5'],
+    ['en', '13.84', '2.5'],
+  ] as const)('has the decimal sign of the language (%s) and is read back the same', (language, text, number) => {
+    chooseLanguage(language)
+
+    expect(amountText(amount)).toBe(text)
+    expect(numberText('2.500')).toBe(number)
+    expect(parseAmount(amountText(amount))).toBe(1384)
   })
 })

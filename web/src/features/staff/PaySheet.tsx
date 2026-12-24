@@ -76,7 +76,7 @@ export function PaySheet({ bill, onClose }: { bill: Bill; onClose: () => void })
               />
             </Field>
             <div className="row">
-              {roundSums(charged ?? 0).map((sum) => (
+              {roundSums(charged ?? 0, currency).map((sum) => (
                 <Button key={sum} small onClick={() => setTendered(amountText(money(sum, currency)))}>
                   {formatMoney(money(sum, currency))}
                 </Button>

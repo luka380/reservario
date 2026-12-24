@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { menus } from '@/api/menu'
 import { Badge, Button, Check, ErrorNotice, Field, Panel, Sheet } from '@/components/ui'
-import { formatQuantity, parseDecimal } from '@/lib/format'
+import { formatQuantity, numberText, parseDecimal } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { TaxRate } from '@/api/gen/reservario/ordering/v1/menu_service_pb.js'
 import { MENU } from './shared'
@@ -43,7 +43,7 @@ function TaxSheet({ rate, onClose }: { rate: TaxRate | null; onClose: () => void
   const { id } = useHere()
   const [form, setForm] = useState({
     name: rate?.name ?? '',
-    percent: rate ? String(Number(rate.percent)).replace('.', ',') : '',
+    percent: rate ? numberText(rate.percent) : '',
     isDefault: rate?.isDefault ?? false,
   })
   const percent = parseDecimal(form.percent)

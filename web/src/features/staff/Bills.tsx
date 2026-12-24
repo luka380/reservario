@@ -21,7 +21,8 @@ export function Bills({ session }: { session: TableSession }) {
   const bills = useQuery({ queryKey: ['bills', id, sessionId], queryFn: () => pos.bills(id, sessionId) })
   const together = useAction(() => pos.split(id, sessionId, { mode: 'TOGETHER' }), { stale: TILL })
   const lines = session.orders.flatMap((order) => order.lines).filter((line) => line.status !== 'VOID')
-  const refused = !can('bill:split') && t('errors.PERMISSION_DENIED')
+  const paid = bills.data?.bills.some((bill) => bill.payments.length > 0)
+  const refused = can('bill:split') ? paid && t('till.paidAlready') : t('errors.PERMISSION_DENIED')
 
   return (
     <Panel

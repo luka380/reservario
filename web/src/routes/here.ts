@@ -1,8 +1,9 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect, useRef, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Restaurant } from '@/api/gen/reservario/restaurant/v1/restaurant_service_pb.js'
+import type { BusinessDay } from '@/api/gen/reservario/restaurant/v1/schedule_service_pb.js'
 import { schedules } from '@/api/schedules'
-import { addDays, isoOf, msOf, todayIn, type IsoDate } from '@/lib/dates'
+import { addDays, businessDateAt, isoOf, msOf, todayIn, type HoursByDate, type IsoDate } from '@/lib/dates'
 import type { StreamState } from '@/lib/useEventStream'
 import { useNow } from '@/lib/useNow'
 
@@ -25,9 +26,13 @@ export function useHere(): Here {
   return here
 }
 
+/** What takes back each refusal now on screen. */
+const refusals = new Set<RefObject<() => void>>()
+
 /**
  * Something a button does here. When it is done, the answers it makes out of date are fetched
- * again without waiting for the live feed to say so.
+ * again without waiting for the live feed to say so, and what another button was refused before
+ * is no longer shown beside the new state of things.
  */
 export function useAction<Input = void, Output = unknown>(
   run: (input: Input) => Promise<Output>,
@@ -35,19 +40,35 @@ export function useAction<Input = void, Output = unknown>(
 ) {
   const { id } = useHere()
   const queryClient = useQueryClient()
-  return useMutation({
+  const takeBack = useRef(() => {})
+  const action = useMutation({
     mutationFn: run,
+    onError: () => refusals.add(takeBack),
     onSuccess: (output, input) => {
+      refusals.forEach((refusal) => refusal.current())
+      refusals.clear()
       onDone?.(output, input)
       for (const key of stale) void queryClient.invalidateQueries({ queryKey: [key, id] })
     },
   })
+  useEffect(() => {
+    takeBack.current = action.reset
+    return () => void refusals.delete(takeBack)
+  }, [action.reset])
+  return action
 }
 
-/**
- * The date the restaurant is working on. After midnight that is still yesterday, for as long
- * as last night's service goes on.
- */
+export const hoursOf = (days: BusinessDay[]): HoursByDate =>
+  new Map(
+    days.map((day) => {
+      const windows = day.status === 'OPEN' ? day.windows : []
+      if (windows.length === 0) return [isoOf(day.date), {}]
+      const opensAt = Math.min(...windows.map((window) => msOf(window.opensAt)))
+      return [isoOf(day.date), { opensAt, closesAt: Math.max(...windows.map((window) => msOf(window.closesAt))) }]
+    }),
+  )
+
+/** The date the restaurant is working on. After midnight that is still yesterday, until its day turns. */
 export function useServiceDate(): IsoDate {
   const { id, timezone } = useHere()
   const now = useNow()
@@ -57,6 +78,5 @@ export function useServiceDate(): IsoDate {
     queryKey: ['days', id, yesterday, today],
     queryFn: () => schedules.days(id, yesterday, today),
   })
-  const lastNight = data?.days.find((day) => isoOf(day.date) === yesterday && day.status === 'OPEN')
-  return lastNight?.windows.some((window) => msOf(window.closesAt) > now) ? yesterday : today
+  return businessDateAt(now, hoursOf(data?.days ?? []), timezone)
 }

@@ -39,6 +39,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Something that went wrong before anything was sent. The sentence for [code] is in the catalogue. */
+export const ownError = (code: string) => new ApiError({ type: '', title: code, status: 0, detail: '' })
+
 export const isStatus = (failure: unknown, ...statuses: number[]): boolean =>
   failure instanceof ApiError && statuses.includes(failure.status)
 

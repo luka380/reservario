@@ -29,11 +29,15 @@ export function formatDecimal(amount: number, currency: string): string {
     .replaceAll('\u00a0', ' ')
 }
 
+/** A plain number as a field shows it, with the decimal sign of the language. */
+export const numberText = (value: number | string): string => String(Number(value)).replace('.', language() === 'en' ? '.' : ',')
+
 /** Money as a field shows it, to be read back by [parseAmount]. */
 export function amountText(amount: Money | undefined): string {
   if (!amount) return ''
   const minor = minorOf(amount)
-  return (minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2)).replace('.', ',')
+  if (minor % 100 === 0) return String(minor / 100)
+  return (minor / 100).toFixed(2).replace('.', language() === 'en' ? '.' : ',')
 }
 
 /**

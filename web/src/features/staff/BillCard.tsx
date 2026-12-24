@@ -5,7 +5,7 @@ import { pos } from '@/api/pos'
 import { uuid } from '@/api/request'
 import { Badge, Button, ErrorNotice, Field, Sheet } from '@/components/ui'
 import { instantOf } from '@/lib/dates'
-import { formatMoney, formatQuantity, formatTime, minorOf, money, parseAmount, parseDecimal } from '@/lib/format'
+import { amountText, formatMoney, formatQuantity, formatTime, minorOf, money, parseAmount, parseDecimal } from '@/lib/format'
 import { useAction, useHere } from '@/routes/here'
 import type { Bill, BillDiscount, Payment } from '@/api/gen/reservario/ordering/v1/billing_service_pb.js'
 import type { TableSession } from '@/api/gen/reservario/ordering/v1/order_service_pb.js'
@@ -229,7 +229,7 @@ function RefundSheet({ payment, receiptIssued, onClose }: { payment: Payment; re
   const once = useActionKey()
   const currency = payment.amount!.currency
   const kept = keptOf(payment)
-  const [amount, setAmount] = useState(() => (kept / 100).toFixed(2).replace('.', ','))
+  const [amount, setAmount] = useState(() => amountText(money(kept, currency)))
   const [reason, setReason] = useState('')
   const minor = parseAmount(amount)
   const refund = useAction(
