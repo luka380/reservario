@@ -31,6 +31,8 @@ test('the room: an area, two tables, a combination of them, and all of it taken 
   })
   await sheet(page).getByLabel('Oznaka').fill(second)
   await save(page)
+  // Closing gives the focus back to the button that opened it, and the arrow would go there.
+  await expect(sheet(page)).toBeHidden()
 
   const table = page.getByRole('button', { name: new RegExp(`^Sto ${first},`) })
   await test.step('moved with the keyboard', async () => {
