@@ -319,4 +319,27 @@ class BookingRulesIT {
             .param("day", restaurant.businessDayId)
             .update()
     }
+
+    /** Everybody is given the same best table first, and all but one of them have to be given another. */
+    @Test
+    fun `as many parties as there are tables can be booked in at once`() {
+        (1..16).forEach { restaurant.addTable("X$it", seats = 4) }
+        val pool = Executors.newFixedThreadPool(16)
+
+        val booked =
+            pool
+                .invokeAll((1..16).map { Callable { world.book(restaurant, party = 4, source = "PHONE", name = "Gost $it") } })
+                .map { it.get(60, TimeUnit.SECONDS) }
+        pool.shutdown()
+
+        assertEquals(16, booked.map { it.tables.single().unitId }.distinct().size)
+    }
+
+    @Test
+    fun `a table somebody asked for by name is not swapped for another`() {
+        val wanted = listOf(restaurant.unit("T1"))
+        world.book(restaurant, units = wanted)
+
+        assertFailsWith<DomainError.SlotTaken> { world.book(restaurant, units = wanted, source = "PHONE") }
+    }
 }

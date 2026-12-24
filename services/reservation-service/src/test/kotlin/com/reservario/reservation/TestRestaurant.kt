@@ -127,7 +127,7 @@ class TestRestaurant(
         return dinner
     }
 
-    private fun addTable(
+    fun addTable(
         label: String,
         seats: Int,
     ) {

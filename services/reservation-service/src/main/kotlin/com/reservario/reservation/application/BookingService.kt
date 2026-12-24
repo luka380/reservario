@@ -52,8 +52,9 @@ data class BookingRequest(
  * Turns a request for a table into a booking, or explains why it cannot.
  *
  * Everything here happens in one local transaction that ends at the exclusion constraint.
- * There is no lock to take and no retry loop: the database decides, and the loser of a race
- * gets alternatives rather than an error page.
+ * There is no lock to take: the database decides, and the loser of a race gets alternatives
+ * rather than an error page. Only when the table was our choice and not theirs do we choose
+ * again, since somebody taking one table is no reason to refuse a party while others are free.
  */
 @Service
 class BookingService(
@@ -78,11 +79,31 @@ class BookingService(
     fun book(request: BookingRequest): Reservation {
         request.validate()
         return try {
-            transactions.execute { create(request) }
+            attempt(request)
         } catch (taken: DomainError.SlotTaken) {
             throw DomainError.SlotTaken(transactions.execute { planner.alternatives(request.toSeating()) }).apply { initCause(taken) }
         }
     }
+
+    private fun attempt(request: BookingRequest): Reservation {
+        repeat(if (request.requestedUnitIds.isEmpty()) MOST_CHOICES else 0) {
+            try {
+                return transactions.execute { create(request) }
+            } catch (beaten: BeatenToIt) {
+                log.debug("a table chosen for {} guests went to somebody else, choosing again", request.partySize, beaten)
+            }
+        }
+        return try {
+            transactions.execute { create(request) }
+        } catch (beaten: BeatenToIt) {
+            throw beaten.taken
+        }
+    }
+
+    /** The table was free when it was chosen. A plain [DomainError.SlotTaken] means that none is. */
+    private class BeatenToIt(
+        val taken: DomainError.SlotTaken,
+    ) : RuntimeException(taken)
 
     /** Everything that must commit or roll back together. */
     private fun create(request: BookingRequest): Reservation {
@@ -95,17 +116,21 @@ class BookingService(
 
         // The constraint decides here. Anything already holding one of these units for an
         // overlapping period makes this fail, and the transaction takes the reservation with it.
-        seating.unitIds.forEach { unitId ->
-            reservations.occupy(
-                Occupancy(
-                    restaurantId = request.restaurantId,
-                    unitId = unitId,
-                    from = request.seatingAt,
-                    to = seating.endsAt,
-                    kind = "RESERVATION",
-                    reservationId = reservation.id,
-                ),
-            )
+        try {
+            seating.unitIds.forEach { unitId ->
+                reservations.occupy(
+                    Occupancy(
+                        restaurantId = request.restaurantId,
+                        unitId = unitId,
+                        from = request.seatingAt,
+                        to = seating.endsAt,
+                        kind = "RESERVATION",
+                        reservationId = reservation.id,
+                    ),
+                )
+            }
+        } catch (taken: DomainError.SlotTaken) {
+            throw BeatenToIt(taken)
         }
 
         events.reservationChanged(reservation, "confirmed")
@@ -159,5 +184,10 @@ class BookingService(
                     ReservationTable(unitId, tableLabel, unitLabel)
                 },
         )
+    }
+
+    private companion object {
+        /** More than there are tables to lose, one after another, in all but the largest rooms. */
+        const val MOST_CHOICES = 40
     }
 }
