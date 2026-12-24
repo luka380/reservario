@@ -12,12 +12,15 @@ import type { Table } from '@/api/gen/reservario/restaurant/v1/restaurant_servic
 import type { FloorUnit } from './floorModel'
 import { FLOOR } from './stale'
 
+/** How long to look for the bill before going on without it, in milliseconds. */
+const PATIENCE = 6000
 
-/** The bill opens a moment after the party is seated. Nobody has to wait for it to go on working. */
+/** The bill opens a moment after the party is seated. A look that fails only means "not yet". */
 async function billOf(restaurantId: string, reservationId: string): Promise<string | undefined> {
-  for (let i = 0; i < 12; i++) {
-    const { sessions } = await pos.openSessions(restaurantId)
-    const session = sessions.find((open) => open.reservationId?.value === reservationId)
+  const until = Date.now() + PATIENCE
+  while (Date.now() < until) {
+    const open = await pos.openSessions(restaurantId).catch(() => null)
+    const session = open?.sessions.find((one) => one.reservationId?.value === reservationId)
     if (session) return session.id!.value
     await new Promise((resolve) => setTimeout(resolve, 400))
   }
@@ -35,7 +38,7 @@ export function WalkInSheet({ units, onClose, onSeated }: { units: FloorUnit[]; 
   const seat = useAction(
     async () => {
       const seated = await once((key) => booking.walkIn(id, { unitIds: units.map((unit) => unit.id), partySize, name: name.trim() }, key))
-      return can('order:create') ? billOf(id, seated.id!.value).catch(() => undefined) : undefined
+      return can('order:create') ? billOf(id, seated.id!.value) : undefined
     },
     { stale: FLOOR, onDone: (sessionId) => { onClose(); onSeated(sessionId) } },
   )

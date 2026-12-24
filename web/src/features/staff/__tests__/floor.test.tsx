@@ -1,13 +1,15 @@
-import { screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
 import { decode } from '@/api/decode'
 import { ReservationSchema } from '@/api/gen/reservario/reservation/v1/reservation_service_pb.js'
 import Floor from '../Floor'
 import { NoBill } from '../NoBill'
 import { ReservationSheet } from '../ReservationSheet'
+import { WalkInSheet } from '../TableSheets'
 import { formatTime } from '@/lib/format'
 import { fakeApi } from '@/test/api'
-import { hoursFromNow, RESTAURANT } from '@/test/data'
+import { hoursFromNow, problem, RESTAURANT } from '@/test/data'
 import { renderHere, renderWhile } from '@/test/render'
 
 const booking = (inHours: number, more: object = {}) => ({
@@ -86,4 +88,20 @@ it('a party that came early is shown for as long as the table is theirs', () => 
   )
 
   expect(screen.getByText(`Za stolom su od ${clock(seatedAt)}, a sto je njihov do ${clock(heldUntil)}`)).toBeInTheDocument()
+})
+
+describe('seating people without a booking', () => {
+  it('goes to their bill, even when the first look for it fails', async () => {
+    let looks = 0
+    fakeApi({
+      'POST /restaurants/r1/walk-ins': () => ({ id: { value: 'party' }, status: 'SEATED' }),
+      'GET /restaurants/r1/sessions': () =>
+        ++looks === 1 ? problem(503, 'UNAVAILABLE', 'Sačekajte') : { sessions: [{ id: { value: 'bill' }, reservationId: { value: 'party' } }] },
+    })
+    const onSeated = vi.fn()
+    renderHere(<WalkInSheet units={[]} onClose={() => {}} onSeated={onSeated} />, 'order:create')
+    await userEvent.click(screen.getByRole('button', { name: /^Smesti/ }))
+
+    await waitFor(() => expect(onSeated).toHaveBeenCalledWith('bill'), { timeout: 3000 })
+  })
 })
