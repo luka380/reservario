@@ -78,6 +78,14 @@ data class BillShare(
     val quantity: BigDecimal,
 )
 
+/** The part of a line that a bill already has its price for, which is not worked out again. */
+data class ChargedShare(
+    val orderLineId: UUID,
+    val quantity: BigDecimal,
+    val gross: BigDecimal,
+    val discount: BigDecimal,
+)
+
 /**
  * Divides what each line costs between the bills it is on.
  *
@@ -91,37 +99,62 @@ object BillAllocator {
         lines: List<OrderLine>,
         shares: List<BillShare>,
         discounts: List<Discount>,
+        charged: List<ChargedShare> = emptyList(),
     ): Map<UUID, List<BilledLine>> {
         val byLine = shares.groupBy { it.orderLineId }
+        val chargedByLine = charged.groupBy { it.orderLineId }
         val soFar = mutableMapOf<UUID, BigDecimal>()
         return lines
             .filter { it.status != LineStatus.VOID }
             .flatMap { line ->
                 val onLine = byLine[line.id].orEmpty().sortedBy { it.billId }
-                divide(line, onLine, discounts.filter { it.orderLineId == line.id }, soFar)
+                val left = Left.of(line, discounts.filter { it.orderLineId == line.id }, chargedByLine[line.id].orEmpty())
+                divide(left, onLine, soFar)
             }.groupBy({ it.first }, { it.second })
     }
 
+    /** What there is of a line to divide, once those who have their price are out of it. */
+    private data class Left(
+        val line: OrderLine,
+        val quantity: BigDecimal,
+        val gross: BigDecimal,
+        val discount: BigDecimal,
+    ) {
+        companion object {
+            fun of(
+                line: OrderLine,
+                discounts: List<Discount>,
+                charged: List<ChargedShare>,
+            ): Left {
+                val gross = line.gross()
+                val discount = discounts.fold(Money.ZERO) { sum, next -> sum.add(BillCalculator.amountOf(next, gross)) }.min(gross)
+                return Left(
+                    line = line,
+                    quantity = charged.fold(line.quantity) { left, share -> left.subtract(share.quantity) },
+                    gross = charged.fold(gross) { left, share -> left.subtract(share.gross) }.max(Money.ZERO),
+                    discount = charged.fold(discount) { left, share -> left.subtract(share.discount) }.max(Money.ZERO),
+                )
+            }
+        }
+    }
+
     private fun divide(
-        line: OrderLine,
+        left: Left,
         shares: List<BillShare>,
-        discounts: List<Discount>,
         soFar: MutableMap<UUID, BigDecimal>,
     ): List<Pair<UUID, BilledLine>> {
         if (shares.isEmpty()) return emptyList()
-        val gross = line.gross()
-        val discount = discounts.fold(Money.ZERO) { sum, next -> sum.add(BillCalculator.amountOf(next, gross)) }.min(gross)
         // What no bill has claimed yet keeps its own part, or the others would be charged for it.
-        val unclaimed = shares.fold(line.quantity) { left, share -> left.subtract(share.quantity) }.max(BigDecimal.ZERO)
+        val unclaimed = shares.fold(left.quantity) { rest, share -> rest.subtract(share.quantity) }.max(BigDecimal.ZERO)
         val weights = evened(shares.map { it.quantity }, SMALLEST_QUANTITY) + unclaimed
 
         fun owed(index: Int) = shares.getOrNull(index)?.let { soFar[it.billId] } ?: Money.ZERO
-        val grosses = Money.apportion(gross, weights, weights.indices.map(::owed))
+        val grosses = Money.apportion(left.gross, weights, weights.indices.map(::owed))
         // What is taken off starts with whoever would pay the most.
-        val reductions = Money.apportion(discount, weights, weights.indices.map { owed(it).add(grosses[it]).negate() })
+        val reductions = Money.apportion(left.discount, weights, weights.indices.map { owed(it).add(grosses[it]).negate() })
         return shares.mapIndexed { index, share ->
             soFar[share.billId] = owed(index).add(grosses[index]).subtract(reductions[index])
-            share.billId to BilledLine(line, share.quantity, grosses[index], reductions[index])
+            share.billId to BilledLine(left.line, share.quantity, grosses[index], reductions[index])
         }
     }
 
@@ -136,7 +169,7 @@ private fun evened(
     shares: List<BigDecimal>,
     within: BigDecimal,
 ): List<BigDecimal> {
-    val largest = shares.max()
+    val largest = shares.maxOrNull() ?: return shares
     return shares.map { if (largest.subtract(it) <= within) largest else it }
 }
 

@@ -180,7 +180,7 @@ object OrderingProtos {
                             .setOrderLineId(uuid(line.id))
                             .setItemName(line.itemName)
                             .setQuantityShare(assignment.quantityShare.toPlainString())
-                            .setLineTotal(money(assignment.gross, currency))
+                            .setLineTotal(money(assignment.gross ?: Money.ZERO, currency))
                             .build()
                     }
                 },

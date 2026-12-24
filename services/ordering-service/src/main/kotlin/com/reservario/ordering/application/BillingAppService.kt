@@ -128,7 +128,7 @@ class BillingAppService(
             }
             carryOver(session, discounts, caller)
 
-            val result = pricing.recalculate(session)
+            val result = pricing.recalculate(session, afresh = true)
             events.billSplit(session, mode, result.size)
             result
         }
@@ -256,8 +256,20 @@ class BillingAppService(
                 authorizedBy = caller.subject,
             )
             events.discount(session, billId, discount, change = "applied")
-            requireNotOverpaid(pricing.recalculate(session)).first { it.id == billId }
+            val current = requireNotOverpaid(pricing.recalculate(session)).first { it.id == billId }
+            if (current.payments.isEmpty() || current.outstanding().signum() > 0) return@execute current
+            // There is nothing left to pay, and no payment to come that would settle it.
+            settle(session, current)
+            pricing.require(session, billId)
         }
+
+    private fun settle(
+        session: Session,
+        bill: BillRow,
+    ) {
+        bills.settle(bill.id, Instant.now(clock))
+        events.billSettled(session, bill)
+    }
 
     /** Taking off more than there is would only look like a mistake somebody made on purpose. */
     private fun requireWithin(
@@ -322,11 +334,10 @@ class BillingAppService(
             requireField(amount <= bill.outstanding(), "amount", "Ostalo je da se plati ${bill.outstanding().toPlainString()}")
 
             val change = tendered?.subtract(amount)?.let(Money::round)
-            bills.recordPayment(billId, method, amount, tendered, change, reference, caller.subject)
+            bills.recordPayment(billId, method, amount, tendered, change, reference, caller.subject, Instant.now(clock))
             events.paymentTaken(session, billId, method, amount)
             if (amount.compareTo(bill.outstanding()) == 0) {
-                bills.settle(billId, Instant.now(clock))
-                events.billSettled(session, bill)
+                settle(session, bill)
             }
             pricing.require(session, billId)
         }
@@ -359,7 +370,7 @@ class BillingAppService(
             requireField(amount.signum() > 0, "amount", "Iznos mora biti veći od nule")
             requireField(amount <= payment.kept(), "amount", "Može da se vrati najviše ${payment.kept().toPlainString()}")
 
-            bills.recordRefund(paymentId, amount, reason.trim(), caller.subject)
+            bills.recordRefund(paymentId, amount, reason.trim(), caller.subject, Instant.now(clock))
             if (!bill.isOpen && !bill.receiptIssued && session.status == "OPEN") bills.reopen(bill.id)
             events.paymentRefunded(session, bill.id, payment.method, amount, reason.trim())
             pricing.require(session, bill.id)
@@ -416,7 +427,7 @@ class BillingAppService(
         return bills.serviceChargePercent(restaurantId)
     }
 
-    /** Applies to every bill still open, from the next time it is worked out. */
+    /** Applies from the next time a bill is worked out, unless somebody at the table has begun to pay. */
     fun setServiceCharge(
         caller: AccessToken,
         restaurantId: UUID,
@@ -452,7 +463,18 @@ class BillingAppService(
         if (orderLineId != null && bill.lines.none { it.orderLineId == orderLineId }) {
             throw DomainError.NotFound("order line", orderLineId.toString())
         }
+        requireNobodyHasPaid(session, orderLineId)
         return bill
+    }
+
+    /** Whoever has paid for their part of a dish would be owed a part of the discount. */
+    private fun requireNobodyHasPaid(
+        session: Session,
+        orderLineId: UUID?,
+    ) {
+        if (orderLineId == null) return
+        val paid = bills.billsOf(session.id).any { bill -> !bill.isOpen && bill.lines.any { it.orderLineId == orderLineId } }
+        if (paid) throw DomainError.Conflict("Deo ove stavke je već plaćen. Dajte popust na ceo račun.")
     }
 
     private fun chargeableLines(session: Session): List<OrderLine> = session.allLines().filter { it.status != LineStatus.VOID }

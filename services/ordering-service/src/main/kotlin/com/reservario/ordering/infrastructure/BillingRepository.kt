@@ -17,8 +17,9 @@ import java.util.UUID
 data class BillLineRow(
     val orderLineId: UUID,
     val quantityShare: BigDecimal,
-    /** What this share of the line comes to. Filled in where the whole table is known. */
-    val gross: BigDecimal = Money.ZERO,
+    /** What this share of the line comes to and what is off it, or null until it has been worked out. */
+    val gross: BigDecimal? = null,
+    val discount: BigDecimal? = null,
 )
 
 data class PaymentRow(
@@ -30,6 +31,8 @@ data class PaymentRow(
     val reference: String?,
     val createdAt: Instant,
     val refunded: BigDecimal = Money.ZERO,
+    /** The part of [refunded] given back before the bill was settled, to be paid some other way. */
+    val undone: BigDecimal = Money.ZERO,
 ) {
     /** What the house still has of it. */
     fun kept(): BigDecimal = amount.subtract(refunded)
@@ -47,6 +50,9 @@ data class BillRow(
     val payments: List<PaymentRow> = emptyList(),
     /** Those on the bill itself and those on a line that is on it. */
     val discounts: List<Discount> = emptyList(),
+    /** The service charge its figures include, and what else they were worked out from. */
+    val servicePercent: BigDecimal? = null,
+    val pricedFrom: String? = null,
 ) {
     val isOpen: Boolean get() = status == "OPEN"
 
@@ -109,21 +115,39 @@ class BillingRepository(
     fun saveTotals(
         billId: UUID,
         totals: BillTotals,
+        servicePercent: BigDecimal,
+        pricedFrom: String,
     ) {
         jdbc
             .sql(
                 """
                 UPDATE bill
                 SET subtotal = :subtotal, discount_total = :discount, tax_total = :tax,
-                    service_charge = :service, total = :total, version = version + 1
+                    service_charge = :service, total = :total, service_percent = :percent, priced_from = :from,
+                    version = version + 1
                 WHERE id = :id
                 """.trimIndent(),
             ).param("id", billId)
+            .param("percent", servicePercent)
+            .param("from", pricedFrom)
             .param("subtotal", totals.subtotal)
             .param("discount", totals.discountTotal)
             .param("tax", totals.taxTotal)
             .param("service", totals.serviceCharge)
             .param("total", totals.total)
+            .update()
+    }
+
+    fun saveLine(
+        billId: UUID,
+        line: BillLineRow,
+    ) {
+        jdbc
+            .sql("UPDATE bill_line SET gross = :gross, discount = :discount WHERE bill_id = :bill AND order_line_id = :line")
+            .param("bill", billId)
+            .param("line", line.orderLineId)
+            .param("gross", line.gross)
+            .param("discount", line.discount)
             .update()
     }
 
@@ -159,18 +183,20 @@ class BillingRepository(
         amount: BigDecimal,
         reason: String,
         by: UUID,
+        at: Instant,
     ) {
         jdbc
             .sql(
                 """
-                INSERT INTO refund (id, payment_id, amount, reason, refunded_by)
-                VALUES (:id, :payment, :amount, :reason, :by)
+                INSERT INTO refund (id, payment_id, amount, reason, refunded_by, created_at)
+                VALUES (:id, :payment, :amount, :reason, :by, :at)
                 """.trimIndent(),
             ).param("id", Uuid7.generate())
             .param("payment", paymentId)
             .param("amount", amount)
             .param("reason", reason)
             .param("by", by)
+            .param("at", Timestamp.from(at))
             .update()
     }
 
@@ -206,6 +232,8 @@ class BillingRepository(
                     lines = lines[id].orEmpty(),
                     payments = payments[id].orEmpty(),
                     discounts = discounts[id].orEmpty(),
+                    servicePercent = rs.getBigDecimal("service_percent"),
+                    pricedFrom = rs.getString("priced_from"),
                 )
             }.list()
     }
@@ -217,11 +245,17 @@ class BillingRepository(
                 SELECT bl.* FROM bill_line bl
                 JOIN bill b ON b.id = bl.bill_id
                 WHERE b.session_id = :session
+                ORDER BY bl.order_line_id
                 """.trimIndent(),
             ).param("session", sessionId)
             .query { rs, _ ->
                 rs.getObject("bill_id", UUID::class.java) to
-                    BillLineRow(rs.getObject("order_line_id", UUID::class.java), rs.getBigDecimal("quantity_share"))
+                    BillLineRow(
+                        orderLineId = rs.getObject("order_line_id", UUID::class.java),
+                        quantityShare = rs.getBigDecimal("quantity_share"),
+                        gross = rs.getBigDecimal("gross"),
+                        discount = rs.getBigDecimal("discount"),
+                    )
             }.list()
             .groupBy({ it.first }, { it.second })
 
@@ -229,7 +263,9 @@ class BillingRepository(
         jdbc
             .sql(
                 """
-                SELECT p.*, coalesce((SELECT sum(r.amount) FROM refund r WHERE r.payment_id = p.id), 0) AS refunded
+                SELECT p.*, coalesce((SELECT sum(r.amount) FROM refund r WHERE r.payment_id = p.id), 0) AS refunded,
+                       coalesce((SELECT sum(r.amount) FROM refund r
+                                 WHERE r.payment_id = p.id AND r.created_at <= coalesce(b.settled_at, r.created_at)), 0) AS undone
                 FROM payment p
                 JOIN bill b ON b.id = p.bill_id
                 WHERE b.session_id = :session AND p.status = 'CAPTURED'
@@ -353,13 +389,14 @@ class BillingRepository(
         change: BigDecimal?,
         reference: String?,
         receivedBy: UUID,
+        at: Instant,
     ): UUID {
         val id = Uuid7.generate()
         jdbc
             .sql(
                 """
-                INSERT INTO payment (id, bill_id, method, amount, tendered, change_given, reference, received_by)
-                VALUES (:id, :bill, :method, :amount, :tendered, :change, :reference, :by)
+                INSERT INTO payment (id, bill_id, method, amount, tendered, change_given, reference, received_by, created_at)
+                VALUES (:id, :bill, :method, :amount, :tendered, :change, :reference, :by, :at)
                 """.trimIndent(),
             ).param("id", id)
             .param("bill", billId)
@@ -369,6 +406,7 @@ class BillingRepository(
             .param("change", change)
             .param("reference", reference)
             .param("by", receivedBy)
+            .param("at", Timestamp.from(at))
             .update()
         return id
     }
@@ -513,6 +551,7 @@ class BillingRepository(
             reference = rs.getString("reference"),
             createdAt = rs.getTimestamp("created_at").toInstant(),
             refunded = rs.getBigDecimal("refunded"),
+            undone = rs.getBigDecimal("undone"),
         )
 }
 

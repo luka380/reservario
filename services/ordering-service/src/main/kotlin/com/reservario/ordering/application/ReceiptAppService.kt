@@ -1,13 +1,15 @@
 package com.reservario.ordering.application
 
+import com.reservario.ordering.domain.Money
 import com.reservario.ordering.infrastructure.BillRow
 import com.reservario.ordering.infrastructure.BillingRepository
 import com.reservario.ordering.infrastructure.House
 import com.reservario.ordering.infrastructure.HouseReplica
 import com.reservario.ordering.infrastructure.OrderingEventPublisher
+import com.reservario.ordering.infrastructure.PaymentRow
+import com.reservario.ordering.infrastructure.ReportPeriod
 import com.reservario.ordering.infrastructure.ReceiptRow
 import com.reservario.ordering.infrastructure.ReceiptSummary
-import com.reservario.ordering.infrastructure.ReportPeriod
 import com.reservario.ordering.infrastructure.Session
 import com.reservario.ordering.infrastructure.SessionRepository
 import com.reservario.platform.core.error.DomainError
@@ -104,6 +106,16 @@ class ReceiptAppService(
             receipt.copy(reprintCount = receipt.reprintCount + 1)
         }
 
+    /**
+     * The payments that settled the bill, which add up to its total.
+     *
+     * One that was given back and taken again another way was a mistake, and is left out.
+     */
+    private fun paidWith(bill: BillRow): List<PaymentRow> =
+        bill.payments.filter { it.undone < it.amount }.map {
+            if (it.undone.signum() == 0) it else it.copy(amount = it.amount.subtract(it.undone), tendered = null, changeGiven = null)
+        }
+
     private fun renderDocument(
         house: House,
         session: Session,
@@ -129,7 +141,7 @@ class ReceiptAppService(
                                 "quantity" to assignment.quantityShare.stripTrailingZeros().toPlainString(),
                                 "unitPrice" to line.unitWithModifiers().toPlainString(),
                                 "taxPercent" to line.taxPercent.toPlainString(),
-                                "lineTotal" to assignment.gross.toPlainString(),
+                                "lineTotal" to (assignment.gross ?: Money.ZERO).toPlainString(),
                                 "modifiers" to line.modifiers.map { it.name },
                             )
                         }
@@ -140,7 +152,7 @@ class ReceiptAppService(
                 "serviceCharge" to bill.totals.serviceCharge.toPlainString(),
                 "total" to bill.totals.total.toPlainString(),
                 "payments" to
-                    bill.payments.map {
+                    paidWith(bill).map {
                         mapOf(
                             "method" to it.method,
                             "amount" to it.amount.toPlainString(),
