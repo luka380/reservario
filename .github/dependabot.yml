@@ -7,6 +7,10 @@ updates:
     schedule: { interval: weekly }
     groups:
       minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      # A new Kotlin needs the Gradle plugins and linters that go with it, so it is raised by hand.
+      - dependency-name: "org.jetbrains.kotlin*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: npm
     directory: /web
@@ -19,6 +23,9 @@ updates:
     ignore:
       # Follows the version of Node that runs the build.
       - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Waits for a typescript-eslint that supports it.
+      - dependency-name: typescript
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
