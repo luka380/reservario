@@ -101,8 +101,9 @@ test('reloading again and again does not sign anybody out', async ({ as }) => {
   const page = await as('guest')
   await page.goto('/moje-rezervacije')
   await expect(page.getByRole('button', { name: 'Odjavi se' })).toBeVisible()
-  // Each of these leaves before the answer with the new token has arrived.
-  for (let i = 0; i < 6; i++) await page.reload({ waitUntil: 'commit' })
+  // Each of these leaves before the answer with the new token has arrived. The address is opened
+  // again because Chromium now and then refuses reload() on a page that has only just come up.
+  for (let i = 0; i < 6; i++) await page.goto('/moje-rezervacije', { waitUntil: 'commit' })
   await expect(page.getByRole('button', { name: 'Odjavi se' })).toBeVisible()
   await page.close()
 })
