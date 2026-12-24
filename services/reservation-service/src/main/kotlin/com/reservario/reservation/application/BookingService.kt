@@ -62,19 +62,18 @@ class BookingService(
     private val reservations: ReservationRepository,
     private val guests: GuestRepository,
     private val events: ReservationEventPublisher,
-    private val transactions: TransactionTemplate,
+    transactions: TransactionTemplate,
     clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val planner = SeatingPlanner(replica, reservations, clock)
+    private val transactions = TableTransactions(transactions)
 
     /**
      * Books a table, and explains the alternatives if the moment has just gone.
      *
-     * The transaction is managed here rather than by an annotation because a constraint
-     * violation aborts the PostgreSQL transaction outright: no further statement can run on
-     * that connection. Suggesting other times therefore has to happen *after* the failed
-     * transaction has ended, which an annotation on this method could not express.
+     * The transaction is managed here rather than by an annotation, because what was written for
+     * a refused booking has to be gone before anything else is tried or suggested.
      */
     fun book(request: BookingRequest): Reservation {
         request.validate()
@@ -117,8 +116,8 @@ class BookingService(
         // The constraint decides here. Anything already holding one of these units for an
         // overlapping period makes this fail, and the transaction takes the reservation with it.
         try {
-            seating.unitIds.forEach { unitId ->
-                reservations.occupy(
+            reservations.occupy(
+                seating.unitIds.map { unitId ->
                     Occupancy(
                         restaurantId = request.restaurantId,
                         unitId = unitId,
@@ -126,9 +125,9 @@ class BookingService(
                         to = seating.endsAt,
                         kind = "RESERVATION",
                         reservationId = reservation.id,
-                    ),
-                )
-            }
+                    )
+                },
+            )
         } catch (taken: DomainError.SlotTaken) {
             throw BeatenToIt(taken)
         }

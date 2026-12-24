@@ -110,17 +110,25 @@ class ReservationRepository(
     }
 
     /**
-     * Claims the tables. This is where a booking succeeds or fails: of two that overlap, the
-     * exclusion constraint refuses the second with SQLSTATE 23P01, which becomes SLOT_TAKEN.
+     * Claims the tables, all or none. This is where a booking succeeds or fails: of two that
+     * overlap, `ex_no_double_booking` lets one through, and the other becomes SLOT_TAKEN.
+     *
+     * ON CONFLICT is not there to look away. With a plain INSERT two claims to one table are both
+     * written before either is checked, and then each waits for the other until PostgreSQL ends one
+     * as a deadlock. With it the second waits for the first, and adds nothing. For the same reason
+     * several tables are always taken in the same order.
      */
-    fun occupy(claim: Occupancy) {
-        try {
+    fun occupy(claims: List<Occupancy>) = claims.sortedBy { it.unitId }.forEach(::occupyOne)
+
+    private fun occupyOne(claim: Occupancy) {
+        val added =
             jdbc
                 .sql(
                     """
                     INSERT INTO table_occupancy (id, restaurant_id, table_unit_id, period, kind, reservation_id,
                                                  reason, created_by)
                     VALUES (:id, :restaurant, :unit, tstzrange(:from, :to, '[)'), :kind, :reservation, :reason, :by)
+                    ON CONFLICT ON CONSTRAINT ex_no_double_booking DO NOTHING
                     """.trimIndent(),
                 ).param("id", claim.id)
                 .param("restaurant", claim.restaurantId)
@@ -132,9 +140,7 @@ class ReservationRepository(
                 .param("reason", claim.reason)
                 .param("by", claim.createdBy)
                 .update()
-        } catch (e: DataIntegrityViolationException) {
-            if (isExclusionViolation(e)) throw DomainError.SlotTaken() else throw e
-        }
+        if (added == 0) throw DomainError.SlotTaken()
     }
 
     private fun isExclusionViolation(failure: Throwable): Boolean =

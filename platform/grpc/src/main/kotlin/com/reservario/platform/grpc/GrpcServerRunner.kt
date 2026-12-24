@@ -11,7 +11,7 @@ import org.springframework.context.SmartLifecycle
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs a gRPC server for as long as the Spring context lives. Every service has the same three
+ * Runs a gRPC server for as long as the Spring context lives. Every service has the same
  * interceptors in the same order.
  *
  * Reflection is on, so `grpcurl` can explore a running service without the protos.
@@ -59,6 +59,6 @@ class GrpcServerRunner(
         private const val DEFAULT_GRACE_SECONDS = 10L
 
         /** Correlation first so an id exists before anything else can log or fail. */
-        fun defaultInterceptors(): List<ServerInterceptor> = listOf(CorrelationInterceptor(), ErrorMappingInterceptor())
+        fun defaultInterceptors(): List<ServerInterceptor> = listOf(CorrelationInterceptor(), ErrorMappingInterceptor(), BlockingHandlers())
     }
 }

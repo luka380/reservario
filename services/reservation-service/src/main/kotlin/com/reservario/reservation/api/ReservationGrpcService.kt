@@ -43,6 +43,8 @@ import com.reservario.reservation.infrastructure.ReservationProtos
 import com.reservario.reservation.infrastructure.ReservationProtos.toLocalDateOrNull
 import com.reservario.reservation.infrastructure.ReservationProtos.toUuidOrNull
 import com.reservario.reservation.infrastructure.ReservationRepository
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.util.UUID
@@ -63,6 +65,8 @@ class ReservationGrpcService(
     private val caller: CallerResolver,
     private val holds: HoldStore,
 ) : ReservationServiceGrpcKt.ReservationServiceCoroutineImplBase() {
+    private val turns = Semaphore(CLAIMS_AT_ONCE)
+
     override suspend fun createReservation(request: CreateReservationRequest): ProtoReservation =
         mapDomainErrors {
             val restaurantId = requireId(request.restaurantId.toUuidOrNull())
@@ -90,24 +94,26 @@ class ReservationGrpcService(
             }
 
             val reservation =
-                booking.book(
-                    BookingRequest(
-                        restaurantId = restaurantId,
-                        date = date,
-                        seatingAt = seatingAt,
-                        partySize = request.partySize,
-                        requestedUnitIds = requestedUnits,
-                        contactName = request.contactName.ifBlank { actor?.displayName.orEmpty() },
-                        contactPhone = request.contactPhone.ifBlank { null },
-                        contactEmail = request.contactEmail.ifBlank { null },
-                        occasion = request.occasion.ifBlank { null },
-                        guestNote = request.guestNote.ifBlank { null },
-                        source = source,
-                        language = languageOf(request.language),
-                        // A host taking a call is not the guest, and must not end up owning the booking.
-                        guestUserId = actor?.subject.takeIf { request.source !in STAFF_SOURCES },
-                    ),
-                )
+                claimingTables {
+                    booking.book(
+                        BookingRequest(
+                            restaurantId = restaurantId,
+                            date = date,
+                            seatingAt = seatingAt,
+                            partySize = request.partySize,
+                            requestedUnitIds = requestedUnits,
+                            contactName = request.contactName.ifBlank { actor?.displayName.orEmpty() },
+                            contactPhone = request.contactPhone.ifBlank { null },
+                            contactEmail = request.contactEmail.ifBlank { null },
+                            occasion = request.occasion.ifBlank { null },
+                            guestNote = request.guestNote.ifBlank { null },
+                            source = source,
+                            language = languageOf(request.language),
+                            // A host taking a call is not the guest, and must not end up owning the booking.
+                            guestUserId = actor?.subject.takeIf { request.source !in STAFF_SOURCES },
+                        ),
+                    )
+                }
             refresh(reservation)
             toProto(reservation)
         }
@@ -158,18 +164,20 @@ class ReservationGrpcService(
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
             val byStaff = authorise(existing, "reservation:modify", request.contact)
             val modified =
-                lifecycle.modify(
-                    id = existing.id,
-                    change =
-                        ReservationChange(
-                            seatingAt = if (request.hasSeatingAt()) Instant.ofEpochSecond(request.seatingAt.seconds) else null,
-                            partySize = request.partySize.takeIf { it > 0 },
-                            guestNote = request.guestNote.ifBlank { null },
-                            staffNote = request.staffNote.ifBlank { null },
-                        ),
-                    byStaff = byStaff,
-                    expectedVersion = request.expectedVersion,
-                )
+                claimingTables {
+                    lifecycle.modify(
+                        id = existing.id,
+                        change =
+                            ReservationChange(
+                                seatingAt = if (request.hasSeatingAt()) Instant.ofEpochSecond(request.seatingAt.seconds) else null,
+                                partySize = request.partySize.takeIf { it > 0 },
+                                guestNote = request.guestNote.ifBlank { null },
+                                staffNote = request.staffNote.ifBlank { null },
+                            ),
+                        byStaff = byStaff,
+                        expectedVersion = request.expectedVersion,
+                    )
+                }
             refresh(modified)
             if (modified.businessDate != existing.businessDate) refresh(existing)
             toProto(modified)
@@ -189,7 +197,7 @@ class ReservationGrpcService(
         mapDomainErrors {
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
             permissions.require(caller.require(), "reservation:seat", existing.restaurantId)
-            val seated = lifecycle.seat(existing.id)
+            val seated = claimingTables { lifecycle.seat(existing.id) }
             refresh(seated)
             toProto(seated)
         }
@@ -199,14 +207,16 @@ class ReservationGrpcService(
             val restaurantId = requireId(request.restaurantId.toUuidOrNull())
             permissions.require(caller.require(), "reservation:seat", restaurantId)
             val seated =
-                walkIns.seat(
-                    WalkInParty(
-                        restaurantId = restaurantId,
-                        unitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
-                        guests = request.partySize,
-                        name = request.name.ifBlank { null },
-                    ),
-                )
+                claimingTables {
+                    walkIns.seat(
+                        WalkInParty(
+                            restaurantId = restaurantId,
+                            unitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
+                            guests = request.partySize,
+                            name = request.name.ifBlank { null },
+                        ),
+                    )
+                }
             refresh(seated)
             toProto(seated)
         }
@@ -215,7 +225,7 @@ class ReservationGrpcService(
         mapDomainErrors {
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
             permissions.require(caller.require(), "reservation:modify", existing.restaurantId)
-            val back = lifecycle.reinstate(existing.id)
+            val back = claimingTables { lifecycle.reinstate(existing.id) }
             refresh(back)
             toProto(back)
         }
@@ -258,7 +268,7 @@ class ReservationGrpcService(
             val existing = lifecycle.get(requireId(request.id.toUuidOrNull()))
             permissions.require(caller.require(), "reservation:assign", existing.restaurantId)
             val reassigned =
-                lifecycle.assignTables(existing.id, request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() })
+                claimingTables { lifecycle.assignTables(existing.id, request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() }) }
             refresh(reassigned)
             toProto(reassigned)
         }
@@ -269,14 +279,16 @@ class ReservationGrpcService(
             permissions.require(caller.require(), "table:manage", restaurantId)
             val from = Instant.ofEpochSecond(request.from.seconds)
             val to = Instant.ofEpochSecond(request.to.seconds)
-            lifecycle.blockTables(
-                restaurantId = restaurantId,
-                unitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
-                from = from,
-                to = to,
-                reason = request.reason.ifBlank { null },
-                by = caller.require().subject,
-            )
+            claimingTables {
+                lifecycle.blockTables(
+                    restaurantId = restaurantId,
+                    unitIds = request.tableUnitIdsList.mapNotNull { it.toUuidOrNull() },
+                    from = from,
+                    to = to,
+                    reason = request.reason.ifBlank { null },
+                    by = caller.require().subject,
+                )
+            }
             availability.forgetPeriod(restaurantId, from, to)
             Empty.getDefaultInstance()
         }
@@ -324,6 +336,12 @@ class ReservationGrpcService(
         }
 
     // ---- helpers -----------------------------------------------------------
+
+    /**
+     * Waits for its turn, holding neither a thread nor a connection. However many book at once,
+     * most of the connections stay free for whoever is only looking.
+     */
+    private suspend fun <T> claimingTables(work: () -> T): T = turns.withPermit { work() }
 
     /**
      * Rebuilds the day this reservation touches.
@@ -399,6 +417,9 @@ class ReservationGrpcService(
 
     private companion object {
         const val PAGE_SIZE = 100
+
+        /** Of the ten connections there are. */
+        const val CLAIMS_AT_ONCE = 4
         val STAFF_SOURCES = setOf("PHONE", "STAFF")
     }
 }

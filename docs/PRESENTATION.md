@@ -40,9 +40,10 @@ docker compose -f deploy/docker-compose.yml exec postgres \
 "ex_no_double_booking" EXCLUDE USING gist (table_unit_id WITH =, period WITH &&) WHERE (state = 'ACTIVE'::text)
 ```
 
-One line of DDL: two active ranges cannot overlap on the same table. There is no lock and no
-retry loop, because the application is not the one deciding. A test races fifty bookings for one
-table, and forty-nine are refused:
+One line of DDL: two active ranges cannot overlap on the same table. The application takes no
+lock, because it is not the one deciding. When it chose the table itself and somebody else got it
+first, it chooses another, until nothing is free. A test races fifty bookings for one table, and
+forty-nine are refused:
 
 ```bash
 ./gradlew :services:reservation-service:integrationTest --tests "*BookingConcurrencyIT*" --rerun

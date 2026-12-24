@@ -31,9 +31,8 @@ data class ReservationChange(
 /**
  * Everything that happens to a reservation after it exists.
  *
- * Transactions are managed explicitly for the same reason as in [BookingService]: a claim can
- * fail on the exclusion constraint, and once it does no further statement may run on that
- * connection.
+ * Transactions are managed explicitly for the same reason as in [BookingService]: what a refused
+ * claim has written must be gone before other times are suggested.
  */
 @Service
 class ReservationLifecycleService(
@@ -41,11 +40,12 @@ class ReservationLifecycleService(
     private val replica: ReplicaRepository,
     private val guests: GuestRepository,
     private val events: ReservationEventPublisher,
-    private val transactions: TransactionTemplate,
+    transactions: TransactionTemplate,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val planner = SeatingPlanner(replica, reservations, clock)
+    private val transactions = TableTransactions(transactions)
 
     fun get(id: UUID): Reservation = reservations.require(id)
 
@@ -288,8 +288,8 @@ class ReservationLifecycleService(
         unitIds: List<UUID>,
         from: Instant,
         to: Instant,
-    ) = unitIds.forEach { unitId ->
-        reservations.occupy(
+    ) = reservations.occupy(
+        unitIds.map { unitId ->
             Occupancy(
                 restaurantId = reservation.restaurantId,
                 unitId = unitId,
@@ -297,9 +297,9 @@ class ReservationLifecycleService(
                 to = to,
                 kind = "RESERVATION",
                 reservationId = reservation.id,
-            ),
-        )
-    }
+            )
+        },
+    )
 
     private fun tablesFor(unitIds: List<UUID>): List<ReservationTable> {
         val labels = replica.unitLabels(unitIds)
@@ -378,8 +378,8 @@ class ReservationLifecycleService(
         if (!to.isAfter(Instant.now(clock))) throw DomainError.Invalid("to", "Period je već prošao")
         transactions.execute {
             val units = planner.requireUnits(restaurantId, unitIds)
-            units.forEach { unit ->
-                reservations.occupy(
+            reservations.occupy(
+                units.map { unit ->
                     Occupancy(
                         restaurantId = restaurantId,
                         unitId = unit.unitId,
@@ -388,9 +388,9 @@ class ReservationLifecycleService(
                         kind = "BLOCK",
                         reason = reason,
                         createdBy = by,
-                    ),
-                )
-            }
+                    )
+                },
+            )
             events.tableBlocked(restaurantId, units.map { it.tableLabel }.distinct(), reason)
         }
     }

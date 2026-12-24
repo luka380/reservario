@@ -31,8 +31,9 @@ exclusion constraint refuses any two active ranges that overlap on the same unit
 EXCLUDE USING gist (table_unit_id WITH =, period WITH &&) WHERE (state = 'ACTIVE')
 ```
 
-No application locking, no retry loop, no advisory lock. Fifty concurrent bookings for one
-table produce exactly one reservation, and the integration suite asserts it.
+No application locking and no advisory lock. Fifty concurrent bookings for one table produce
+exactly one reservation. Bookings that leave the table to the system choose again when they lose
+one, so thirty at once fill every table there is. The integration suite asserts both.
 
 The `rep_*` tables are this service's own replica of what restaurant-service owns, kept by
 consuming its events. They are read on every availability search and written only by the

@@ -26,6 +26,7 @@ import com.reservario.reservation.infrastructure.ReplicaRepository
 import com.reservario.reservation.infrastructure.ReservationEventPublisher
 import com.reservario.reservation.infrastructure.ReservationEvents
 import com.reservario.reservation.infrastructure.ReservationRepository
+import com.zaxxer.hikari.HikariDataSource
 import io.grpc.Context
 import kotlinx.coroutines.runBlocking
 import org.springframework.data.mongodb.core.MongoTemplate
@@ -44,6 +45,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import javax.sql.DataSource
 
 /**
  * reservation-service wired by hand against real stores, without Spring.
@@ -55,8 +57,11 @@ class ReservationWorld(
     val clock: Clock = Clock.systemUTC(),
     mongoContainer: MongoDBContainer = Containers.mongo,
     redisContainer: GenericContainer<*> = Containers.redis,
+    /** With as many connections as the running service has, for a test about running out of them. */
+    pooled: Boolean = false,
 ) {
-    private val dataSource = Containers.migrated(database, "classpath:db/shared", "classpath:db/migration")
+    private val dataSource =
+        Containers.migrated(database, "classpath:db/shared", "classpath:db/migration").let { if (pooled) pool(it) else it }
     val jdbc: JdbcClient = JdbcClient.create(dataSource)
     val transactions = TransactionTemplate(DataSourceTransactionManager(dataSource))
     val mongo =
@@ -172,5 +177,12 @@ class ReservationWorld(
                 "&retryReads=false&retryWrites=false"
         val QUICK: LettuceClientConfiguration =
             LettuceClientConfiguration.builder().commandTimeout(Duration.ofSeconds(1)).build()
+
+        fun pool(source: DataSource) =
+            HikariDataSource().apply {
+                dataSource = source
+                maximumPoolSize = 10
+                connectionTimeout = 5_000
+            }
     }
 }

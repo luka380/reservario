@@ -39,10 +39,11 @@ class WalkIns(
     private val replica: ReplicaRepository,
     private val reservations: ReservationRepository,
     private val events: ReservationEventPublisher,
-    private val transactions: TransactionTemplate,
+    transactions: TransactionTemplate,
     private val clock: Clock,
 ) {
     private val planner = SeatingPlanner(replica, reservations, clock)
+    private val transactions = TableTransactions(transactions)
 
     fun seat(party: WalkInParty): Reservation =
         transactions.execute {
@@ -75,8 +76,8 @@ class WalkIns(
                     tables = units.map { ReservationTable(it.unitId, it.tableLabel, it.unitLabel) },
                 )
             reservations.insert(seated)
-            units.forEach { unit ->
-                reservations.occupy(
+            reservations.occupy(
+                units.map { unit ->
                     Occupancy(
                         restaurantId = party.restaurantId,
                         unitId = unit.unitId,
@@ -84,9 +85,9 @@ class WalkIns(
                         to = until,
                         kind = SOURCE,
                         reservationId = seated.id,
-                    ),
-                )
-            }
+                    )
+                },
+            )
             reservations.updateStatus(seated.id, ReservationStatus.SEATED, now)
             reservations.require(seated.id).also { events.reservationChanged(it, "seated") }
         }
