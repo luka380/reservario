@@ -45,3 +45,35 @@ describe('addresses', () => {
     expect(screen.getByRole('link', { name: 'Podešavanja' })).toBeInTheDocument()
   })
 })
+
+describe('a restaurant that has closed for good', () => {
+  beforeEach(() => signInAs({ restaurantId: 'r1', roles: ['OWNER'] }))
+
+  const closed = () =>
+    fakeApi({
+      'GET /restaurants/tri-sesira': () => ({ ...RESTAURANT, status: 'RETIRED' }),
+      'GET /me/permissions': () => ({ roles: [], permissions: ['*'] }),
+      'GET /restaurants/r1/timeline': () => ({ entries: [] }),
+      'GET /restaurants/r1/takings': () => ({ days: [], methods: [], bestSellers: [] }),
+      'GET /restaurants/r1/schedule/days': () => ({ days: [] }),
+    })
+
+  it('says so instead of what is left to do before guests can book, and leads to what is kept', async () => {
+    closed()
+    renderAt('/uprava/tri-sesira', <AppRoutes />)
+
+    expect(await screen.findByText('Restoran je trajno zatvoren.')).toBeInTheDocument()
+    expect(screen.queryByText('Pre nego što gosti mogu da rezervišu')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Objavi restoran' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Računi' })).toHaveAttribute('href', '/sala/tri-sesira/racuni')
+    expect(screen.getAllByRole('link', { name: 'Istorija' })[0]).toHaveAttribute('href', '/uprava/tri-sesira/istorija')
+  })
+
+  it('has no pages left for changing it', async () => {
+    closed()
+    renderAt('/uprava/tri-sesira/sala', <AppRoutes />)
+
+    expect(await screen.findByText('Restoran je trajno zatvoren.')).toBeInTheDocument()
+    for (const name of ['Plan sale', 'Radno vreme', 'Jelovnik', 'Podešavanja']) expect(screen.queryByRole('link', { name })).toBeNull()
+  })
+})

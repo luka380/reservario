@@ -17,7 +17,7 @@ export default function MyShifts() {
   const mine = useQuery({ queryKey: ['my-restaurants', profile?.id?.value], queryFn: restaurants.mine })
   return (
     <Page width="narrow" title={t('nav.myShifts')} subtitle={t('shifts.subtitle')}>
-      <Loaded query={mine}>{({ restaurants: places }) => <Shifts places={places} />}</Loaded>
+      <Loaded query={mine}>{({ restaurants: places }) => <Shifts places={places.filter((place) => place.status !== 'RETIRED')} />}</Loaded>
     </Page>
   )
 }

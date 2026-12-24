@@ -3,10 +3,11 @@ import { NavLink, Navigate, Outlet, useLocation, useParams } from 'react-router-
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { restaurants } from '@/api/restaurants'
-import { allows, useGrant } from '@/auth/permissions'
+import { allows, allowsAt, useGrant } from '@/auth/permissions'
 import { useSession } from '@/auth/session'
 import { ErrorNotice, Page, Spinner } from '@/components/ui'
 import { useEventStream } from '@/lib/useEventStream'
+import { Closed } from './Closed'
 import { HereContext, useHere, type Here } from './here'
 
 export function RequireSignIn({ children }: { children: ReactNode }) {
@@ -57,7 +58,7 @@ export function Workplace({ area }: { area: Area }) {
       slug: restaurant.data.slug,
       timezone: restaurant.data.timezone,
       currency: restaurant.data.currency,
-      can: (permission) => allows(grant.data, permission),
+      can: (permission) => allowsAt(restaurant.data.status, grant.data, permission),
       live,
     }
   }, [restaurant.data, id, grant.data, live])
@@ -108,8 +109,15 @@ function AreaTabs({ area }: { area: Area }) {
 /** Says who can help, rather than showing a page that will only refuse. */
 export function Needs({ permission, children }: { permission: string; children: ReactNode }) {
   const { t } = useTranslation()
-  const { can } = useHere()
+  const { can, restaurant } = useHere()
   if (can(permission)) return <>{children}</>
+  if (restaurant.status === 'RETIRED') {
+    return (
+      <Page width="narrow">
+        <Closed />
+      </Page>
+    )
+  }
   return (
     <Page width="narrow">
       <div role="alert" className="notice notice--warn">

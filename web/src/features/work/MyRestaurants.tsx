@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { restaurants } from '@/api/restaurants'
 import { rolesAt } from '@/auth/permissions'
 import { useSession } from '@/auth/session'
-import { homeAt } from '@/auth/workplace'
+import { homeAt, onlyOne } from '@/auth/workplace'
 import { Badge, ButtonLink, Empty, Loaded, Page } from '@/components/ui'
 
 /**
@@ -29,7 +29,8 @@ export default function MyRestaurants() {
     >
       <Loaded query={mine}>
         {({ restaurants: list }) => {
-          if (area && list.length === 1) return <Navigate to={`${area}/${list[0]!.slug}`} replace />
+          const only = area && onlyOne(list)
+          if (only) return <Navigate to={`${area}/${only.slug}`} replace />
           if (list.length === 0) return <Empty title={t('work.none')} hint={t('work.noneHint')} />
           return (
             <ul className="cards plain">

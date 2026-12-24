@@ -321,7 +321,7 @@
     "closeForGood": "Close the restaurant for good",
     "closeForGoodHint": "For when the restaurant stops working. If you are only closing for a while, hide it from guests instead.",
     "closeForGoodTitle": "Close {{name}} for good?",
-    "closeForGoodBody": "This cannot be undone. Guests will no longer see the restaurant, and all future bookings will be cancelled and the guests told. History and issued receipts are kept.",
+    "closeForGoodBody": "This cannot be undone. First settle all bills and free the tables. Guests will no longer see the restaurant, and all future bookings will be cancelled and the guests told. History and issued receipts stay in the list of your restaurants.",
     "typeName": "Type the name of the restaurant to confirm: {{name}}"
   },
   "staff": {
@@ -888,6 +888,7 @@
     "makeDefault": "Default rate"
   },
   "overview": {
+    "closed": "Nothing can be changed or booked any more. History, receipts and bookings stay open to everybody who worked here.",
     "setup": "Before guests can book",
     "setupHint": "Only you can see the restaurant now. Do these things, then publish it.",
     "done": "Done",

@@ -88,9 +88,9 @@ test('somebody new opens a restaurant and is paid by the first guest who booked'
   })
 
   const address = new URL(page.url()).pathname.split('/')[2]!
+  const visitor = await browser.newContext()
+  const guest = await visitor.newPage()
   await test.step('a guest without an account finds it and books', async () => {
-    const visitor = await browser.newContext()
-    const guest = await visitor.newPage()
     await guest.goto('/')
     await guest.getByLabel('Restoran ili grad').fill(name)
     await guest.getByRole('link', { name }).click()
@@ -101,7 +101,16 @@ test('somebody new opens a restaurant and is paid by the first guest who booked'
     await guest.getByLabel('E-adresa').fill('prvi.gost@example.com')
     await guest.getByRole('button', { name: 'Potvrdi rezervaciju' }).click()
     await expect(guest.getByText('Rezervacija je potvrđena')).toBeVisible()
-    await visitor.close()
+  })
+
+  await test.step('and books for a later time as well', async () => {
+    await guest.goto(`/r/${address}/rezervacija`)
+    await guest.getByRole('button', { name: /^\d\d:\d\d$/ }).last().click()
+    await guest.getByLabel('Ime i prezime').fill('Drugi Gost')
+    await guest.getByLabel('Telefon').fill('+381641112222')
+    await guest.getByLabel('E-adresa').fill('prvi.gost@example.com')
+    await guest.getByRole('button', { name: 'Potvrdi rezervaciju' }).click()
+    await expect(guest.getByText('Rezervacija je potvrđena')).toBeVisible()
   })
 
   await test.step('they arrive and are seated', async () => {
@@ -123,13 +132,48 @@ test('somebody new opens a restaurant and is paid by the first guest who booked'
     await expect(page.getByText('850,00 RSD').first()).toBeVisible()
   })
 
-  await test.step('the owner changes their mind and closes for good', async () => {
+  const table = page.url()
+  const closeForGood = async () => {
     await page.goto(`/uprava/${address}/podesavanja`)
     await page.getByRole('button', { name: 'Zatvori restoran zauvek' }).click()
     await sheet.getByLabel(/^Upišite ime restorana/).fill(name)
     await sheet.getByRole('button', { name: 'Zatvori restoran zauvek' }).click()
-    await expect(page).toHaveURL(/\/moji-restorani$/)
-    await expect(page.getByText(name)).toHaveCount(0)
+  }
+
+  await test.step('the owner cannot close for good while a table is open', async () => {
+    await closeForGood()
+    await expect(sheet.getByRole('alert')).toContainText('Pre zatvaranja naplatite račune i oslobodite stolove: ')
+    await page.goto(table)
+    await page.getByRole('button', { name: 'Zatvori sto' }).click()
+    await expect(page).not.toHaveURL(table)
   })
+
+  await test.step('hiding it leaves the guest their booking', async () => {
+    await page.goto(`/uprava/${address}/podesavanja`)
+    await page.getByRole('button', { name: 'Sakrij od gostiju' }).click()
+    await expect(page.getByRole('button', { name: 'Objavi restoran' })).toBeVisible()
+    await expect(async () => {
+      await guest.reload()
+      await expect(guest.getByText(/Restoran trenutno ne prima rezervacije/)).toBeVisible({ timeout: 2_000 })
+    }).toPass({ timeout: 20_000 })
+    await expect(guest.getByRole('heading', { name })).toBeVisible()
+    await expect(guest.getByRole('button', { name: 'Otkaži rezervaciju' })).toBeVisible()
+  })
+
+  await test.step('it closes, the guest reads why, and the owner still has its receipts', async () => {
+    await closeForGood()
+    await expect(page).toHaveURL(/\/moji-restorani$/)
+    await expect(async () => {
+      await guest.reload()
+      await expect(guest.getByText('Restoran je zauvek zatvoren.')).toBeVisible({ timeout: 2_000 })
+    }).toPass({ timeout: 20_000 })
+    await expect(guest.getByRole('heading', { name })).toBeVisible()
+
+    await page.getByRole('link', { name }).click()
+    await expect(page.getByText('Restoran je trajno zatvoren.')).toBeVisible()
+    await page.getByRole('status').getByRole('link', { name: 'Računi' }).click()
+    await expect(page.getByText('850,00 RSD').first()).toBeVisible()
+  })
+  await visitor.close()
   await context.close()
 })

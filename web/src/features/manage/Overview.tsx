@@ -11,6 +11,7 @@ import { Badge, Loaded, Page, Panel, Tabs } from '@/components/ui'
 import { useBookings, useFloorPlan } from '@/features/staff/useFloor'
 import { addDays, isoOf, todayIn } from '@/lib/dates'
 import { formatDay, formatMoney, formatQuantity, minorOf, money, people } from '@/lib/format'
+import { Closed } from '@/routes/Closed'
 import { useHere, useServiceDate } from '@/routes/here'
 import type { Takings } from '@/api/gen/reservario/ordering/v1/billing_service_pb.js'
 import { Publishing } from './Publishing'
@@ -20,6 +21,7 @@ const LATEST = 8
 export default function Overview() {
   const { t } = useTranslation()
   const { restaurant, id, slug, timezone, can } = useHere()
+  const closed = restaurant.status === 'RETIRED'
   const latest = useQuery({
     queryKey: ['timeline', id, 'latest'],
     enabled: can('timeline:read'),
@@ -27,8 +29,8 @@ export default function Overview() {
   })
   return (
     <Page title={restaurant.name} subtitle={[restaurant.addressLine, restaurant.city].filter(Boolean).join(', ')}>
-      {restaurant.status !== 'ACTIVE' && <Setup />}
-      <TodayFigures />
+      {closed ? <Closed /> : restaurant.status !== 'ACTIVE' && <Setup />}
+      {!closed && <TodayFigures />}
       {can('report:view') && <Figures />}
       {can('timeline:read') && (
         <Panel title={t('overview.latest')} actions={<Link to={`/uprava/${slug}/istorija`}>{t('pages.history')}</Link>}>

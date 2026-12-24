@@ -66,6 +66,15 @@ describe('the header', () => {
     expect(link('Uprava')).toBeNull()
     expect(link('Moji restorani')).toBeInTheDocument()
   })
+
+  it('goes straight to the one that is still open, and keeps the closed one within reach', async () => {
+    api(DORCOL, { ...SESIRA, status: 'RETIRED' })
+    signInAs({ restaurantId: 'r1', roles: ['OWNER'] }, { restaurantId: 'r2', roles: ['OWNER'] })
+    renderAt('/', <Shell>stranica</Shell>)
+
+    expect(await screen.findByRole('link', { name: 'Uprava' })).toHaveAttribute('href', '/uprava/dorcol')
+    expect(link('Moji restorani')).toBeInTheDocument()
+  })
 })
 
 describe('the reminder to confirm an address', () => {

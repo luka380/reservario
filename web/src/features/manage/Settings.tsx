@@ -31,7 +31,7 @@ export default function Settings() {
       <Details />
       <Photos />
       {can('price:manage') && <ServiceCharge />}
-      {can('restaurant:write') && restaurant.status !== 'RETIRED' && <CloseForGood />}
+      {can('restaurant:write') && <CloseForGood />}
     </Page>
   )
 }
@@ -130,7 +130,7 @@ function Details() {
 /** Cannot be taken back, so it takes typing the name. */
 function CloseForGood() {
   const { t } = useTranslation()
-  const { restaurant, id } = useHere()
+  const { restaurant, id, slug } = useHere()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState(false)
@@ -139,8 +139,9 @@ function CloseForGood() {
     () => restaurants.update(id, { name: restaurant.name, status: 'RETIRED', expectedVersion: restaurant.version }),
     {
       stale: [],
-      onDone: () => {
+      onDone: (closed) => {
         void navigate('/moji-restorani')
+        queryClient.setQueryData(['restaurant', slug], closed)
         void queryClient.invalidateQueries({ queryKey: ['my-restaurants'] })
       },
     },

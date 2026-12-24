@@ -16,6 +16,26 @@ export interface Grant {
 export const allows = (grant: Grant | undefined, permission: string): boolean =>
   grant?.permissions.some((held) => held === '*' || held === permission) ?? false
 
+/** What nobody can do any more at a restaurant that has closed for good. Paying and reading go on. */
+const OVER_WHEN_CLOSED = new Set([
+  'restaurant:write',
+  'floorplan:manage',
+  'table:manage',
+  'schedule:write:template',
+  'schedule:write:today',
+  'schedule:override:future',
+  'shift:manage',
+  'assignment:manage',
+  'menu:manage',
+  'price:manage',
+  'reservation:create',
+  'reservation:modify',
+  'reservation:assign',
+])
+
+export const allowsAt = (status: string, grant: Grant | undefined, permission: string): boolean =>
+  !(status === 'RETIRED' && OVER_WHEN_CLOSED.has(permission)) && allows(grant, permission)
+
 /** The roles in the token at [restaurantId], including those that hold everywhere. */
 export function rolesAt(profile: Pick<UserProfile, 'scopes'> | null, restaurantId: string | undefined): string[] {
   if (!profile) return []

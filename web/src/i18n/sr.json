@@ -321,7 +321,7 @@
     "closeForGood": "Zatvori restoran zauvek",
     "closeForGoodHint": "Kada restoran prestaje sa radom. Ako ga samo privremeno zatvarate, sakrijte ga od gostiju.",
     "closeForGoodTitle": "Zatvoriti restoran {{name}} zauvek?",
-    "closeForGoodBody": "Ovo ne može da se poništi. Gosti više neće videti restoran, a sve buduće rezervacije biće otkazane i gosti obavešteni. Istorija i izdati računi ostaju sačuvani.",
+    "closeForGoodBody": "Ovo ne može da se poništi. Najpre naplatite sve račune i oslobodite stolove. Gosti više neće videti restoran, a sve buduće rezervacije biće otkazane i gosti obavešteni. Istorija i izdati računi ostaju u spisku vaših restorana.",
     "typeName": "Upišite ime restorana za potvrdu: {{name}}"
   },
   "staff": {
@@ -888,6 +888,7 @@
     "makeDefault": "Podrazumevana stopa"
   },
   "overview": {
+    "closed": "Ništa se više ne može menjati ni rezervisati. Istorija, računi i rezervacije ostaju dostupni svima koji su ovde radili.",
     "setup": "Pre nego što gosti mogu da rezervišu",
     "setupHint": "Restoran je sada vidljiv samo vama. Uradite ovo pa ga objavite.",
     "done": "Gotovo",

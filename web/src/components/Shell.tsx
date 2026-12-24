@@ -5,7 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { auth, renewToken } from '@/api/client'
 import { restaurants } from '@/api/restaurants'
 import { useSession } from '@/auth/session'
-import { homeAt, worksSomewhere } from '@/auth/workplace'
+import { homeAt, onlyOne, worksSomewhere } from '@/auth/workplace'
 import { chooseLanguage, language } from '@/i18n'
 import { chooseTheme, useTheme } from '@/styles/useTheme'
 import { NotificationBell } from './NotificationBell'
@@ -80,7 +80,7 @@ function WorkLinks() {
   const inAddress = ['/sala/:slug/*', '/uprava/:slug/*'].map((path) => matchPath(path, pathname)?.params.slug).find(Boolean)
 
   const list = mine.data?.restaurants ?? []
-  const current = list.find((restaurant) => restaurant.slug === inAddress) ?? (list.length === 1 ? list[0] : undefined)
+  const current = list.find((restaurant) => restaurant.slug === inAddress) ?? onlyOne(list)
   const runsIt = current && homeAt(profile, current).startsWith('/uprava')
 
   return (

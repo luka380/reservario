@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@/api/client'
 import { restaurants } from '@/api/restaurants'
 import { useSession } from '@/auth/session'
-import { homeAt, worksSomewhere } from '@/auth/workplace'
+import { homeAt, onlyOne, worksSomewhere } from '@/auth/workplace'
 
 /**
  * Where to go once signed in: back to the page that asked for it, and otherwise somebody who
@@ -23,7 +23,8 @@ export function useSignedIn() {
           queryKey: ['my-restaurants', session.profile.id?.value],
           queryFn: restaurants.mine,
         })
-        destination = mine.restaurants.length === 1 ? homeAt(session.profile, mine.restaurants[0]!) : '/moji-restorani'
+        const only = onlyOne(mine.restaurants)
+        destination = only ? homeAt(session.profile, only) : '/moji-restorani'
       } catch {
         // Signed in all the same. The front page has a link to the restaurants too.
       }
