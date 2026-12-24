@@ -44,6 +44,7 @@ object Fakes {
     val restaurantId: UUID = UUID.fromString("11111111-1111-7111-8111-111111111111")
     val userId: UUID = UUID.fromString("55555555-5555-7555-8555-555555555555")
     const val REFRESH_TOKEN = "opaque-refresh-token"
+    const val WEB_ORIGIN = "http://pages.example"
 
     val reservationCalls = AtomicInteger()
     val refreshAttempts = CopyOnWriteArrayList<String>()
@@ -72,6 +73,8 @@ object Fakes {
         registry.add("spring.data.redis.port") { redis.firstMappedPort }
         registry.add("spring.kafka.listener.auto-startup") { "false" }
         registry.add("reservario.feed.check-ms") { "3600000" }
+        // Whatever the machine that runs this has set for itself.
+        registry.add("reservario.web.origins") { WEB_ORIGIN }
         // The test client itself, so that a test can say where a request comes from.
         registry.add("reservario.trusted-proxies") { "127.0.0.0/8,::1" }
         listOf("identity", "restaurant", "reservation", "ordering", "timeline", "notification").forEach { service ->

@@ -614,12 +614,12 @@ class GatewayIT {
         client
             .get()
             .uri("/api/restaurants/${Fakes.restaurantId}/reservations")
-            .header("Origin", "http://localhost:5173")
+            .header("Origin", Fakes.WEB_ORIGIN)
             .exchange()
             .expectStatus()
             .isEqualTo(HttpStatus.UNAUTHORIZED)
             .expectHeader()
-            .valueEquals("Access-Control-Allow-Origin", "http://localhost:5173")
+            .valueEquals("Access-Control-Allow-Origin", Fakes.WEB_ORIGIN)
     }
 
     @Test
@@ -628,7 +628,7 @@ class GatewayIT {
             client
                 .options()
                 .uri("/api/auth/login")
-                .header("Origin", "http://localhost:5173")
+                .header("Origin", Fakes.WEB_ORIGIN)
                 .header("Access-Control-Request-Method", "POST")
                 .exchange()
                 .expectStatus()
