@@ -44,6 +44,8 @@ function Flow({ place }: { place: Restaurant }) {
   const id = place.id!.value
   const [hold, setHold] = useState<PendingHold | null>(() => keptHold(id))
   const [lost, setLost] = useState<'expired' | ApiError | null>(null)
+  // Kept here, so that a table that is lost does not take what was typed with it.
+  const [typed, setTyped] = useState<Partial<GuestDetails>>({})
 
   const change = (next: PendingHold | null) => {
     keepHold(next)
@@ -63,6 +65,8 @@ function Flow({ place }: { place: Restaurant }) {
         <Details
           place={place}
           hold={hold}
+          typed={typed}
+          onType={setTyped}
           onBack={() => {
             // It lapses by itself in two minutes, so there is nothing to say if this fails.
             void booking.releaseHold(id, hold).catch(() => undefined)
@@ -222,14 +226,26 @@ function Taken({
   )
 }
 
+interface GuestDetails {
+  contactName: string
+  contactPhone: string
+  contactEmail: string
+  occasion: string
+  guestNote: string
+}
+
 function Details({
   place,
   hold,
+  typed,
+  onType,
   onBack,
   onLost,
 }: {
   place: Restaurant
   hold: PendingHold
+  typed: Partial<GuestDetails>
+  onType: (typed: Partial<GuestDetails>) => void
   onBack: () => void
   onLost: (why: 'expired' | ApiError) => void
 }) {
@@ -239,18 +255,19 @@ function Details({
   const queryClient = useQueryClient()
   const profile = useSession((s) => s.profile)
   const once = useActionKey()
-  const [form, setForm] = useState({
+  const form: GuestDetails = {
     contactName: profile?.displayName ?? '',
     contactPhone: profile?.phone ?? '',
     contactEmail: profile?.email ?? '',
     occasion: '',
     guestNote: '',
-  })
+    ...typed,
+  }
   const field = (name: keyof typeof form) => ({
     className: 'input',
     value: form[name],
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-      setForm({ ...form, [name]: event.target.value }),
+      onType({ ...typed, [name]: event.target.value }),
   })
 
   const confirm = useMutation({

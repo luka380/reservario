@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { schedules } from '@/api/schedules'
 import { Button, ErrorNotice, Field, Loaded, NumberInput, Panel } from '@/components/ui'
 import { people } from '@/lib/format'
+import { useDraft } from '@/lib/useDraft'
 import { useAction, useHere } from '@/routes/here'
 
 interface Band {
@@ -22,7 +22,7 @@ export function TurnTimes() {
     <Panel title={t('hours.turnTimes')}>
       <p className="dim">{t('hours.turnTimesHint')}</p>
       <Loaded query={turnTimes}>
-        {({ bands }) => <Bands key={JSON.stringify(bands.map((b) => [b.minParty, b.maxParty, b.minutes]))} stored={bands} busy={save.isPending} onSave={save.mutate} />}
+        {({ bands }) => <Bands stored={bands} busy={save.isPending} onSave={save.mutate} />}
       </Loaded>
       <ErrorNotice error={save.error} />
       {save.isSuccess && (
@@ -36,7 +36,7 @@ export function TurnTimes() {
 
 function Bands({ stored, busy, onSave }: { stored: Band[]; busy: boolean; onSave: (bands: Band[]) => void }) {
   const { t } = useTranslation()
-  const [bands, setBands] = useState<Band[]>(() => stored.map(({ minParty, maxParty, minutes }) => ({ minParty, maxParty, minutes })))
+  const [bands, setBands] = useDraft<Band[]>(stored.map(({ minParty, maxParty, minutes }) => ({ minParty, maxParty, minutes })))
   const change = (index: number, part: Partial<Band>) => setBands(bands.map((band, i) => (i === index ? { ...band, ...part } : band)))
   const last = bands.at(-1)
 

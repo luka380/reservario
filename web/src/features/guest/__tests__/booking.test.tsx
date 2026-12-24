@@ -105,8 +105,26 @@ describe('booking a table', () => {
     const notice = await screen.findByRole('alert')
     expect(notice).toHaveTextContent('Neko je upravo uzeo taj termin.')
     await userEvent.click(within(notice).getByRole('button', { name: clock(SECOND) }))
-    expect(await screen.findByLabelText('Ime i prezime')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Ime i prezime')).toHaveValue('Ana Jovanović')
+    expect(screen.getByLabelText('Telefon')).toHaveValue('0641234567')
   })
+
+  it('keeps what was typed when the table is no longer kept', async () => {
+    let seconds = 3
+    api({ 'POST /restaurants/r1/holds': () => ({ holdToken: 'hold-1', expiresInSeconds: seconds }) })
+    renderAt('/r/tri-sesira/rezervacija', app)
+    await userEvent.click(await screen.findByRole('button', { name: clock(FIRST) }))
+    await fillIn()
+    await userEvent.type(screen.getByLabelText(/Napomena/), 'Sto pored prozora')
+
+    expect(await screen.findByRole('alert', {}, { timeout: 6000 })).toHaveTextContent('Izaberite')
+    seconds = 120
+    await userEvent.click(await screen.findByRole('button', { name: clock(SECOND) }))
+
+    expect(await screen.findByLabelText('Ime i prezime')).toHaveValue('Ana Jovanović')
+    expect(screen.getByLabelText('Telefon')).toHaveValue('0641234567')
+    expect(screen.getByLabelText(/Napomena/)).toHaveValue('Sto pored prozora')
+  }, 15_000)
 
   it('says so when the restaurant is closed that day', async () => {
     api({ 'GET /restaurants/r1/availability': () => ({ open: false }) })
@@ -161,6 +179,14 @@ describe('coming back to a booking', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByText('3 osobe')).toBeInTheDocument()
     expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ partySize: 3, expectedVersion: 1, seatingAt: SECOND })
+  })
+
+  it('says why it was cancelled', async () => {
+    api({ 'GET /reservations/RES-ABC123': () => ({ ...BOOKED, status: 'CANCELLED', cancelReason: 'Pukla je cev u kuhinji' }) })
+    signInAs({ roles: ['CUSTOMER'] })
+    renderAt('/rezervacija/RES-ABC123', app)
+
+    expect(await screen.findByText('Pukla je cev u kuhinji')).toBeInTheDocument()
   })
 
   it('is cancelled only after asking', async () => {

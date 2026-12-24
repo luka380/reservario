@@ -7,6 +7,7 @@ import { restaurants } from '@/api/restaurants'
 import { Photo } from '@/components/Photo'
 import { Badge, Button, ErrorNotice, Field, Loaded, NumberInput, Page, Panel } from '@/components/ui'
 import { formatQuantity, parseDecimal } from '@/lib/format'
+import { useDraft } from '@/lib/useDraft'
 import { useAction, useHere } from '@/routes/here'
 import { Publishing } from './Publishing'
 import { shrink } from './shrink'
@@ -27,7 +28,7 @@ export default function Settings() {
         </p>
         <Publishing />
       </Panel>
-      <Details key={restaurant.version} />
+      <Details />
       <Photos />
       {can('price:manage') && <ServiceCharge />}
     </Page>
@@ -38,7 +39,7 @@ function Details() {
   const { t } = useTranslation()
   const { restaurant, id, slug } = useHere()
   const queryClient = useQueryClient()
-  const [form, setForm] = useState({
+  const [form, setForm] = useDraft({
     name: restaurant.name,
     description: restaurant.description,
     phone: restaurant.phone,
@@ -108,6 +109,11 @@ function Details() {
           </Field>
         </div>
         <ErrorNotice error={save.error} />
+        {save.isSuccess && (
+          <p role="status" className="ok">
+            {t('app.saved')}
+          </p>
+        )}
         <Button type="submit" variant="primary" disabled={save.isPending}>
           {t('app.save')}
         </Button>
@@ -184,7 +190,7 @@ function ServiceCharge() {
   const settings = useQuery({ queryKey: ['billing-settings', id], queryFn: () => pos.settings(id) })
   return (
     <Panel title={t('till.service')}>
-      <Loaded query={settings}>{({ serviceChargePercent }) => <ChargeForm key={serviceChargePercent} percent={serviceChargePercent} />}</Loaded>
+      <Loaded query={settings}>{({ serviceChargePercent }) => <ChargeForm percent={serviceChargePercent} />}</Loaded>
     </Panel>
   )
 }
@@ -192,7 +198,7 @@ function ServiceCharge() {
 function ChargeForm({ percent }: { percent: string }) {
   const { t } = useTranslation()
   const { id } = useHere()
-  const [text, setText] = useState(() => formatQuantity(percent))
+  const [text, setText] = useDraft(formatQuantity(percent))
   const parsed = parseDecimal(text)
   const save = useAction(() => pos.saveSettings(id, parsed ?? '0'), { stale: ['billing-settings'] })
   return (
