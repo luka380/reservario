@@ -23,6 +23,14 @@ class Uuid7Test {
         assertTrue(first.toString() < second.toString(), "$first should sort before $second")
     }
 
+    /** The outbox goes by it: what happened first in a transaction is told first. */
+    @Test
+    fun `ids sort in the order they were asked for, also within one millisecond`() {
+        val ids = List(20_000) { Uuid7.generate().toString() }
+
+        assertEquals(ids.sorted(), ids)
+    }
+
     @Test
     fun `ids within the same millisecond are still unique`() {
         val ids = (1..10_000).map { Uuid7.generate(1_756_000_000_000) }.toSet()

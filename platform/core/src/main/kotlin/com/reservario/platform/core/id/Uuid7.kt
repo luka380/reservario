@@ -2,12 +2,16 @@ package com.reservario.platform.core.id
 
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * RFC 9562 version 7 UUIDs: 48 bits of Unix milliseconds, then randomness.
  *
  * Ordered by time, so new keys go to one end of an index instead of all over it. Made here rather
  * than by the database, so that an event can name a row in the transaction that creates it.
+ *
+ * Ids from [generate] go up by the call, also within one millisecond. Two events of one transaction
+ * have the same `created_at` in the outbox, and only their ids say which came first.
  *
  * The shifts and masks are the RFC's bit layout, which is why MagicNumber is suppressed.
  */
@@ -18,21 +22,26 @@ object Uuid7 {
     private const val VERSION_7 = 0x7000L
     private const val VARIANT_IETF = 0b10L shl 62
 
-    fun generate(): UUID = generate(System.currentTimeMillis())
+    /** The milliseconds and the 12 bits after them of the last id given out. */
+    private val last = AtomicLong()
 
-    fun generate(epochMillis: Long): UUID {
-        val bytes = ByteArray(10).also(random::nextBytes)
+    fun generate(): UUID {
+        val fresh = stamp(System.currentTimeMillis())
+        return build(last.updateAndGet { maxOf(it + 1, fresh) })
+    }
 
-        // 48 bits milliseconds | 4-bit version | 12 bits random
-        val msb =
-            ((epochMillis and TIMESTAMP_MASK) shl 16) or
-                VERSION_7 or
-                ((bytes[0].toLong() and 0x0FL) shl 8) or
-                (bytes[1].toLong() and 0xFFL)
+    fun generate(epochMillis: Long): UUID = build(stamp(epochMillis))
+
+    private fun stamp(epochMillis: Long): Long = ((epochMillis and TIMESTAMP_MASK) shl 12) or random.nextInt(1 shl 12).toLong()
+
+    /** [stamp] is 48 bits of milliseconds and 12 bits that are random, or count on from the last. */
+    private fun build(stamp: Long): UUID {
+        val bytes = ByteArray(8).also(random::nextBytes)
+        val msb = ((stamp ushr 12) shl 16) or VERSION_7 or (stamp and 0xFFFL)
 
         // 2-bit variant | 62 bits random
         var lsb = 0L
-        for (i in 2..9) {
+        for (i in 0..7) {
             lsb = (lsb shl 8) or (bytes[i].toLong() and 0xFFL)
         }
         lsb = (lsb and 0x3FFF_FFFF_FFFF_FFFFL) or VARIANT_IETF
