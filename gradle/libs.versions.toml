@@ -18,7 +18,7 @@ postgres = "42.7.15"
 flyway = "13.15.0"
 testcontainers = "2.0.5"
 # Kafka's compression codecs, raised past advisories its own release still ships with.
-lz4 = "1.16.0"
+lz4 = "1.17.0"
 snappy = "1.1.10.12"
 # The same, for something the build plugins bring in.
 commonsLang = "3.22.0"
